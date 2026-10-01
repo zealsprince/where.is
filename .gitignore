@@ -1,0 +1,27 @@
+node_modules
+
+# Output
+.output
+/.svelte-kit
+/build
+
+# Nix
+.direnv
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Vite
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+# Local database
+/data
+*.db
+*.db-*
