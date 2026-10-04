@@ -1,0 +1,55 @@
+import type { Db } from './client.ts'
+import type { NewStop, NewTrip } from './schema.ts'
+import { stops, trips } from './schema.ts'
+
+const trip: NewTrip = {
+  slug: 'portugal-2026',
+  title: 'Down the coast of Portugal',
+  summary: 'A week by train from Porto to Lisbon, with a stop in Coimbra on the way.',
+  startDate: '2026-05-08',
+  endDate: '2026-05-16',
+  visibility: 'public',
+}
+
+const tripStops: Omit<NewStop, 'tripId'>[] = [
+  {
+    position: 1,
+    name: 'Porto',
+    country: 'Portugal',
+    lat: 41.1579,
+    lng: -8.6291,
+    arriveOn: '2026-05-08',
+    departOn: '2026-05-11',
+    note: 'Francesinha, port lodges in Gaia, and the Dom Luís I bridge at sunset.',
+  },
+  {
+    position: 2,
+    name: 'Coimbra',
+    country: 'Portugal',
+    lat: 40.2033,
+    lng: -8.4103,
+    arriveOn: '2026-05-11',
+    departOn: '2026-05-13',
+    note: 'The old university library and a fado night.',
+  },
+  {
+    position: 3,
+    name: 'Lisbon',
+    country: 'Portugal',
+    lat: 38.7223,
+    lng: -9.1393,
+    arriveOn: '2026-05-13',
+    departOn: '2026-05-16',
+    note: 'Tram 28, pastéis de nata in Belém, and a day trip out to Sintra.',
+  },
+]
+
+export function seed(db: Db) {
+  db.transaction((tx) => {
+    if (tx.select({ id: trips.id }).from(trips).limit(1).get())
+      return
+
+    const { id } = tx.insert(trips).values(trip).returning({ id: trips.id }).get()
+    tx.insert(stops).values(tripStops.map(stop => ({ ...stop, tripId: id }))).run()
+  })
+}

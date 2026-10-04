@@ -15,6 +15,19 @@ npm test
 npm run build
 ```
 
+## Deployment
+
+Requirements: a Fly.io account and a Tigris bucket for Litestream.
+
+```sh
+fly launch --no-deploy
+fly volumes create data --region yyz --size 1
+fly secrets set LITESTREAM_BUCKET=... LITESTREAM_ACCESS_KEY_ID=... LITESTREAM_SECRET_ACCESS_KEY=...
+fly deploy
+```
+
+Pushes to `main` deploy through GitHub Actions once CI passes, which needs a `FLY_API_TOKEN` repository secret from `fly tokens create deploy`.
+
 ## License
 
 [AGPL-3.0](LICENSE)
