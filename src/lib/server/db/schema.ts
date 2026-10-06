@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
 
@@ -32,7 +32,64 @@ export const stops = sqliteTable('stops', {
   index('stops_trip_position_idx').on(table.tripId, table.position),
 ])
 
+export const users = sqliteTable('users', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  email: text().notNull().unique(),
+  name: text(),
+  role: text({
+    enum: ['owner', 'guest'],
+  }).notNull().default('guest'),
+  createdAt: text().notNull().default(now),
+  lastLoginAt: text(),
+})
+
+export const sessions = sqliteTable('sessions', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  tokenHash: text().notNull().unique(),
+  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: text().notNull().default(now),
+  expiresAt: text().notNull(),
+  lastSeenAt: text().notNull().default(now),
+})
+
+export const loginTokens = sqliteTable('login_tokens', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  tokenHash: text().notNull().unique(),
+  email: text().notNull(),
+  expiresAt: text().notNull(),
+  usedAt: text(),
+  createdAt: text().notNull().default(now),
+})
+
+export const invites = sqliteTable('invites', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  tokenHash: text().notNull().unique(),
+  note: text(),
+  createdBy: integer().notNull().references(() => users.id),
+  createdAt: text().notNull().default(now),
+  expiresAt: text(),
+  usedAt: text(),
+  usedBy: integer().references(() => users.id),
+})
+
+export const accessRequests = sqliteTable('access_requests', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  email: text().notNull(),
+  message: text(),
+  status: text({
+    enum: ['pending', 'approved', 'denied'],
+  }).notNull().default('pending'),
+  createdAt: text().notNull().default(now),
+  decidedAt: text(),
+}, table => [
+  uniqueIndex('access_requests_email_idx').on(table.email),
+])
+
 export type Trip = typeof trips.$inferSelect
 export type NewTrip = typeof trips.$inferInsert
 export type Stop = typeof stops.$inferSelect
 export type NewStop = typeof stops.$inferInsert
+export type User = typeof users.$inferSelect
+export type Session = typeof sessions.$inferSelect
+export type Invite = typeof invites.$inferSelect
+export type AccessRequest = typeof accessRequests.$inferSelect

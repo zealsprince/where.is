@@ -6,7 +6,8 @@ dockerfile = 'Dockerfile'
 
 [env]
 DATABASE_PATH = '/data/where.db'
-ORIGIN = 'https://where.is.zealsprince.com'
+PROTOCOL_HEADER = 'x-forwarded-proto'
+ADDRESS_HEADER = 'fly-client-ip'
 PORT = '3000'
 
 [[mounts]]

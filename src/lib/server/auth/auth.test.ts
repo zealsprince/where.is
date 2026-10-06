@@ -1,0 +1,138 @@
+import { eq } from 'drizzle-orm'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createDb } from '../db/client.ts'
+import { runMigrations } from '../db/migrate.ts'
+import { accessRequests, invites, loginTokens, sessions, users } from '../db/schema.ts'
+import { createInvite, getInvite, redeemInvite } from './invites.ts'
+import { consumeLoginToken, issueLoginToken } from './login.ts'
+import { ensureOwner } from './owner.ts'
+import { approveRequest, upsertAccessRequest } from './requests.ts'
+import { createSession, deleteSession, getSessionUser } from './sessions.ts'
+import { generateToken, hashToken } from './tokens.ts'
+
+const past = () => new Date(Date.now() - 1000).toISOString()
+
+let db: ReturnType<typeof createDb>
+let owner: typeof users.$inferSelect
+
+beforeEach(() => {
+  db = createDb(':memory:')
+  runMigrations(db)
+  owner = ensureOwner(db, ' Owner@Example.com ')
+})
+
+describe('tokens', () => {
+  it('generates distinct base64url tokens', () => {
+    const a = generateToken()
+    const b = generateToken()
+    expect(a).not.toBe(b)
+    expect(a).toMatch(/^[\w-]{43}$/)
+  })
+
+  it('hashes stably to sha256 hex', () => {
+    expect(hashToken('abc')).toBe(hashToken('abc'))
+    expect(hashToken('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+  })
+})
+
+describe('owner', () => {
+  it('stores the owner lowercased and trimmed', () => {
+    expect(owner.email).toBe('owner@example.com')
+    expect(owner.role).toBe('owner')
+  })
+})
+
+describe('sessions', () => {
+  it('resolves the user for a fresh session', () => {
+    const token = createSession(db, owner.id)
+    expect(getSessionUser(db, token)?.id).toBe(owner.id)
+    expect(getSessionUser(db, 'nope')).toBeNull()
+  })
+
+  it('rejects and removes an expired session', () => {
+    const token = createSession(db, owner.id)
+    db.update(sessions).set({
+      expiresAt: past(),
+    }).run()
+    expect(getSessionUser(db, token)).toBeNull()
+    expect(db.select().from(sessions).all()).toHaveLength(0)
+  })
+
+  it('deletes a session', () => {
+    const token = createSession(db, owner.id)
+    deleteSession(db, token)
+    expect(getSessionUser(db, token)).toBeNull()
+  })
+})
+
+describe('login tokens', () => {
+  it('works once', () => {
+    const token = issueLoginToken(db, 'owner@example.com')
+    const user = consumeLoginToken(db, token)
+    expect(user?.id).toBe(owner.id)
+    expect(user?.lastLoginAt).not.toBeNull()
+    expect(consumeLoginToken(db, token)).toBeNull()
+  })
+
+  it('returns null for an email that isn\'t a user', () => {
+    const token = issueLoginToken(db, 'stranger@example.com')
+    expect(consumeLoginToken(db, token)).toBeNull()
+    expect(db.select().from(users).all()).toHaveLength(1)
+  })
+
+  it('returns null once expired', () => {
+    const token = issueLoginToken(db, 'owner@example.com')
+    db.update(loginTokens).set({
+      expiresAt: past(),
+    }).run()
+    expect(consumeLoginToken(db, token)).toBeNull()
+  })
+})
+
+describe('invites', () => {
+  it('creates a guest, marks the invite used and only redeems once', () => {
+    const token = createInvite(db, owner.id, 'Sam')
+    expect(getInvite(db, token)?.note).toBe('Sam')
+
+    const guest = redeemInvite(db, token, 'Sam@Example.com')
+    expect(guest?.email).toBe('sam@example.com')
+    expect(guest?.role).toBe('guest')
+
+    const invite = db.select().from(invites).get()
+    expect(invite?.usedBy).toBe(guest?.id)
+    expect(invite?.usedAt).not.toBeNull()
+
+    expect(getInvite(db, token)).toBeNull()
+    expect(redeemInvite(db, token, 'other@example.com')).toBeNull()
+  })
+
+  it('reuses an existing user', () => {
+    const token = createInvite(db, owner.id, null)
+    expect(redeemInvite(db, token, 'owner@example.com')?.id).toBe(owner.id)
+  })
+
+  it('doesn\'t return an expired invite', () => {
+    const token = createInvite(db, owner.id, null, past())
+    expect(getInvite(db, token)).toBeNull()
+    expect(redeemInvite(db, token, 'sam@example.com')).toBeNull()
+  })
+})
+
+describe('access requests', () => {
+  it('dedupes by email', () => {
+    upsertAccessRequest(db, 'sam@example.com', 'hi')
+    upsertAccessRequest(db, ' SAM@example.com', 'it\'s me again')
+    const all = db.select().from(accessRequests).all()
+    expect(all).toHaveLength(1)
+    expect(all[0].message).toBe('it\'s me again')
+  })
+
+  it('creates a guest on approval', () => {
+    upsertAccessRequest(db, 'sam@example.com', null)
+    const request = db.select().from(accessRequests).get()!
+    const user = approveRequest(db, request.id)
+    expect(user?.email).toBe('sam@example.com')
+    expect(user?.role).toBe('guest')
+    expect(db.select().from(accessRequests).where(eq(accessRequests.id, request.id)).get()?.status).toBe('approved')
+  })
+})

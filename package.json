@@ -22,7 +22,8 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
-    "drizzle-orm": "1.0.0-rc.5"
+    "drizzle-orm": "1.0.0-rc.5",
+    "resend": "^6.35.0"
   },
   "devDependencies": {
     "@antfu/eslint-config": "^10.0.0",

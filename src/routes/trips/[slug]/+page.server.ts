@@ -1,11 +1,12 @@
 import type { PageServerLoad } from './$types'
 import { error } from '@sveltejs/kit'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { db } from '#lib/server/db/index.ts'
 import { stops, trips } from '#lib/server/db/schema.ts'
+import { tripVisibleTo } from '#lib/server/visibility.ts'
 
-export const load: PageServerLoad = ({ params }) => {
-  const trip = db.select().from(trips).where(eq(trips.slug, params.slug)).get()
+export const load: PageServerLoad = ({ params, locals }) => {
+  const trip = db.select().from(trips).where(and(eq(trips.slug, params.slug), tripVisibleTo(locals.user))).get()
   if (!trip)
     error(404, 'Trip not found')
 
