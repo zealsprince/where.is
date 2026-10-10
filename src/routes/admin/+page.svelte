@@ -1,15 +1,18 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
+  import { useI18n } from '#lib/i18n/context.ts'
+
+  const { t } = useI18n()
 </script>
 
 <svelte:head>
-  <title>Admin</title>
+  <title>{t('admin.title')}</title>
 </svelte:head>
 
 <main style="max-width: 40rem; margin: 0 auto; padding: 1rem;">
-  <h1>Admin</h1>
+  <h1>{t('admin.title')}</h1>
   <ul>
-    <li><a href={resolve('/admin/invites')}>Invites</a></li>
-    <li><a href={resolve('/admin/requests')}>Access requests</a></li>
+    <li><a href={resolve('/admin/invites')}>{t('admin.invites.title')}</a></li>
+    <li><a href={resolve('/admin/requests')}>{t('admin.requests.title')}</a></li>
   </ul>
 </main>

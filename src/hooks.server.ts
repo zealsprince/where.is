@@ -1,12 +1,15 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks'
 import { OWNER_EMAIL } from '$app/env/private'
 import { error } from '@sveltejs/kit'
+import { createT, isLocale } from '#lib/i18n/index.ts'
+import { pickLocale } from '#lib/i18n/negotiate.ts'
 import { clearSessionCookie, SESSION_COOKIE } from '#lib/server/auth/cookies.ts'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { deleteExpiredSessions, getSessionUser } from '#lib/server/auth/sessions.ts'
 import { db } from '#lib/server/db/index.ts'
 import { runMigrations } from '#lib/server/db/migrate.ts'
 import { seed } from '#lib/server/db/seed.ts'
+import { LOCALE_COOKIE } from '#lib/server/locale.ts'
 
 export const init: ServerInit = () => {
   runMigrations(db)
@@ -24,9 +27,17 @@ export const handle: Handle = ({ event, resolve }) => {
   if (token && !event.locals.user)
     clearSessionCookie(event.cookies)
 
+  const cookieLocale = event.cookies.get(LOCALE_COOKIE)
+  const locale = isLocale(cookieLocale)
+    ? cookieLocale
+    : event.locals.user?.locale ?? pickLocale(event.request.headers.get('accept-language'))
+  event.locals.locale = locale
+
   const { pathname } = event.url
   if ((pathname === '/admin' || pathname.startsWith('/admin/')) && event.locals.user?.role !== 'owner')
-    error(404, 'Not Found')
+    error(404, createT(locale)('errors.notFound'))
 
-  return resolve(event)
+  return resolve(event, {
+    transformPageChunk: ({ html }) => html.replace('%lang%', locale),
+  })
 }

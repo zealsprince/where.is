@@ -1,6 +1,7 @@
 import type { Actions, PageServerLoad } from './$types'
 import { error, fail } from '@sveltejs/kit'
 import { and, desc, eq, isNull } from 'drizzle-orm'
+import { createT } from '#lib/i18n/index.ts'
 import { createInvite } from '#lib/server/auth/invites.ts'
 import { db } from '#lib/server/db/index.ts'
 import { invites, users } from '#lib/server/db/schema.ts'
@@ -27,8 +28,9 @@ export const load: PageServerLoad = () => {
 
 export const actions: Actions = {
   create: async ({ request, locals, url }) => {
+    const t = createT(locals.locale)
     if (!locals.user)
-      error(404, 'Not Found')
+      error(404, t('errors.notFound'))
 
     const form = await request.formData()
     const note = String(form.get('note') ?? '').trim() || null
@@ -37,8 +39,13 @@ export const actions: Actions = {
     let expiresAt: string | null = null
     if (days) {
       const count = Number(days)
-      if (!Number.isInteger(count) || count < 1)
-        return fail(400, { note, days, error: 'Expiry needs to be a whole number of days.' })
+      if (!Number.isInteger(count) || count < 1) {
+        return fail(400, {
+          note,
+          days,
+          error: t('errors.invalidDays'),
+        })
+      }
       expiresAt = new Date(Date.now() + count * DAY_MS).toISOString()
     }
 

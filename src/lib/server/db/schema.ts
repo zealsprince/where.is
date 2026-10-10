@@ -41,6 +41,9 @@ export const users = sqliteTable('users', {
   }).notNull().default('guest'),
   createdAt: text().notNull().default(now),
   lastLoginAt: text(),
+  locale: text({
+    enum: ['en', 'de'],
+  }),
 })
 
 export const sessions = sqliteTable('sessions', {

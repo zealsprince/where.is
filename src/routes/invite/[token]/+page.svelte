@@ -1,29 +1,31 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import { useI18n } from '#lib/i18n/context.ts'
 
   const { form }: PageProps = $props()
+  const { t } = useI18n()
 </script>
 
 <svelte:head>
-  <title>You've been invited</title>
+  <title>{t('invite.title')}</title>
 </svelte:head>
 
 <main style="max-width: 40rem; margin: 0 auto; padding: 1rem;">
-  <h1>You've been invited</h1>
+  <h1>{t('invite.title')}</h1>
 
   {#if form?.sent}
-    <p>Check your email, your sign-in link is on its way.</p>
+    <p>{t('invite.sent')}</p>
   {:else}
-    <p>I'd love for you to follow along. Tell me where to send your sign-in link.</p>
+    <p>{t('invite.intro')}</p>
     <form method="POST" style="display: grid; gap: 0.75rem;">
       <label style="display: grid; gap: 0.25rem;">
-        Email
+        {t('login.email')}
         <input type="email" name="email" required autocomplete="email" value={form?.email ?? ''} />
       </label>
       {#if form?.error}
         <p role="alert">{form.error}</p>
       {/if}
-      <button type="submit">Send me a link</button>
+      <button type="submit">{t('login.submit')}</button>
     </form>
   {/if}
 </main>

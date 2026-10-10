@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
-  import { dateRange } from '#lib/dates.ts'
+  import { useI18n } from '#lib/i18n/context.ts'
 
   const { data }: PageProps = $props()
+  const { t, formatDateRange } = useI18n()
 </script>
 
 <svelte:head>
@@ -11,14 +12,14 @@
 </svelte:head>
 
 <main>
-  <h1>Trips</h1>
+  <h1>{t('home.heading')}</h1>
 
   {#if data.trips.length}
     <ul>
       {#each data.trips as trip (trip.id)}
         <li>
           <h2><a href={resolve('/trips/[slug]', { slug: trip.slug })}>{trip.title}</a></h2>
-          <p><time datetime={trip.startDate}>{dateRange(trip.startDate, trip.endDate)}</time></p>
+          <p><time datetime={trip.startDate}>{formatDateRange(trip.startDate, trip.endDate)}</time></p>
           {#if trip.summary}
             <p>{trip.summary}</p>
           {/if}
@@ -26,7 +27,7 @@
       {/each}
     </ul>
   {:else}
-    <p>No trips yet.</p>
+    <p>{t('home.empty')}</p>
   {/if}
 </main>
 

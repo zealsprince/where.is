@@ -1,6 +1,7 @@
 import type { Actions, PageServerLoad } from './$types'
 import { fail } from '@sveltejs/kit'
 import { desc } from 'drizzle-orm'
+import { createT, DEFAULT_LOCALE } from '#lib/i18n/index.ts'
 import { approveRequest, denyRequest } from '#lib/server/auth/requests.ts'
 import { db } from '#lib/server/db/index.ts'
 import { accessRequests } from '#lib/server/db/schema.ts'
@@ -16,15 +17,22 @@ export const load: PageServerLoad = () => {
 }
 
 export const actions: Actions = {
-  approve: async ({ request, url }) => {
+  approve: async ({ request, url, locals }) => {
+    const t = createT(locals.locale)
     const form = await request.formData()
     const user = approveRequest(db, Number(form.get('id')))
-    if (!user)
-      return fail(404, { error: 'I couldn\'t find that request.' })
+    if (!user) {
+      return fail(404, {
+        error: t('errors.requestNotFound'),
+      })
+    }
 
-    const { error } = await sendLoginLink(db, user.email, url.origin, true)
-    if (error)
-      return fail(502, { error: `Approved ${user.email}, but the email didn't send: ${error.message}` })
+    const { error } = await sendLoginLink(db, user.email, url.origin, user.locale ?? DEFAULT_LOCALE, true)
+    if (error) {
+      return fail(502, {
+        error: t('errors.emailFailed', { email: user.email, error: error.message }),
+      })
+    }
     return { approved: user.email }
   },
   deny: async ({ request }) => {
