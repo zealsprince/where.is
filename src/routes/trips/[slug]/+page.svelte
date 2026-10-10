@@ -4,7 +4,7 @@
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data }: PageProps = $props()
-  const { t, formatDateRange } = useI18n()
+  const { t, formatDate, formatDateRange } = useI18n()
 </script>
 
 <svelte:head>
@@ -37,6 +37,22 @@
     </ol>
   {:else}
     <p>{t('trip.noStops')}</p>
+  {/if}
+
+  {#if data.entries.length}
+    <h2>{t('trip.journal')}</h2>
+    {#each data.entries as entry (entry.id)}
+      <article>
+        <h3>
+          <time datetime={entry.date}>{formatDate(entry.date)}</time>{#if entry.title}, {entry.title}{/if}
+        </h3>
+        {#if entry.stopName}
+          <p>{entry.stopName}</p>
+        {/if}
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- owner-authored markdown rendered in the load -->
+        {@html entry.html}
+      </article>
+    {/each}
   {/if}
 </main>
 

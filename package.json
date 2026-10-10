@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "drizzle-orm": "1.0.0-rc.5",
+    "marked": "^18.1.2",
     "resend": "^6.35.0"
   },
   "devDependencies": {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createDb } from './client.ts'
 import { runMigrations } from './migrate.ts'
-import { stops, trips } from './schema.ts'
+import { journalEntries, stops, trips } from './schema.ts'
 import { seed } from './seed.ts'
 
 describe('seed', () => {
@@ -19,5 +19,10 @@ describe('seed', () => {
     expect(tripStops.every(stop => stop.tripId === allTrips[0].id)).toBe(true)
     expect(tripStops.map(stop => stop.position)).toEqual(tripStops.map((_, i) => i + 1))
     expect(tripStops.map(stop => stop.name)).toEqual(['Porto', 'Coimbra', 'Lisbon'])
+
+    const entries = db.select().from(journalEntries).orderBy(journalEntries.date).all()
+    expect(entries).toHaveLength(2)
+    expect(entries.every(entry => entry.tripId === allTrips[0].id)).toBe(true)
+    expect(entries.map(entry => entry.stopId)).toEqual([tripStops[0].id, null])
   })
 })

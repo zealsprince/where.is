@@ -12,6 +12,7 @@
 <main style="max-width: 40rem; margin: 0 auto; padding: 1rem;">
   <h1>{t('admin.title')}</h1>
   <ul>
+    <li><a href={resolve('/admin/trips')}>{t('admin.trips.title')}</a></li>
     <li><a href={resolve('/admin/invites')}>{t('admin.invites.title')}</a></li>
     <li><a href={resolve('/admin/requests')}>{t('admin.requests.title')}</a></li>
   </ul>

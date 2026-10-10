@@ -1,6 +1,6 @@
 import type { Db } from './client.ts'
-import type { NewStop, NewTrip } from './schema.ts'
-import { stops, trips } from './schema.ts'
+import type { NewJournalEntry, NewStop, NewTrip } from './schema.ts'
+import { journalEntries, stops, trips } from './schema.ts'
 
 const trip: NewTrip = {
   slug: 'portugal-2026',
@@ -44,12 +44,35 @@ const tripStops: Omit<NewStop, 'tripId'>[] = [
   },
 ]
 
+const entries: (Omit<NewJournalEntry, 'tripId' | 'stopId'> & { stop?: string })[] = [
+  {
+    stop: 'Porto',
+    date: '2026-05-09',
+    title: 'Up and down the hills',
+    body: 'Walked from Ribeira up to the cathedral and back down to the river. My legs knew about it by lunch.',
+  },
+  {
+    date: '2026-05-13',
+    body: 'Two hours on the train to Lisbon, mostly looking out the window.\n\n- coffee in the dining car\n- a nap\n- the Tagus coming into view',
+  },
+]
+
 export function seed(db: Db) {
   db.transaction((tx) => {
     if (tx.select({ id: trips.id }).from(trips).limit(1).get())
       return
 
     const { id } = tx.insert(trips).values(trip).returning({ id: trips.id }).get()
-    tx.insert(stops).values(tripStops.map(stop => ({ ...stop, tripId: id }))).run()
+    const inserted = tx.insert(stops)
+      .values(tripStops.map(stop => ({ ...stop, tripId: id })))
+      .returning({ id: stops.id, name: stops.name })
+      .all()
+    tx.insert(journalEntries)
+      .values(entries.map(({ stop, ...entry }) => ({
+        ...entry,
+        tripId: id,
+        stopId: inserted.find(row => row.name === stop)?.id ?? null,
+      })))
+      .run()
   })
 }
