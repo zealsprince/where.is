@@ -45,6 +45,20 @@ export const journalEntries = sqliteTable('journal_entries', {
   index('journal_entries_trip_date_idx').on(table.tripId, table.date),
 ])
 
+export const photos = sqliteTable('photos', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
+  stopId: integer().references(() => stops.id, { onDelete: 'set null' }),
+  position: integer().notNull(),
+  caption: text(),
+  width: integer().notNull(),
+  height: integer().notNull(),
+  takenAt: text(),
+  createdAt: text().notNull().default(now),
+}, table => [
+  index('photos_trip_position_idx').on(table.tripId, table.position),
+])
+
 export const users = sqliteTable('users', {
   id: integer().primaryKey({ autoIncrement: true }),
   email: text().notNull().unique(),
@@ -107,6 +121,7 @@ export type Stop = typeof stops.$inferSelect
 export type NewStop = typeof stops.$inferInsert
 export type JournalEntry = typeof journalEntries.$inferSelect
 export type NewJournalEntry = typeof journalEntries.$inferInsert
+export type Photo = typeof photos.$inferSelect
 export type User = typeof users.$inferSelect
 export type Session = typeof sessions.$inferSelect
 export type Invite = typeof invites.$inferSelect

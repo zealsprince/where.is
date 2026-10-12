@@ -2,6 +2,7 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data }: PageProps = $props()
   const { t, formatDate, formatDateRange } = useI18n()
@@ -54,6 +55,23 @@
       </article>
     {/each}
   {/if}
+
+  {#if data.photos.length}
+    <h2>{t('trip.photos')}</h2>
+    <div class="photos">
+      {#each data.photos as photo (photo.id)}
+        {@const size = thumbSize(photo)}
+        <figure title={photo.stopName ?? undefined}>
+          <a href={photoUrl(photo.id, 'large')}>
+            <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width={size.width} height={size.height} />
+          </a>
+          {#if photo.caption}
+            <figcaption>{photo.caption}</figcaption>
+          {/if}
+        </figure>
+      {/each}
+    </div>
+  {/if}
 </main>
 
 <style>
@@ -61,5 +79,20 @@
     max-width: 40rem;
     margin: 0 auto;
     padding: 1rem;
+  }
+
+  .photos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: 1rem;
+  }
+
+  figure {
+    margin: 0;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
   }
 </style>

@@ -14,7 +14,7 @@ export class ValidationError extends Error {
   }
 }
 
-type Field = string | null | undefined
+export type Field = string | null | undefined
 
 export interface TripInput {
   title: Field
@@ -122,7 +122,7 @@ function stopValues(input: StopInput) {
   }
 }
 
-function touch(db: Pick<Db, 'update'>, tripId: number) {
+export function touch(db: Pick<Db, 'update'>, tripId: number) {
   db.update(trips).set({
     updatedAt: new Date().toISOString(),
   }).where(eq(trips.id, tripId)).run()
@@ -221,29 +221,32 @@ export function moveStop(db: Db, id: number, direction: 'up' | 'down') {
   })
 }
 
+// An empty value means no stop, anything else has to be a stop of this trip
+export function tripStopId(db: Db, tripId: number, value: Field | number) {
+  const raw = typeof value === 'number'
+    ? value
+    : optional(value)
+  if (raw === null)
+    return null
+  const stopId = Number(raw)
+  const stop = db.select({ id: stops.id })
+    .from(stops)
+    .where(and(eq(stops.id, stopId), eq(stops.tripId, tripId)))
+    .get()
+  if (!stop)
+    throw new ValidationError('errors.invalidStop')
+  return stopId
+}
+
 function journalValues(db: Db, tripId: number, input: JournalInput) {
   const day = date(input.date)
   if (!day)
     throw new ValidationError('errors.dateRequired')
 
-  const rawStop = typeof input.stopId === 'number'
-    ? input.stopId
-    : optional(input.stopId)
-  let stopId: number | null = null
-  if (rawStop !== null) {
-    stopId = Number(rawStop)
-    const stop = db.select({ id: stops.id })
-      .from(stops)
-      .where(and(eq(stops.id, stopId), eq(stops.tripId, tripId)))
-      .get()
-    if (!stop)
-      throw new ValidationError('errors.invalidStop')
-  }
-
   return {
     date: day,
     title: optional(input.title),
-    stopId,
+    stopId: tripStopId(db, tripId, input.stopId),
     body: required(input.body, 'errors.bodyRequired'),
   }
 }

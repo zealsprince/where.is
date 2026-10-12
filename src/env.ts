@@ -26,4 +26,28 @@ export const variables = defineEnvVars({
     description: 'Sender address for outgoing email',
     schema: value => value || 'where.is <hello@where.is.zealsprince.com>',
   },
+  PHOTOS_DIR: {
+    description: 'Directory for photo files when S3_BUCKET is unset',
+    schema: value => value || './data/photos',
+  },
+  S3_BUCKET: {
+    description: 'Bucket for photo files, photos go to PHOTOS_DIR when unset',
+    schema: value => value || undefined,
+  },
+  S3_ENDPOINT: {
+    description: 'S3 endpoint for the photo bucket',
+    schema: value => value || 'https://t3.storage.dev',
+  },
+  S3_REGION: {
+    description: 'S3 region for the photo bucket',
+    schema: value => value || 'auto',
+  },
+  S3_ACCESS_KEY_ID: {
+    description: 'Access key for the photo bucket',
+    schema: value => value || undefined,
+  },
+  S3_SECRET_ACCESS_KEY: {
+    description: 'Secret key for the photo bucket',
+    schema: value => value || undefined,
+  },
 })

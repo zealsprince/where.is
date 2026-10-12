@@ -1,0 +1,214 @@
+import type { MessageKey } from '#lib/i18n/index.ts'
+import { Buffer } from 'node:buffer'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import sharp from 'sharp'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createDb } from './db/client.ts'
+import { runMigrations } from './db/migrate.ts'
+import { photos, trips } from './db/schema.ts'
+import { addPhoto, deletePhoto, deleteTripPhotos, movePhoto, photoKey, photosForTrip, processImage, updatePhoto } from './photos.ts'
+import { createLocalStorage } from './storage/client.ts'
+import { addStop, createTrip, ValidationError } from './trips.ts'
+
+let db: ReturnType<typeof createDb>
+let root: string
+let tripId: number
+
+beforeEach(() => {
+  db = createDb(':memory:')
+  runMigrations(db)
+  root = mkdtempSync(join(tmpdir(), 'photos-'))
+  tripId = createTrip(db, { title: 'Portugal', startDate: '2026-05-01' }).id
+})
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true })
+})
+
+function jpeg(width: number, height: number) {
+  return sharp({
+    create: {
+      width,
+      height,
+      channels: 3,
+      background: '#4a7',
+    },
+  })
+    // sharp writes its own orientation tag, so it has to go through withMetadata rather than the EXIF block
+    .withMetadata({ orientation: 6 })
+    .withExifMerge({
+      IFD2: { DateTimeOriginal: '2026:05:03 14:22:10' },
+    })
+    .jpeg()
+    .toBuffer()
+}
+
+function png(size: number) {
+  return sharp({
+    create: {
+      width: size,
+      height: size,
+      channels: 4,
+      background: '#a47',
+    },
+  }).png().toBuffer()
+}
+
+async function expectInvalid(run: () => Promise<unknown>, key: MessageKey) {
+  try {
+    await run()
+  }
+  catch (error) {
+    expect(error).toBeInstanceOf(ValidationError)
+    expect((error as ValidationError).key).toBe(key)
+    return
+  }
+  throw new Error(`expected ${key}`)
+}
+
+function files() {
+  const dir = join(root, 'photos', String(tripId))
+  return existsSync(dir)
+    ? readdirSync(dir).sort()
+    : []
+}
+
+describe('processImage', () => {
+  it('makes oriented webp variants without metadata and reads the capture time', async () => {
+    const image = await processImage(await jpeg(3000, 2000))
+    expect(image.takenAt).toBe('2026-05-03T14:22:10.000Z')
+    // Orientation 6 turns the landscape original upright
+    expect([image.width, image.height]).toEqual([1067, 1600])
+
+    const large = await sharp(image.large).metadata()
+    expect(large.format).toBe('webp')
+    expect([large.width, large.height]).toEqual([1067, 1600])
+    expect(large.exif).toBeUndefined()
+    expect(large.orientation).toBeUndefined()
+
+    const thumb = await sharp(image.thumb).metadata()
+    expect(thumb.format).toBe('webp')
+    expect(Math.max(thumb.width, thumb.height)).toBe(480)
+    expect(thumb.exif).toBeUndefined()
+  })
+
+  it('doesn\'t enlarge small images', async () => {
+    const image = await processImage(await png(300))
+    expect([image.width, image.height]).toEqual([300, 300])
+    expect(image.takenAt).toBeNull()
+  })
+
+  it('rejects what isn\'t an image', async () => {
+    await expectInvalid(() => processImage(Buffer.from('not a photo')), 'errors.photoFailed')
+  })
+
+  it('rejects other image formats', async () => {
+    const gif = await sharp({
+      create: {
+        width: 10,
+        height: 10,
+        channels: 3,
+        background: '#000',
+      },
+    }).gif().toBuffer()
+    await expectInvalid(() => processImage(gif), 'errors.photoType')
+  })
+})
+
+describe('photos', () => {
+  const storage = () => createLocalStorage(root)
+
+  async function add(input = {}) {
+    return addPhoto(db, storage(), tripId, { buffer: await png(300), type: 'image/png', name: 'a.png' }, input)
+  }
+
+  it('adds a row and two files, then deletes both', async () => {
+    const photo = await add()
+    expect(photo.position).toBe(1)
+    expect(files()).toEqual([`${photo.id}-large.webp`, `${photo.id}-thumb.webp`])
+    expect(db.select().from(photos).all()).toHaveLength(1)
+
+    expect(await deletePhoto(db, storage(), photo.id)).toBe(true)
+    expect(files()).toEqual([])
+    expect(db.select().from(photos).all()).toHaveLength(0)
+    expect(await deletePhoto(db, storage(), photo.id)).toBe(false)
+  })
+
+  it('leaves nothing behind when the file isn\'t an image', async () => {
+    await expectInvalid(() => addPhoto(db, storage(), tripId, {
+      buffer: Buffer.from('hello'),
+      type: 'image/jpeg',
+      name: 'notes.jpg',
+    }), 'errors.photoFailed')
+    expect(db.select().from(photos).all()).toHaveLength(0)
+    expect(files()).toEqual([])
+  })
+
+  it('removes the row when the files can\'t be written', async () => {
+    const broken = {
+      ...storage(),
+      put: () => Promise.reject(new Error('disk full')),
+    }
+    const buffer = await png(50)
+    await expectInvalid(() => addPhoto(db, broken, tripId, { buffer, type: 'image/png', name: 'a.png' }), 'errors.photoFailed')
+    expect(db.select().from(photos).all()).toHaveLength(0)
+  })
+
+  it('checks the type and size', async () => {
+    await expectInvalid(async () => addPhoto(db, storage(), tripId, { buffer: await png(10), type: 'image/heic', name: 'a.heic' }), 'errors.photoType')
+    await expectInvalid(() => addPhoto(db, storage(), tripId, {
+      buffer: Buffer.alloc(25 * 1024 * 1024 + 1),
+      type: 'image/jpeg',
+      name: 'big.jpg',
+    }), 'errors.photoTooLarge')
+  })
+
+  it('moves photos and bumps the trip', async () => {
+    const first = await add()
+    const second = await add()
+    db.update(trips).set({ updatedAt: '2000-01-01T00:00:00.000Z' }).run()
+
+    expect(movePhoto(db, second.id, 'up')).toBe(true)
+    expect(photosForTrip(db, tripId).map(photo => photo.id)).toEqual([second.id, first.id])
+    expect(movePhoto(db, second.id, 'up')).toBe(false)
+    expect(db.select().from(trips).get()!.updatedAt).not.toBe('2000-01-01T00:00:00.000Z')
+  })
+
+  it('updates the caption and only takes stops of the same trip', async () => {
+    const stop = addStop(db, tripId, { name: 'Lisbon' })
+    const other = createTrip(db, { title: 'Elsewhere', startDate: '2026-06-01' })
+    const foreign = addStop(db, other.id, { name: 'Oslo' })
+    const photo = await add()
+
+    const updated = updatePhoto(db, photo.id, {
+      caption: '  Tram 28 ',
+      stopId: String(stop.id),
+    })
+    expect(updated?.caption).toBe('Tram 28')
+    expect(photosForTrip(db, tripId)[0].stopName).toBe('Lisbon')
+
+    await expectInvalid(async () => updatePhoto(db, photo.id, {
+      caption: '',
+      stopId: String(foreign.id),
+    }), 'errors.invalidStop')
+    expect(updatePhoto(db, 999, { caption: 'x' })).toBeUndefined()
+  })
+
+  it('removes the files of a whole trip', async () => {
+    await add()
+    await add()
+    await deleteTripPhotos(db, storage(), tripId)
+    expect(files()).toEqual([])
+  })
+
+  it('serves local files by photo route', async () => {
+    const photo = await add()
+    const key = photoKey(photo, 'thumb')
+    expect(storage().url(key)).toBe(`/photos/${photo.id}/thumb`)
+    const file = await storage().get(key)
+    expect(file?.contentType).toBe('image/webp')
+    expect(await storage().get('photos/1/999-thumb.webp')).toBeNull()
+  })
+})

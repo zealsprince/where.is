@@ -9,6 +9,8 @@ DATABASE_PATH = '/data/where.db'
 PROTOCOL_HEADER = 'x-forwarded-proto'
 ADDRESS_HEADER = 'fly-client-ip'
 PORT = '3000'
+BODY_SIZE_LIMIT = '64M'
+PHOTOS_DIR = '/data/photos'
 
 [[mounts]]
 source = 'data'
@@ -32,4 +34,4 @@ grace_period = '10s'
 
 [[vm]]
 size = 'shared-cpu-1x'
-memory = '256mb'
+memory = '512mb'

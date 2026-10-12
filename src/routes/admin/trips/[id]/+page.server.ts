@@ -1,5 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts'
 import type { Actions, PageServerLoad } from './$types'
+import { Buffer } from 'node:buffer'
 import { resolve } from '$app/paths'
 import { error, fail, redirect } from '@sveltejs/kit'
 import { asc, eq } from 'drizzle-orm'
@@ -8,6 +9,8 @@ import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 import { geocode } from '#lib/server/geocode.ts'
+import { addPhoto, deletePhoto, deleteTripPhotos, movePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
+import { storage } from '#lib/server/storage/index.ts'
 import {
   addJournalEntry,
   addStop,
@@ -18,6 +21,7 @@ import {
   updateJournalEntry,
   updateStop,
   updateTrip,
+  ValidationError,
 } from '#lib/server/trips.ts'
 
 const TRIP_FIELDS = [
@@ -38,6 +42,7 @@ const STOP_FIELDS = [
   'note',
 ] as const
 const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body'] as const
+const PHOTO_FIELDS = ['caption', 'stopId'] as const
 
 function tripId(params: { id: string }, locale: Locale) {
   const id = Number(params.id)
@@ -49,7 +54,7 @@ function tripId(params: { id: string }, locale: Locale) {
   return trip.id
 }
 
-function notFound(locale: Locale, scope: string, key: 'errors.stopNotFound' | 'errors.entryNotFound') {
+function notFound(locale: Locale, scope: string, key: 'errors.stopNotFound' | 'errors.entryNotFound' | 'errors.photoNotFound') {
   return fail(404, {
     scope,
     error: createT(locale)(key),
@@ -66,6 +71,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
       .where(eq(journalEntries.tripId, id))
       .orderBy(asc(journalEntries.date), asc(journalEntries.id))
       .all(),
+    photos: photosForTrip(db, id),
   }
 }
 
@@ -78,8 +84,10 @@ export const actions: Actions = {
       ? { scope: 'trip', saved: true }
       : saved.failure
   },
-  deleteTrip: ({ params, locals }) => {
-    deleteTrip(db, tripId(params, locals.locale))
+  deleteTrip: async ({ params, locals }) => {
+    const id = tripId(params, locals.locale)
+    await deleteTripPhotos(db, storage, id)
+    deleteTrip(db, id)
     redirect(303, resolve('/admin/trips'))
   },
   addStop: async ({ request, params, locals }) => {
@@ -155,5 +163,69 @@ export const actions: Actions = {
     const form = await request.formData()
     if (!deleteJournalEntry(db, Number(form.get('id'))))
       return notFound(locals.locale, `entry-${form.get('id')}`, 'errors.entryNotFound')
+  },
+  addPhotos: async ({ request, params, locals }) => {
+    const id = tripId(params, locals.locale)
+    const t = createT(locals.locale)
+    const form = await request.formData()
+    const stopId = String(form.get('stopId') ?? '')
+    const files = form.getAll('photos').filter((file): file is File => file instanceof File && file.size > 0)
+    if (!files.length) {
+      return fail(400, {
+        scope: 'newPhotos',
+        error: t('errors.photosRequired'),
+      })
+    }
+
+    let added = 0
+    const failures: { name: string, error: string }[] = []
+    for (const file of files) {
+      try {
+        await addPhoto(db, storage, id, {
+          buffer: Buffer.from(await file.arrayBuffer()),
+          type: file.type,
+          name: file.name,
+        }, { stopId })
+        added++
+      }
+      catch (error) {
+        if (!(error instanceof ValidationError))
+          throw error
+        failures.push({
+          name: file.name,
+          error: t(error.key),
+        })
+      }
+    }
+
+    const result = { scope: 'newPhotos', added, failures }
+    return added
+      ? result
+      : fail(400, result)
+  },
+  updatePhoto: async ({ request, params, locals }) => {
+    tripId(params, locals.locale)
+    const form = await request.formData()
+    const scope = `photo-${form.get('id')}`
+    const values = fields(form, PHOTO_FIELDS)
+    const updated = attempt(locals.locale, scope, values, () => updatePhoto(db, Number(form.get('id')), values))
+    if (!updated.ok)
+      return updated.failure
+    return updated.result
+      ? { scope, saved: true }
+      : notFound(locals.locale, scope, 'errors.photoNotFound')
+  },
+  movePhoto: async ({ request, params, locals }) => {
+    tripId(params, locals.locale)
+    const form = await request.formData()
+    const direction = form.get('direction')
+    if (direction === 'up' || direction === 'down')
+      movePhoto(db, Number(form.get('id')), direction)
+  },
+  deletePhoto: async ({ request, params, locals }) => {
+    tripId(params, locals.locale)
+    const form = await request.formData()
+    if (!await deletePhoto(db, storage, Number(form.get('id'))))
+      return notFound(locals.locale, `photo-${form.get('id')}`, 'errors.photoNotFound')
   },
 }

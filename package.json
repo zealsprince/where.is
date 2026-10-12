@@ -22,9 +22,13 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1158.0",
+    "@aws-sdk/s3-request-presigner": "^3.1158.0",
     "drizzle-orm": "1.0.0-rc.5",
+    "exif-reader": "^2.0.3",
     "marked": "^18.1.2",
-    "resend": "^6.35.0"
+    "resend": "^6.35.0",
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
     "@antfu/eslint-config": "^10.0.0",

@@ -1,0 +1,42 @@
+import type { RequestHandler } from './$types'
+import { error, redirect } from '@sveltejs/kit'
+import { and, eq } from 'drizzle-orm'
+import { createT } from '#lib/i18n/index.ts'
+import { db } from '#lib/server/db/index.ts'
+import { photos, trips } from '#lib/server/db/schema.ts'
+import { isVariant, photoKey } from '#lib/server/photos.ts'
+import { storage, usesS3 } from '#lib/server/storage/index.ts'
+import { tripVisibleTo } from '#lib/server/visibility.ts'
+
+export const GET: RequestHandler = async ({ params, locals }) => {
+  function notFound(): never {
+    error(404, createT(locals.locale)('errors.notFound'))
+  }
+
+  const id = Number(params.id)
+  if (!Number.isInteger(id) || !isVariant(params.variant))
+    notFound()
+
+  const photo = db.select({ id: photos.id, tripId: photos.tripId })
+    .from(photos)
+    .innerJoin(trips, eq(trips.id, photos.tripId))
+    .where(and(eq(photos.id, id), tripVisibleTo(locals.user)))
+    .get()
+  if (!photo)
+    notFound()
+
+  const key = photoKey(photo, params.variant)
+  if (usesS3)
+    redirect(302, await storage.url(key))
+
+  const file = await storage.get(key)
+  if (!file)
+    notFound()
+
+  return new Response(file.body as BodyInit, {
+    headers: {
+      'content-type': 'image/webp',
+      'cache-control': 'private, max-age=3600',
+    },
+  })
+}

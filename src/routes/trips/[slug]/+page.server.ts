@@ -5,6 +5,7 @@ import { createT } from '#lib/i18n/index.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
+import { photosForTrip } from '#lib/server/photos.ts'
 import { tripVisibleTo } from '#lib/server/visibility.ts'
 
 export const load: PageServerLoad = ({ params, locals }) => {
@@ -32,5 +33,6 @@ export const load: PageServerLoad = ({ params, locals }) => {
       ...entry,
       html: renderMarkdown(body),
     })),
+    photos: photosForTrip(db, trip.id),
   }
 }

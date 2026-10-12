@@ -2,6 +2,7 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange } = useI18n()
@@ -30,6 +31,20 @@
   {#if form?.scope === scope}
     {#if form.error}
       <p role="alert">{form.error}</p>
+    {:else if form.failures?.length}
+      {#if form.added}
+        <p role="status">{t('admin.trips.photosAdded', { count: form.added })}</p>
+      {/if}
+      <div role="alert">
+        <p>{t('admin.trips.photosFailed')}</p>
+        <ul>
+          {#each form.failures as failure, index (index)}
+            <li>{failure.name}: {failure.error}</li>
+          {/each}
+        </ul>
+      </div>
+    {:else if form.added}
+      <p role="status">{t('admin.trips.photosAdded', { count: form.added })}</p>
     {:else if form.geocodeFailed}
       <p role="status">{t('admin.trips.geocodeFailed')}</p>
     {:else if form.saved}
@@ -69,6 +84,26 @@
   </label>
 {/snippet}
 
+{#snippet stopSelect(selected: string | number | null | undefined, label: string)}
+  <label style="display: grid; gap: 0.25rem;">
+    {label}
+    <select name="stopId">
+      <option value="" selected={!selected}>{t('admin.trips.noStop')}</option>
+      {#each data.stops as stop (stop.id)}
+        <option value={stop.id} selected={String(stop.id) === String(selected ?? '')}>{stop.name}</option>
+      {/each}
+    </select>
+  </label>
+{/snippet}
+
+{#snippet photoFields(values: { caption?: string | null, stopId?: string | number | null })}
+  <label style="display: grid; gap: 0.25rem;">
+    {t('admin.trips.fields.caption')}
+    <input name="caption" value={values.caption ?? ''} />
+  </label>
+  {@render stopSelect(values.stopId, t('admin.trips.fields.stop'))}
+{/snippet}
+
 {#snippet entryFields(values: { date?: string | null, title?: string | null, stopId?: string | number | null, body?: string | null })}
   <label style="display: grid; gap: 0.25rem;">
     {t('admin.trips.fields.date')}
@@ -78,15 +113,7 @@
     {t('admin.trips.fields.entryTitle')}
     <input name="title" value={values.title ?? ''} />
   </label>
-  <label style="display: grid; gap: 0.25rem;">
-    {t('admin.trips.fields.stop')}
-    <select name="stopId">
-      <option value="" selected={!values.stopId}>{t('admin.trips.noStop')}</option>
-      {#each data.stops as stop (stop.id)}
-        <option value={stop.id} selected={String(stop.id) === String(values.stopId ?? '')}>{stop.name}</option>
-      {/each}
-    </select>
-  </label>
+  {@render stopSelect(values.stopId, t('admin.trips.fields.stop'))}
   <label style="display: grid; gap: 0.25rem;">
     {t('admin.trips.fields.body')}
     <textarea name="body" rows="6" required>{values.body ?? ''}</textarea>
@@ -224,6 +251,59 @@
       {@render entryFields(failed('newEntry') ?? {})}
       {@render status('newEntry')}
       <button type="submit">{t('admin.trips.addEntry')}</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>{t('admin.trips.photos')}</h2>
+    {#if data.photos.length}
+      <ol style="display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 1rem; list-style: none; padding: 0;">
+        {#each data.photos as photo, index (photo.id)}
+          {@const scope = `photo-${photo.id}`}
+          {@const size = thumbSize(photo)}
+          <li>
+            <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width={size.width} height={size.height} style="max-width: 100%; height: auto;" />
+            {#if photo.caption}
+              <p>{photo.caption}</p>
+            {/if}
+            {#if photo.stopName}
+              <p>({photo.stopName})</p>
+            {/if}
+            {@render status(scope)}
+            <form method="POST" action="?/movePhoto" style="display: inline;">
+              <input type="hidden" name="id" value={photo.id} />
+              <button type="submit" name="direction" value="up" disabled={index === 0}>{t('admin.trips.up')}</button>
+              <button type="submit" name="direction" value="down" disabled={index === data.photos.length - 1}>{t('admin.trips.down')}</button>
+            </form>
+            <form method="POST" action="?/deletePhoto" style="display: inline;">
+              <input type="hidden" name="id" value={photo.id} />
+              <button type="submit">{t('admin.trips.delete')}</button>
+            </form>
+            <details open={Boolean(failed(scope))}>
+              <summary>{t('admin.trips.edit')}</summary>
+              <form method="POST" action="?/updatePhoto" style="display: grid; gap: 0.75rem;">
+                <input type="hidden" name="id" value={photo.id} />
+                {@render photoFields(failed(scope) ?? photo)}
+                <button type="submit">{t('admin.trips.save')}</button>
+              </form>
+            </details>
+          </li>
+        {/each}
+      </ol>
+    {:else}
+      <p>{t('admin.trips.noPhotos')}</p>
+    {/if}
+
+    <h3>{t('admin.trips.addPhotos')}</h3>
+    <form method="POST" action="?/addPhotos" enctype="multipart/form-data" style="display: grid; gap: 0.75rem;">
+      <label style="display: grid; gap: 0.25rem;">
+        {t('admin.trips.fields.photos')}
+        <input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required />
+        <small>{t('admin.trips.photosHint')}</small>
+      </label>
+      {@render stopSelect(null, t('admin.trips.fields.photoStop'))}
+      {@render status('newPhotos')}
+      <button type="submit">{t('admin.trips.addPhotos')}</button>
     </form>
   </section>
 </main>
