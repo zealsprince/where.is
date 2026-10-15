@@ -3,10 +3,14 @@ export const en = {
     admin: 'Admin',
     signIn: 'Sign in',
     signOut: 'Sign out',
+    passport: 'Passport',
+    language: 'Language',
   },
   home: {
     heading: 'Trips',
     empty: 'No trips yet.',
+    tagline: 'Where I\'ve been, where I\'m headed. Postcards from the road.',
+    onTheMap: 'On the map',
   },
   trip: {
     allTrips: 'All trips',
@@ -14,6 +18,32 @@ export const en = {
     noStops: 'No stops yet.',
     journal: 'Journal',
     photos: 'Photos',
+  },
+  map: {
+    label: 'Map of the stops',
+    north: 'N',
+  },
+  passport: {
+    title: 'Passport',
+    email: 'Email',
+    name: 'Name',
+    role: 'Role',
+    memberSince: 'Member since',
+    language: 'Language',
+    stamps: 'Stamps',
+    noStamps: 'No stamps yet.',
+    roles: {
+      owner: 'Owner',
+      guest: 'Guest',
+    },
+    languages: {
+      en: 'English',
+      de: 'German',
+    },
+  },
+  error: {
+    returnToSender: 'Return to sender',
+    home: 'Take me home',
   },
   dates: {
     range: '{start} to {end}',

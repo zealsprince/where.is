@@ -1,0 +1,262 @@
+@import '@fontsource/special-elite/index.css';
+@import '@fontsource-variable/lora/index.css';
+@import '@fontsource-variable/lora/wght-italic.css';
+
+:root {
+  color-scheme: light;
+
+  --paper: #f3ead8;
+  --paper-deep: #e8dcc3;
+  --paper-light: #fbf6ec;
+  --ink: #1f3a5f;
+  --ink-soft: #3d5377;
+  --sepia: #6b4f3a;
+  --stamp: #b5402f;
+  --gold: #d9a441;
+  --line: #cdbfa3;
+  --shadow: 0 1px 2px rgb(31 58 95 / 12%), 0 8px 20px -6px rgb(31 58 95 / 18%);
+
+  --map-water: #b9c4c9;
+  --map-land: #f3ead8;
+  --map-road: #cdbfa3;
+  --map-label: #1f3a5f;
+  --map-park: #dfdcbc;
+  --map-boundary: #6b4f3a;
+
+  --font-type: 'Special Elite', 'Courier Prime', 'Courier New', ui-monospace, monospace;
+  --font-body: 'Lora Variable', 'Lora', Georgia, 'Times New Roman', serif;
+
+  --radius: 3px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  position: relative;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+// Paper grain, behind everything so cards keep their own clean surface
+body::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.35;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.42 0 0 0 0 0.31 0 0 0 0 0.23 0 0 0 0.22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 1.5em 0 0.5em;
+  font-family: var(--font-type);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+
+h1 {
+  font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.4rem);
+}
+
+h2 {
+  font-size: 1.5rem;
+}
+
+h3 {
+  font-size: 1.2rem;
+}
+
+p,
+ul,
+ol {
+  margin: 0 0 1em;
+}
+
+a {
+  color: var(--ink);
+  text-decoration-color: var(--stamp);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+
+  &:hover {
+    color: var(--stamp);
+  }
+}
+
+small,
+.muted {
+  color: var(--sepia);
+}
+
+::selection {
+  background: rgb(217 164 65 / 45%);
+}
+
+:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  padding: 0.55rem 1.1rem;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: transparent;
+  font-family: var(--font-type);
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+input:not([type='checkbox'], [type='radio'], [type='file']),
+select,
+textarea {
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 1.5px solid var(--ink-soft);
+  border-radius: var(--radius);
+  background: rgb(255 255 255 / 45%);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1rem;
+
+  &:focus-visible {
+    border-color: var(--ink);
+  }
+}
+
+textarea {
+  resize: vertical;
+}
+
+label {
+  font-family: var(--font-type);
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+
+summary {
+  font-family: var(--font-type);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+[role='alert'] {
+  color: var(--stamp);
+}
+
+[role='status'] {
+  color: var(--sepia);
+}
+
+.page {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem;
+
+  &.wide {
+    max-width: 62rem;
+  }
+}
+
+// One centred postcard, for the sign-in and error pages
+.page.solo {
+  display: grid;
+  place-items: center;
+  min-height: calc(100vh - 6rem);
+}
+
+.solo-card {
+  width: 100%;
+  max-width: 32rem;
+  rotate: -0.6deg;
+}
+
+.form {
+  display: grid;
+  gap: 0.75rem;
+
+  label {
+    display: grid;
+    gap: 0.25rem;
+  }
+}
+
+// Submit buttons keep their own width inside grid forms
+form > button {
+  justify-self: start;
+}
+
+// Matches the numbered map pins in lists of stops
+.pin-number {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--stamp);
+  color: var(--paper-light);
+  font-family: var(--font-type);
+  font-size: 0.72rem;
+  line-height: 1;
+
+  &.large {
+    width: 2rem;
+    height: 2rem;
+    border-width: 2px;
+    font-size: 0.95rem;
+  }
+}
+
+.plain-list {
+  padding: 0;
+  list-style: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

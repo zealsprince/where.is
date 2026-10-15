@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import Stamp from '#lib/components/Stamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { photoUrl, thumbSize } from '#lib/photos.ts'
 
@@ -120,10 +121,15 @@
   </label>
 {/snippet}
 
-<main style="max-width: 40rem; margin: 0 auto; padding: 1rem;">
+<main class="page">
   <p><a href={resolve('/admin/trips')}>{t('admin.trips.back')}</a></p>
   <h1>{data.trip.title}</h1>
-  <p><a href={resolve('/trips/[slug]', { slug: data.trip.slug })}>{t('admin.trips.viewPublic')}</a></p>
+  <p>
+    <Stamp size="small" tone={data.trip.visibility === 'public'
+      ? 'ink'
+      : 'stamp'} tilt={-2}>{t(`admin.trips.visibility.${data.trip.visibility}`)}</Stamp>
+    <a href={resolve('/trips/[slug]', { slug: data.trip.slug })}>{t('admin.trips.viewPublic')}</a>
+  </p>
 
   <section>
     <h2>{t('admin.trips.trip')}</h2>

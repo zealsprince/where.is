@@ -28,7 +28,7 @@
   <title>{t('admin.requests.title')}</title>
 </svelte:head>
 
-<main style="max-width: 40rem; margin: 0 auto; padding: 1rem;">
+<main class="page">
   <h1>{t('admin.requests.title')}</h1>
 
   {#if form?.approved}

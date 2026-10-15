@@ -1,11 +1,45 @@
+import type { Pin } from '#lib/map/bounds.ts'
 import type { PageServerLoad } from './$types'
-import { desc } from 'drizzle-orm'
+import { asc, desc, eq } from 'drizzle-orm'
 import { db } from '#lib/server/db/index.ts'
-import { trips } from '#lib/server/db/schema.ts'
+import { stops, trips } from '#lib/server/db/schema.ts'
 import { tripVisibleTo } from '#lib/server/visibility.ts'
 
+const MAX_COUNTRIES = 3
+
 export const load: PageServerLoad = ({ locals }) => {
+  const visible = tripVisibleTo(locals.user)
+  const rows = db.select({
+    id: stops.id,
+    tripId: stops.tripId,
+    name: stops.name,
+    country: stops.country,
+    lat: stops.lat,
+    lng: stops.lng,
+    position: stops.position,
+  })
+    .from(stops)
+    .innerJoin(trips, eq(trips.id, stops.tripId))
+    .where(visible)
+    .orderBy(desc(trips.startDate), asc(stops.position))
+    .all()
+
+  const pins: Pin[] = []
+  const countries = new Map<number, string[]>()
+  for (const { country, lat, lng, ...stop } of rows) {
+    if (lat !== null && lng !== null)
+      pins.push({ ...stop, lat, lng })
+    const list = countries.get(stop.tripId) ?? []
+    if (country && !list.includes(country) && list.length < MAX_COUNTRIES)
+      list.push(country)
+    countries.set(stop.tripId, list)
+  }
+
   return {
-    trips: db.select().from(trips).where(tripVisibleTo(locals.user)).orderBy(desc(trips.startDate)).all(),
+    trips: db.select().from(trips).where(visible).orderBy(desc(trips.startDate)).all().map(trip => ({
+      ...trip,
+      countries: countries.get(trip.id) ?? [],
+    })),
+    pins,
   }
 }

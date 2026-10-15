@@ -1,98 +1,230 @@
 <script lang="ts">
+  import type { Pin } from '#lib/map/bounds.ts'
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import Postcard from '#lib/components/Postcard.svelte'
+  import Stamp from '#lib/components/Stamp.svelte'
+  import TripMap from '#lib/components/TripMap.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data }: PageProps = $props()
   const { t, formatDate, formatDateRange } = useI18n()
+
+  const pins = $derived(data.stops.flatMap(({ id, name, lat, lng, position }): Pin[] =>
+    lat !== null && lng !== null
+      ? [
+          { id, name, lat, lng, position },
+        ]
+      : []))
 </script>
 
 <svelte:head>
   <title>{data.trip.title}</title>
 </svelte:head>
 
-<main>
-  <p><a href={resolve('/')}>{t('trip.allTrips')}</a></p>
+<main class="page wide">
+  <p class="back"><a href={resolve('/')}>{t('trip.allTrips')}</a></p>
 
-  <h1>{data.trip.title}</h1>
-  <p><time datetime={data.trip.startDate}>{formatDateRange(data.trip.startDate, data.trip.endDate)}</time></p>
-  {#if data.trip.summary}
-    <p>{data.trip.summary}</p>
+  <Postcard tag="header" tilt={false} class="trip-header">
+    <h1>{data.trip.title}</h1>
+    {#if data.trip.summary}
+      <p class="summary">{data.trip.summary}</p>
+    {/if}
+    {#snippet address()}
+      <Stamp tone="ink" tilt={3}>
+        <time datetime={data.trip.startDate}>{formatDateRange(data.trip.startDate, data.trip.endDate)}</time>
+      </Stamp>
+      {#if data.trip.visibility !== 'public'}
+        <Stamp tilt={-5}>{t(`admin.trips.visibility.${data.trip.visibility}`)}</Stamp>
+      {/if}
+    {/snippet}
+  </Postcard>
+
+  {#if pins.length}
+    <div class="map-wrap">
+      <TripMap stops={pins} />
+    </div>
   {/if}
 
-  <h2>{t('trip.stops')}</h2>
-  {#if data.stops.length}
-    <ol>
-      {#each data.stops as stop (stop.id)}
-        <li>
-          <h3>{stop.name}{#if stop.country}, {stop.country}{/if}</h3>
-          {#if stop.arriveOn || stop.departOn}
-            <p>{formatDateRange(stop.arriveOn, stop.departOn)}</p>
-          {/if}
-          {#if stop.note}
-            <p>{stop.note}</p>
-          {/if}
-        </li>
-      {/each}
-    </ol>
-  {:else}
-    <p>{t('trip.noStops')}</p>
-  {/if}
+  <section>
+    <h2>{t('trip.stops')}</h2>
+    {#if data.stops.length}
+      <ol class="itinerary plain-list">
+        {#each data.stops as stop (stop.id)}
+          <li>
+            <span class="pin-number large" aria-hidden="true">{stop.position}</span>
+            <div>
+              <h3>{stop.name}{#if stop.country}, {stop.country}{/if}</h3>
+              {#if stop.arriveOn || stop.departOn}
+                <p class="when">{formatDateRange(stop.arriveOn, stop.departOn)}</p>
+              {/if}
+              {#if stop.note}
+                <p>{stop.note}</p>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ol>
+    {:else}
+      <p>{t('trip.noStops')}</p>
+    {/if}
+  </section>
 
   {#if data.entries.length}
-    <h2>{t('trip.journal')}</h2>
-    {#each data.entries as entry (entry.id)}
-      <article>
-        <h3>
-          <time datetime={entry.date}>{formatDate(entry.date)}</time>{#if entry.title}, {entry.title}{/if}
-        </h3>
-        {#if entry.stopName}
-          <p>{entry.stopName}</p>
-        {/if}
-        <!-- eslint-disable-next-line svelte/no-at-html-tags -- owner-authored markdown rendered in the load -->
-        {@html entry.html}
-      </article>
-    {/each}
+    <section>
+      <h2>{t('trip.journal')}</h2>
+      <div class="entries">
+        {#each data.entries as entry (entry.id)}
+          <Postcard>
+            <h3>
+              {#if entry.title}
+                {entry.title}
+              {:else}
+                <time datetime={entry.date}>{formatDate(entry.date)}</time>
+              {/if}
+            </h3>
+            {#if entry.stopName}
+              <p class="when">{entry.stopName}</p>
+            {/if}
+            <div class="body">
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- owner-authored markdown rendered in the load -->
+              {@html entry.html}
+            </div>
+            {#snippet address()}
+              <Stamp tone="sepia" size="small" tilt={4}>
+                <time datetime={entry.date}>{formatDate(entry.date)}</time>
+              </Stamp>
+            {/snippet}
+          </Postcard>
+        {/each}
+      </div>
+    </section>
   {/if}
 
   {#if data.photos.length}
-    <h2>{t('trip.photos')}</h2>
-    <div class="photos">
-      {#each data.photos as photo (photo.id)}
-        {@const size = thumbSize(photo)}
-        <figure title={photo.stopName ?? undefined}>
-          <a href={photoUrl(photo.id, 'large')}>
-            <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width={size.width} height={size.height} />
-          </a>
-          {#if photo.caption}
-            <figcaption>{photo.caption}</figcaption>
-          {/if}
-        </figure>
-      {/each}
-    </div>
+    <section>
+      <h2>{t('trip.photos')}</h2>
+      <div class="photos">
+        {#each data.photos as photo (photo.id)}
+          {@const size = thumbSize(photo)}
+          <figure title={photo.stopName ?? undefined}>
+            <a href={photoUrl(photo.id, 'large')}>
+              <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width={size.width} height={size.height} />
+            </a>
+            {#if photo.caption}
+              <figcaption>{photo.caption}</figcaption>
+            {/if}
+          </figure>
+        {/each}
+      </div>
+    </section>
   {/if}
 </main>
 
-<style>
-  main {
-    max-width: 40rem;
-    margin: 0 auto;
-    padding: 1rem;
+<style lang="scss">
+  .back {
+    margin: 0.5rem 0 1.25rem;
+    font-family: var(--font-type);
+    font-size: 0.95rem;
+  }
+
+  h1 {
+    margin: 0 0 0.5rem;
+  }
+
+  .summary {
+    color: var(--ink-soft);
+    font-size: 1.1rem;
+  }
+
+  .map-wrap {
+    margin: 2rem 0 0;
+  }
+
+  .itinerary {
+    display: grid;
+    gap: 1.25rem;
+
+    li {
+      display: grid;
+      grid-template-columns: 2rem minmax(0, 1fr);
+      gap: 0.75rem;
+    }
+
+    h3 {
+      margin: 0.1rem 0 0.2rem;
+    }
+
+    p {
+      margin: 0 0 0.25rem;
+    }
+  }
+
+  .when {
+    color: var(--sepia);
+    font-size: 0.95rem;
+  }
+
+  .entries {
+    display: grid;
+    gap: 1.75rem;
+
+    h3 {
+      margin: 0 0 0.25rem;
+    }
+  }
+
+  .body {
+    margin-top: 0.75rem;
+
+    > :global(:last-child) {
+      margin-bottom: 0;
+    }
   }
 
   .photos {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-    gap: 1rem;
+    gap: 1.25rem;
   }
 
   figure {
     margin: 0;
+    padding: 0.5rem 0.5rem 0;
+    border: 1px solid var(--line);
+    background: var(--paper-light);
+    box-shadow: var(--shadow);
+
+    &:nth-child(odd) {
+      rotate: -0.8deg;
+    }
+
+    &:nth-child(even) {
+      rotate: 0.8deg;
+    }
+
+    a {
+      display: block;
+    }
   }
 
   img {
+    display: block;
+    width: 100%;
     max-width: 100%;
     height: auto;
+  }
+
+  figcaption {
+    padding: 0.35rem 0.1rem 0.45rem;
+    color: var(--sepia);
+    font-family: var(--font-type);
+    font-size: 0.8rem;
+    line-height: 1.3;
+  }
+
+  figure:not(:has(figcaption)) {
+    padding-bottom: 0.5rem;
   }
 </style>

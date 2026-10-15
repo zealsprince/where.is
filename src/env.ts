@@ -50,4 +50,9 @@ export const variables = defineEnvVars({
     description: 'Secret key for the photo bucket',
     schema: value => value || undefined,
   },
+  PUBLIC_PROTOMAPS_KEY: {
+    description: 'Protomaps API key for the map tiles, maps show as a paper sketch when unset',
+    public: true,
+    schema: value => value || undefined,
+  },
 })

@@ -31,7 +31,7 @@
   <title>{t('admin.invites.title')}</title>
 </svelte:head>
 
-<main style="max-width: 40rem; margin: 0 auto; padding: 1rem;">
+<main class="page">
   <h1>{t('admin.invites.title')}</h1>
 
   {#if form?.inviteUrl}

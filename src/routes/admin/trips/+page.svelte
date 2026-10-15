@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import Stamp from '#lib/components/Stamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data, form }: PageProps = $props()
@@ -13,7 +14,7 @@
   <title>{t('admin.trips.title')}</title>
 </svelte:head>
 
-<main style="max-width: 40rem; margin: 0 auto; padding: 1rem;">
+<main class="page">
   <h1>{t('admin.trips.title')}</h1>
 
   {#if data.trips.length}
@@ -24,8 +25,10 @@
             id: String(trip.id),
           })}>{trip.title}</a>,
           {formatDateRange(trip.startDate, trip.endDate)},
-          {t(`admin.trips.visibility.${trip.visibility}`)},
           {t('admin.trips.stopCount', { count: trip.stopCount })}
+          <Stamp size="small" tone={trip.visibility === 'public'
+            ? 'ink'
+            : 'stamp'} tilt={-2}>{t(`admin.trips.visibility.${trip.visibility}`)}</Stamp>
         </li>
       {/each}
     </ul>

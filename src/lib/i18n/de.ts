@@ -5,10 +5,14 @@ export const de: Messages = {
     admin: 'Admin',
     signIn: 'Anmelden',
     signOut: 'Abmelden',
+    passport: 'Reisepass',
+    language: 'Sprache',
   },
   home: {
     heading: 'Reisen',
     empty: 'Noch keine Reisen.',
+    tagline: 'Wo ich war, wo\'s als Nächstes hingeht. Postkarten von unterwegs.',
+    onTheMap: 'Auf der Karte',
   },
   trip: {
     allTrips: 'Alle Reisen',
@@ -16,6 +20,32 @@ export const de: Messages = {
     noStops: 'Noch keine Stationen.',
     journal: 'Tagebuch',
     photos: 'Fotos',
+  },
+  map: {
+    label: 'Karte der Stationen',
+    north: 'N',
+  },
+  passport: {
+    title: 'Reisepass',
+    email: 'E-Mail',
+    name: 'Name',
+    role: 'Rolle',
+    memberSince: 'Dabei seit',
+    language: 'Sprache',
+    stamps: 'Stempel',
+    noStamps: 'Noch keine Stempel.',
+    roles: {
+      owner: 'Besitzer',
+      guest: 'Gast',
+    },
+    languages: {
+      en: 'Englisch',
+      de: 'Deutsch',
+    },
+  },
+  error: {
+    returnToSender: 'Zurück an den Absender',
+    home: 'Bring mich nach Hause',
   },
   dates: {
     range: '{start} bis {end}',

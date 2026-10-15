@@ -9,7 +9,7 @@
   <title>{t('admin.title')}</title>
 </svelte:head>
 
-<main style="max-width: 40rem; margin: 0 auto; padding: 1rem;">
+<main class="page">
   <h1>{t('admin.title')}</h1>
   <ul>
     <li><a href={resolve('/admin/trips')}>{t('admin.trips.title')}</a></li>
