@@ -5,7 +5,7 @@ import { Resend } from 'resend'
 import { createT } from '#lib/i18n/index.ts'
 import { issueLoginToken } from './auth/login.ts'
 
-interface Email {
+export interface Email {
   to: string
   subject: string
   text: string

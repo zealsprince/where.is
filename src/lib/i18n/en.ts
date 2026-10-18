@@ -19,6 +19,17 @@ export const en = {
     journal: 'Journal',
     photos: 'Photos',
   },
+  follow: {
+    follow: 'Follow this trip',
+    following: 'Following, stop',
+    everything: 'You follow every trip',
+    signIn: 'Sign in to get a postcard when there\'s something new.',
+    postcards: 'Postcards',
+    all: 'Send me a note about every new trip and update',
+    trips: 'Trips you follow',
+    none: 'You\'re not following any trip on its own. Follow one from its page.',
+    stop: 'Stop',
+  },
   map: {
     label: 'Map of the stops',
     north: 'N',
@@ -144,6 +155,29 @@ export const en = {
       revoke: 'Revoke',
       empty: 'No invites yet.',
     },
+    notifications: {
+      title: 'Notifications',
+      sendNow: 'Send now',
+      result: 'Sent {sent}, failed {failed}.',
+      empty: 'Nothing in the outbox yet.',
+      notSent: 'Not yet',
+      columns: {
+        user: 'Guest',
+        kind: 'Kind',
+        trip: 'Trip',
+        count: 'Count',
+        created: 'Created',
+        sent: 'Sent',
+        attempts: 'Attempts',
+        error: 'Last error',
+      },
+      kinds: {
+        trip: 'Trip',
+        journal: 'Journal',
+        photos: 'Photos',
+        ping: 'Ping',
+      },
+    },
     requests: {
       title: 'Access requests',
       approvedNotice: 'Approved {email} and sent them a sign-in link.',
@@ -192,6 +226,14 @@ export const en = {
     welcome: {
       subject: 'You\'re in',
       body: 'Hey,\n\nYou\'re on the list, so you can see where I\'ve been and where I\'m headed. Here\'s your link to sign in:\n\n{link}\n\nIt works once and expires in 15 minutes.\n\nAndy\n',
+    },
+    digest: {
+      subject: 'News from the road',
+      body: 'Hey,\n\nHere\'s what\'s new:\n\n{items}\n\nTo change what you follow, head to {link}\n\nAndy\n',
+      trip: 'New trip: {title}',
+      journal: 'New journal entry: {title}',
+      photo: 'One new photo',
+      photos: '{count} new photos',
     },
   },
 } as const

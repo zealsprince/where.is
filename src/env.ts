@@ -1,4 +1,4 @@
-import { building } from '$app/env'
+import { building, dev } from '$app/env'
 import { defineEnvVars } from '@sveltejs/kit/env'
 
 export const variables = defineEnvVars({
@@ -16,6 +16,19 @@ export const variables = defineEnvVars({
         throw new Error('OWNER_EMAIL is required')
       }
       return value.trim().toLowerCase()
+    },
+  },
+  ORIGIN: {
+    description: 'Public URL of the site, for links in emails the ticker sends without a request',
+    schema: (value) => {
+      const origin = value?.trim().replace(/\/+$/, '')
+      if (origin)
+        return origin
+      if (dev)
+        return 'http://localhost:5173'
+      if (building)
+        return undefined
+      throw new Error('ORIGIN is required')
     },
   },
   RESEND_API_KEY: {

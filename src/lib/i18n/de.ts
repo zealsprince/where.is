@@ -21,6 +21,17 @@ export const de: Messages = {
     journal: 'Tagebuch',
     photos: 'Fotos',
   },
+  follow: {
+    follow: 'Dieser Reise folgen',
+    following: 'Du folgst, beenden',
+    everything: 'Du folgst allen Reisen',
+    signIn: 'Melde dich an, dann bekommst du eine Postkarte, wenn es was Neues gibt.',
+    postcards: 'Postkarten',
+    all: 'Schick mir eine Nachricht zu jeder neuen Reise und jedem Update',
+    trips: 'Reisen, denen du folgst',
+    none: 'Du folgst keiner einzelnen Reise. Das geht auf der Seite der Reise.',
+    stop: 'Beenden',
+  },
   map: {
     label: 'Karte der Stationen',
     north: 'N',
@@ -146,6 +157,29 @@ export const de: Messages = {
       revoke: 'Widerrufen',
       empty: 'Noch keine Einladungen.',
     },
+    notifications: {
+      title: 'Benachrichtigungen',
+      sendNow: 'Jetzt senden',
+      result: 'Gesendet: {sent}, fehlgeschlagen: {failed}.',
+      empty: 'Noch nichts im Postausgang.',
+      notSent: 'Noch nicht',
+      columns: {
+        user: 'Gast',
+        kind: 'Art',
+        trip: 'Reise',
+        count: 'Anzahl',
+        created: 'Erstellt',
+        sent: 'Gesendet',
+        attempts: 'Versuche',
+        error: 'Letzter Fehler',
+      },
+      kinds: {
+        trip: 'Reise',
+        journal: 'Tagebuch',
+        photos: 'Fotos',
+        ping: 'Ping',
+      },
+    },
     requests: {
       title: 'Zugangsanfragen',
       approvedNotice: '{email} ist freigeschaltet und hat einen Anmeldelink bekommen.',
@@ -194,6 +228,14 @@ export const de: Messages = {
     welcome: {
       subject: 'Du bist dabei',
       body: 'Hey,\n\ndu stehst auf der Liste, also kannst du sehen, wo ich schon war und wo es als Nächstes hingeht. Hier ist dein Link zum Anmelden:\n\n{link}\n\nEr funktioniert einmal und läuft nach 15 Minuten ab.\n\nAndy\n',
+    },
+    digest: {
+      subject: 'Neues von unterwegs',
+      body: 'Hey,\n\nhier ist, was es Neues gibt:\n\n{items}\n\nWelchen Reisen du folgst, kannst du hier ändern: {link}\n\nAndy\n',
+      trip: 'Neue Reise: {title}',
+      journal: 'Neuer Tagebucheintrag: {title}',
+      photo: 'Ein neues Foto',
+      photos: '{count} neue Fotos',
     },
   },
 }

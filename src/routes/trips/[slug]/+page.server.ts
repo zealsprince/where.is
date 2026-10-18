@@ -1,17 +1,38 @@
-import type { PageServerLoad } from './$types'
-import { error } from '@sveltejs/kit'
+import type { Locale } from '#lib/i18n/index.ts'
+import type { User } from '#lib/server/db/schema.ts'
+import type { Actions, PageServerLoad } from './$types'
+import { resolve } from '$app/paths'
+import { error, redirect } from '@sveltejs/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
 import { photosForTrip } from '#lib/server/photos.ts'
+import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { tripVisibleTo } from '#lib/server/visibility.ts'
 
-export const load: PageServerLoad = ({ params, locals }) => {
-  const trip = db.select().from(trips).where(and(eq(trips.slug, params.slug), tripVisibleTo(locals.user))).get()
+function visibleTrip(slug: string, user: User | null, locale: Locale) {
+  const trip = db.select().from(trips).where(and(eq(trips.slug, slug), tripVisibleTo(user))).get()
   if (!trip)
-    error(404, createT(locals.locale)('errors.tripNotFound'))
+    error(404, createT(locale)('errors.tripNotFound'))
+  return trip
+}
+
+function followFor(user: User | null, tripId: number) {
+  if (!user)
+    return 'anonymous'
+  if (user.role === 'owner')
+    return 'owner'
+  if (followsEverything(db, user.id))
+    return 'everything'
+  return isFollowing(db, user.id, tripId)
+    ? 'following'
+    : 'none'
+}
+
+export const load: PageServerLoad = ({ params, locals }) => {
+  const trip = visibleTrip(params.slug, locals.user, locals.locale)
 
   const entries = db.select({
     id: journalEntries.id,
@@ -34,5 +55,26 @@ export const load: PageServerLoad = ({ params, locals }) => {
       html: renderMarkdown(body),
     })),
     photos: photosForTrip(db, trip.id),
+    follow: followFor(locals.user, trip.id),
   }
+}
+
+function guest(locals: App.Locals) {
+  if (!locals.user)
+    redirect(303, resolve('/login'))
+  return locals.user
+}
+
+export const actions: Actions = {
+  follow: ({ params, locals }) => {
+    const user = guest(locals)
+    const trip = visibleTrip(params.slug, user, locals.locale)
+    if (user.role !== 'owner')
+      follow(db, user.id, trip.id)
+  },
+  unfollow: ({ params, locals }) => {
+    const user = guest(locals)
+    const trip = visibleTrip(params.slug, user, locals.locale)
+    unfollow(db, user.id, trip.id)
+  },
 }

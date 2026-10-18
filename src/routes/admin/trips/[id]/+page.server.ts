@@ -9,6 +9,7 @@ import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 import { geocode } from '#lib/server/geocode.ts'
+import { enqueue, notifyTripPublished } from '#lib/server/notifications.ts'
 import { addPhoto, deletePhoto, deleteTripPhotos, movePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import {
@@ -79,10 +80,13 @@ export const actions: Actions = {
   saveTrip: async ({ request, params, locals }) => {
     const id = tripId(params, locals.locale)
     const values = fields(await request.formData(), TRIP_FIELDS)
+    const before = db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, id)).get()!
     const saved = attempt(locals.locale, 'trip', values, () => updateTrip(db, id, values))
-    return saved.ok
-      ? { scope: 'trip', saved: true }
-      : saved.failure
+    if (!saved.ok)
+      return saved.failure
+    if (before.visibility === 'private' && saved.result)
+      notifyTripPublished(db, saved.result)
+    return { scope: 'trip', saved: true }
   },
   deleteTrip: async ({ params, locals }) => {
     const id = tripId(params, locals.locale)
@@ -142,9 +146,10 @@ export const actions: Actions = {
     const id = tripId(params, locals.locale)
     const values = fields(await request.formData(), ENTRY_FIELDS)
     const added = attempt(locals.locale, 'newEntry', values, () => addJournalEntry(db, id, values))
-    return added.ok
-      ? { scope: 'newEntry', saved: true }
-      : added.failure
+    if (!added.ok)
+      return added.failure
+    enqueue(db, { kind: 'journal', tripId: id, refId: added.result.id })
+    return { scope: 'newEntry', saved: true }
   },
   updateEntry: async ({ request, params, locals }) => {
     tripId(params, locals.locale)
@@ -199,9 +204,10 @@ export const actions: Actions = {
     }
 
     const result = { scope: 'newPhotos', added, failures }
-    return added
-      ? result
-      : fail(400, result)
+    if (!added)
+      return fail(400, result)
+    enqueue(db, { kind: 'photos', tripId: id, count: added })
+    return result
   },
   updatePhoto: async ({ request, params, locals }) => {
     tripId(params, locals.locale)

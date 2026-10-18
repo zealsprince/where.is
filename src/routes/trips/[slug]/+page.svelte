@@ -41,6 +41,20 @@
     {/snippet}
   </Postcard>
 
+  {#if data.follow === 'none'}
+    <form method="POST" action="?/follow" class="follow">
+      <button type="submit">{t('follow.follow')}</button>
+    </form>
+  {:else if data.follow === 'following'}
+    <form method="POST" action="?/unfollow" class="follow">
+      <button type="submit">{t('follow.following')}</button>
+    </form>
+  {:else if data.follow === 'everything'}
+    <p class="follow"><a href={resolve('/me')}>{t('follow.everything')}</a></p>
+  {:else if data.follow === 'anonymous'}
+    <p class="follow"><a href={resolve('/login')}>{t('follow.signIn')}</a></p>
+  {/if}
+
   {#if pins.length}
     <div class="map-wrap">
       <TripMap stops={pins} />
@@ -136,6 +150,12 @@
   .summary {
     color: var(--ink-soft);
     font-size: 1.1rem;
+  }
+
+  .follow {
+    margin: 1.25rem 0 0;
+    font-family: var(--font-type);
+    font-size: 0.95rem;
   }
 
   .map-wrap {

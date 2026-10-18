@@ -1,4 +1,6 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks'
+import process from 'node:process'
+import { building } from '$app/env'
 import { OWNER_EMAIL } from '$app/env/private'
 import { error } from '@sveltejs/kit'
 import { createT, isLocale } from '#lib/i18n/index.ts'
@@ -10,6 +12,7 @@ import { db } from '#lib/server/db/index.ts'
 import { runMigrations } from '#lib/server/db/migrate.ts'
 import { seed } from '#lib/server/db/seed.ts'
 import { LOCALE_COOKIE } from '#lib/server/locale.ts'
+import { startTicker } from '#lib/server/notifications.ts'
 
 export const init: ServerInit = () => {
   runMigrations(db)
@@ -17,6 +20,8 @@ export const init: ServerInit = () => {
   // src/env.ts lets it through empty while building, never at boot
   ensureOwner(db, OWNER_EMAIL!)
   deleteExpiredSessions(db)
+  if (!building && !process.env.VITEST)
+    startTicker(db)
 }
 
 export const handle: Handle = ({ event, resolve }) => {

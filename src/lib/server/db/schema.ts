@@ -115,6 +115,35 @@ export const accessRequests = sqliteTable('access_requests', {
   uniqueIndex('access_requests_email_idx').on(table.email),
 ])
 
+export const subscriptions = sqliteTable('subscriptions', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
+  // Null follows every trip, SQLite lets more than one null through the unique index so the code keeps it to one
+  tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),
+  createdAt: text().notNull().default(now),
+}, table => [
+  uniqueIndex('subscriptions_user_trip_idx').on(table.userId, table.tripId),
+])
+
+export const notifications = sqliteTable('notifications', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
+  kind: text({
+    enum: ['trip', 'journal', 'photos', 'ping'],
+  }).notNull(),
+  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
+  refId: integer(),
+  count: integer().notNull().default(1),
+  createdAt: text().notNull().default(now),
+  sentAt: text(),
+  attempts: integer().notNull().default(0),
+  lastError: text(),
+  nextAttemptAt: text(),
+}, table => [
+  index('notifications_user_sent_idx').on(table.userId, table.sentAt),
+  index('notifications_sent_next_idx').on(table.sentAt, table.nextAttemptAt),
+])
+
 export type Trip = typeof trips.$inferSelect
 export type NewTrip = typeof trips.$inferInsert
 export type Stop = typeof stops.$inferSelect
@@ -126,3 +155,5 @@ export type User = typeof users.$inferSelect
 export type Session = typeof sessions.$inferSelect
 export type Invite = typeof invites.$inferSelect
 export type AccessRequest = typeof accessRequests.$inferSelect
+export type Subscription = typeof subscriptions.$inferSelect
+export type Notification = typeof notifications.$inferSelect
