@@ -59,6 +59,24 @@ export const photos = sqliteTable('photos', {
   index('photos_trip_position_idx').on(table.tripId, table.position),
 ])
 
+export const pings = sqliteTable('pings', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),
+  stopId: integer().references(() => stops.id, { onDelete: 'set null' }),
+  place: text().notNull(),
+  country: text(),
+  lat: real().notNull(),
+  lng: real().notNull(),
+  note: text(),
+  visibility: text({
+    enum: ['public', 'guests', 'private'],
+  }).notNull().default('guests'),
+  pingedAt: text().notNull().default(now),
+  createdAt: text().notNull().default(now),
+}, table => [
+  index('pings_pinged_at_idx').on(table.pingedAt),
+])
+
 export const users = sqliteTable('users', {
   id: integer().primaryKey({ autoIncrement: true }),
   email: text().notNull().unique(),
@@ -131,7 +149,8 @@ export const notifications = sqliteTable('notifications', {
   kind: text({
     enum: ['trip', 'journal', 'photos', 'ping'],
   }).notNull(),
-  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
+  // Null for a ping without a trip
+  tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),
   refId: integer(),
   count: integer().notNull().default(1),
   createdAt: text().notNull().default(now),
@@ -151,6 +170,7 @@ export type NewStop = typeof stops.$inferInsert
 export type JournalEntry = typeof journalEntries.$inferSelect
 export type NewJournalEntry = typeof journalEntries.$inferInsert
 export type Photo = typeof photos.$inferSelect
+export type Ping = typeof pings.$inferSelect
 export type User = typeof users.$inferSelect
 export type Session = typeof sessions.$inferSelect
 export type Invite = typeof invites.$inferSelect

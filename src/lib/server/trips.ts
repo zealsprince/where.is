@@ -42,13 +42,13 @@ export interface JournalInput {
   body: Field
 }
 
-const VISIBILITIES: readonly Trip['visibility'][] = ['public', 'guests', 'private']
+export const VISIBILITIES: readonly Trip['visibility'][] = ['public', 'guests', 'private']
 
-function optional(value: Field) {
+export function optional(value: Field) {
   return value?.trim() || null
 }
 
-function required(value: Field, key: MessageKey) {
+export function required(value: Field, key: MessageKey) {
   const text = optional(value)
   if (!text)
     throw new ValidationError(key)
@@ -71,7 +71,7 @@ function range(start: string | null, end: string | null) {
     throw new ValidationError('errors.endBeforeStart')
 }
 
-function coordinate(value: Field | number, limit: number) {
+export function coordinate(value: Field | number, limit: number) {
   if (value === null || value === undefined || (typeof value === 'string' && !value.trim()))
     return null
   const number = Number(value)

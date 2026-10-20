@@ -1,23 +1,25 @@
 <script lang="ts">
   import type { Map as MapLibreMap } from 'maplibre-gl'
-  import type { Pin } from '#lib/map/bounds.ts'
+  import type { Marker, Pin } from '#lib/map/bounds.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
   import { useI18n } from '#lib/i18n/context.ts'
   import { boundsFor, groupByTrip } from '#lib/map/bounds.ts'
 
   interface Props {
     stops: Pin[]
+    markers?: Marker[]
     interactive?: boolean
     class?: string
     labelLocale?: string
   }
 
-  const { stops, interactive = true, class: className = '', labelLocale }: Props = $props()
+  const { stops, markers = [], interactive = true, class: className = '', labelLocale }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
 
   const groups = $derived(groupByTrip(stops))
-  const live = $derived(Boolean(PUBLIC_PROTOMAPS_KEY) && stops.length > 0)
+  const live = $derived(Boolean(PUBLIC_PROTOMAPS_KEY) && (stops.length > 0 || markers.length > 0))
+  const NOW = '★'
 
   let container = $state<HTMLDivElement>()
 
@@ -25,11 +27,14 @@
   $effect(() => {
     const key = PUBLIC_PROTOMAPS_KEY
     const element = container
-    if (!key || !element || !groups.length)
+    if (!key || !element || (!groups.length && !markers.length))
       return
 
     const lang = labelLocale ?? i18n.locale
-    const points = groups.flat()
+    const points = [
+      ...groups.flat(),
+      ...markers,
+    ]
     let map: MapLibreMap | undefined
     let cancelled = false
 
@@ -64,7 +69,7 @@
       if (interactive)
         map.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right')
 
-      for (const stop of points) {
+      for (const stop of groups.flat()) {
         const pin = document.createElement('div')
         pin.className = 'trip-pin'
         pin.title = stop.name
@@ -76,6 +81,19 @@
           anchor: 'bottom',
           offset: [0, -6],
         }).setLngLat([stop.lng, stop.lat]).addTo(map)
+      }
+
+      for (const marker of markers) {
+        const pin = document.createElement('div')
+        pin.className = 'trip-pin now'
+        pin.title = `${t('map.now')}: ${marker.label}`
+        pin.setAttribute('aria-hidden', 'true')
+        pin.textContent = NOW
+        new maplibre.Marker({
+          element: pin,
+          anchor: 'bottom',
+          offset: [0, -6],
+        }).setLngLat([marker.lng, marker.lat]).addTo(map)
       }
 
       const ink = getComputedStyle(element).getPropertyValue('--ink-soft').trim() || '#3d5377'
@@ -130,6 +148,16 @@
           {/each}
         </ol>
       {/each}
+      {#if markers.length}
+        <ul class="route loose">
+          {#each markers as marker, index (index)}
+            <li>
+              <span class="trip-pin now">{NOW}</span>
+              <span class="name">{marker.label}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </div>
     <span class="compass" aria-hidden="true">{t('map.north')}</span>
   {/if}
@@ -204,6 +232,11 @@
     }
   }
 
+  // Check-ins aren't a route, so no legs between them
+  .loose li:not(:last-child)::after {
+    content: none;
+  }
+
   .name {
     padding: 0 0.35rem;
     background: rgb(243 234 216 / 80%);
@@ -258,5 +291,13 @@
     border-radius: 50% 50% 50% 0;
     background: var(--stamp);
     rotate: -45deg;
+  }
+
+  .map :global(.trip-pin.now) {
+    color: var(--ink);
+  }
+
+  .map :global(.trip-pin.now)::before {
+    background: var(--gold);
   }
 </style>

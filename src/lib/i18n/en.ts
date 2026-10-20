@@ -11,6 +11,9 @@ export const en = {
     empty: 'No trips yet.',
     tagline: 'Where I\'ve been, where I\'m headed. Postcards from the road.',
     onTheMap: 'On the map',
+    lastSeen: 'Last seen',
+    somewhereIn: 'Somewhere in {country}',
+    somewhere: 'Somewhere out there',
   },
   trip: {
     allTrips: 'All trips',
@@ -18,6 +21,7 @@ export const en = {
     noStops: 'No stops yet.',
     journal: 'Journal',
     photos: 'Photos',
+    checkIns: 'Check-ins',
   },
   follow: {
     follow: 'Follow this trip',
@@ -33,6 +37,7 @@ export const en = {
   map: {
     label: 'Map of the stops',
     north: 'N',
+    now: 'Last seen here',
   },
   passport: {
     title: 'Passport',
@@ -178,6 +183,22 @@ export const en = {
         ping: 'Ping',
       },
     },
+    pings: {
+      title: 'Check-ins',
+      new: 'Check in',
+      create: 'Check in',
+      all: 'All check-ins',
+      empty: 'No check-ins yet.',
+      noTrip: 'No trip',
+      coordinatesHint: 'Leave the coordinates empty and I\'ll look the place up.',
+      fields: {
+        place: 'Place',
+        country: 'Country (optional)',
+        note: 'Note (optional)',
+        pingedAt: 'When',
+        trip: 'Trip (optional)',
+      },
+    },
     requests: {
       title: 'Access requests',
       approvedNotice: 'Approved {email} and sent them a sign-in link.',
@@ -217,6 +238,10 @@ export const en = {
     photoTooLarge: 'That\'s over 25 MB.',
     photoFailed: 'I couldn\'t process that image.',
     photoNotFound: 'I couldn\'t find that photo.',
+    placeRequired: 'It needs a place.',
+    pingNeedsCoordinates: 'I couldn\'t find that place on the map, add the coordinates by hand.',
+    invalidTimestamp: 'That time doesn\'t look right.',
+    pingNotFound: 'I couldn\'t find that check-in.',
   },
   email: {
     login: {
@@ -234,6 +259,8 @@ export const en = {
       journal: 'New journal entry: {title}',
       photo: 'One new photo',
       photos: '{count} new photos',
+      ping: 'Checked in at {place}',
+      checkIns: 'Check-ins',
     },
   },
 } as const

@@ -7,6 +7,13 @@ export interface Pin {
   position: number
 }
 
+// A check-in, drawn in gold on top of the trip pins
+export interface Marker {
+  lat: number
+  lng: number
+  label: string
+}
+
 export type Bounds = [[number, number], [number, number]]
 
 export function boundsFor(points: readonly { lat: number, lng: number }[]): Bounds | null {

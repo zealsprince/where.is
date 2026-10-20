@@ -3,6 +3,7 @@ import type { PageServerLoad } from './$types'
 import { asc, desc, eq } from 'drizzle-orm'
 import { db } from '#lib/server/db/index.ts'
 import { stops, trips } from '#lib/server/db/schema.ts'
+import { latestPing } from '#lib/server/pings.ts'
 import { tripVisibleTo } from '#lib/server/visibility.ts'
 
 const MAX_COUNTRIES = 3
@@ -41,5 +42,7 @@ export const load: PageServerLoad = ({ locals }) => {
       countries: countries.get(trip.id) ?? [],
     })),
     pins,
+    ping: latestPing(db, locals.user),
+    now: new Date().toISOString(),
   }
 }

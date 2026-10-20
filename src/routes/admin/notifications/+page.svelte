@@ -42,7 +42,7 @@
             <tr>
               <td>{row.email}</td>
               <td>{t(`admin.notifications.kinds.${row.kind}`)}</td>
-              <td>{row.trip}</td>
+              <td>{row.trip ?? ''}</td>
               <td>{row.count}</td>
               <td><time datetime={row.createdAt}>{time(row.createdAt)}</time></td>
               <td>

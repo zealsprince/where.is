@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Pin } from '#lib/map/bounds.ts'
+  import type { Marker, Pin } from '#lib/map/bounds.ts'
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import Postcard from '#lib/components/Postcard.svelte'
@@ -9,12 +9,19 @@
   import { photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data }: PageProps = $props()
-  const { t, formatDate, formatDateRange } = useI18n()
+  const { t, formatDate, formatDateRange, formatRelative } = useI18n()
 
   const pins = $derived(data.stops.flatMap(({ id, name, lat, lng, position }): Pin[] =>
     lat !== null && lng !== null
       ? [
           { id, name, lat, lng, position },
+        ]
+      : []))
+
+  const markers = $derived(data.checkIns.flatMap(({ place, lat, lng }): Marker[] =>
+    place !== null && lat !== null && lng !== null
+      ? [
+          { lat, lng, label: place },
         ]
       : []))
 </script>
@@ -55,9 +62,9 @@
     <p class="follow"><a href={resolve('/login')}>{t('follow.signIn')}</a></p>
   {/if}
 
-  {#if pins.length}
+  {#if pins.length || markers.length}
     <div class="map-wrap">
-      <TripMap stops={pins} />
+      <TripMap stops={pins} {markers} />
     </div>
   {/if}
 
@@ -84,6 +91,34 @@
       <p>{t('trip.noStops')}</p>
     {/if}
   </section>
+
+  {#if data.checkIns.length}
+    <section>
+      <h2>{t('trip.checkIns')}</h2>
+      <ul class="check-ins plain-list">
+        {#each data.checkIns as ping (ping.id)}
+          <li>
+            <span class="pin-number large now" aria-hidden="true">★</span>
+            <div>
+              <strong>
+                {#if ping.redacted}
+                  {ping.country
+                    ? t('home.somewhereIn', { country: ping.country })
+                    : t('home.somewhere')}
+                {:else}
+                  {ping.place}{#if ping.country}, {ping.country}{/if}
+                {/if}
+              </strong>,
+              <time class="when" datetime={ping.pingedAt}>{formatRelative(ping.pingedAt, data.now)}</time>
+              {#if ping.note}
+                <p>{ping.note}</p>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 
   {#if data.entries.length}
     <section>
@@ -178,6 +213,27 @@
 
     p {
       margin: 0 0 0.25rem;
+    }
+  }
+
+  .check-ins {
+    display: grid;
+    gap: 0.75rem;
+
+    li {
+      display: grid;
+      grid-template-columns: 2rem minmax(0, 1fr);
+      gap: 0.75rem;
+      align-items: baseline;
+    }
+
+    strong {
+      font-family: var(--font-type);
+      font-weight: 400;
+    }
+
+    p {
+      margin: 0.1rem 0 0;
     }
   }
 

@@ -13,6 +13,9 @@ export const de: Messages = {
     empty: 'Noch keine Reisen.',
     tagline: 'Wo ich war, wo\'s als Nächstes hingeht. Postkarten von unterwegs.',
     onTheMap: 'Auf der Karte',
+    lastSeen: 'Zuletzt gesehen',
+    somewhereIn: 'Irgendwo in {country}',
+    somewhere: 'Irgendwo da draußen',
   },
   trip: {
     allTrips: 'Alle Reisen',
@@ -20,6 +23,7 @@ export const de: Messages = {
     noStops: 'Noch keine Stationen.',
     journal: 'Tagebuch',
     photos: 'Fotos',
+    checkIns: 'Check-ins',
   },
   follow: {
     follow: 'Dieser Reise folgen',
@@ -35,6 +39,7 @@ export const de: Messages = {
   map: {
     label: 'Karte der Stationen',
     north: 'N',
+    now: 'Hier war ich zuletzt',
   },
   passport: {
     title: 'Reisepass',
@@ -180,6 +185,22 @@ export const de: Messages = {
         ping: 'Ping',
       },
     },
+    pings: {
+      title: 'Check-ins',
+      new: 'Einchecken',
+      create: 'Einchecken',
+      all: 'Alle Check-ins',
+      empty: 'Noch keine Check-ins.',
+      noTrip: 'Keine Reise',
+      coordinatesHint: 'Lass die Koordinaten leer, dann schlag ich den Ort nach.',
+      fields: {
+        place: 'Ort',
+        country: 'Land (optional)',
+        note: 'Notiz (optional)',
+        pingedAt: 'Wann',
+        trip: 'Reise (optional)',
+      },
+    },
     requests: {
       title: 'Zugangsanfragen',
       approvedNotice: '{email} ist freigeschaltet und hat einen Anmeldelink bekommen.',
@@ -219,6 +240,10 @@ export const de: Messages = {
     photoTooLarge: 'Das ist größer als 25 MB.',
     photoFailed: 'Das Bild konnte ich nicht verarbeiten.',
     photoNotFound: 'Dieses Foto hab ich nicht gefunden.',
+    placeRequired: 'Da fehlt noch ein Ort.',
+    pingNeedsCoordinates: 'Den Ort hab ich auf der Karte nicht gefunden, trag die Koordinaten selbst ein.',
+    invalidTimestamp: 'Mit der Uhrzeit stimmt was nicht.',
+    pingNotFound: 'Diesen Check-in hab ich nicht gefunden.',
   },
   email: {
     login: {
@@ -236,6 +261,8 @@ export const de: Messages = {
       journal: 'Neuer Tagebucheintrag: {title}',
       photo: 'Ein neues Foto',
       photos: '{count} neue Fotos',
+      ping: 'Eingecheckt in {place}',
+      checkIns: 'Check-ins',
     },
   },
 }

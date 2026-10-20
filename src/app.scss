@@ -245,6 +245,12 @@ form > button {
     border-width: 2px;
     font-size: 0.95rem;
   }
+
+  // A check-in, gold like its pin on the map
+  &.now {
+    background: var(--gold);
+    color: var(--ink);
+  }
 }
 
 .plain-list {

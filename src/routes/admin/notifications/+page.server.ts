@@ -20,7 +20,7 @@ export const load: PageServerLoad = () => {
     })
       .from(notifications)
       .innerJoin(users, eq(users.id, notifications.userId))
-      .innerJoin(trips, eq(trips.id, notifications.tripId))
+      .leftJoin(trips, eq(trips.id, notifications.tripId))
       .orderBy(desc(notifications.id))
       .limit(100)
       .all(),

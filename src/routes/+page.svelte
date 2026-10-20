@@ -7,7 +7,7 @@
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data }: PageProps = $props()
-  const { t, formatDateRange } = useI18n()
+  const { t, formatDateRange, formatRelative } = useI18n()
 
   const mapped = $derived(data.trips
     .map(trip => ({
@@ -15,6 +15,12 @@
       pins: data.pins.filter(pin => pin.tripId === trip.id),
     }))
     .filter(({ pins }) => pins.length))
+
+  const markers = $derived(data.ping && data.ping.lat !== null && data.ping.lng !== null
+    ? [
+        { lat: data.ping.lat, lng: data.ping.lng, label: data.ping.place ?? '' },
+      ]
+    : [])
 </script>
 
 <svelte:head>
@@ -27,9 +33,34 @@
     <p class="tagline">{t('home.tagline')}</p>
   </section>
 
-  {#if data.pins.length}
+  {#if data.ping}
+    {@const ping = data.ping}
+    <Postcard tag="section" tilt={false} class="last-seen">
+      <h2>{t('home.lastSeen')}</h2>
+      {#if ping.redacted}
+        <p class="place">{ping.country
+          ? t('home.somewhereIn', { country: ping.country })
+          : t('home.somewhere')}</p>
+      {:else}
+        <p class="place">{ping.place}{#if ping.country}, {ping.country}{/if}</p>
+        {#if ping.note}
+          <p>{ping.note}</p>
+        {/if}
+        {#if ping.tripSlug}
+          <p><a href={resolve('/trips/[slug]', { slug: ping.tripSlug })}>{ping.tripTitle}</a></p>
+        {/if}
+      {/if}
+      {#snippet address()}
+        <Stamp tone="sepia" size="small" tilt={3}>
+          <time datetime={ping.pingedAt}>{formatRelative(ping.pingedAt, data.now)}</time>
+        </Stamp>
+      {/snippet}
+    </Postcard>
+  {/if}
+
+  {#if data.pins.length || markers.length}
     <section class="atlas">
-      <TripMap stops={data.pins} />
+      <TripMap stops={data.pins} {markers} />
       <h2 class="visually-hidden">{t('home.onTheMap')}</h2>
       <ul class="legend plain-list">
         {#each mapped as { trip, pins } (trip.id)}
@@ -89,6 +120,25 @@
     color: var(--sepia);
     font-size: 1.15rem;
     font-style: italic;
+  }
+
+  :global(.last-seen) {
+    max-width: 40rem;
+    margin: 0 auto 2rem;
+
+    h2 {
+      margin: 0 0 0.25rem;
+      color: var(--sepia);
+      font-size: 0.95rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+  }
+
+  .place {
+    margin-bottom: 0.25rem;
+    font-family: var(--font-type);
+    font-size: 1.45rem;
   }
 
   .atlas {

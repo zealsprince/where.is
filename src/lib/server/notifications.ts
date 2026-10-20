@@ -1,12 +1,12 @@
 import type { Db } from './db/client.ts'
-import type { Notification, Trip, User } from './db/schema.ts'
+import type { Notification, Ping, Trip, User } from './db/schema.ts'
 import type { Email } from './email.ts'
 import { ORIGIN } from '$app/env/private'
 import { and, asc, eq, inArray, isNull, lt, ne, or } from 'drizzle-orm'
 import { createT, DEFAULT_LOCALE, formatDate } from '#lib/i18n/index.ts'
-import { journalEntries, notifications, subscriptions, trips, users } from './db/schema.ts'
+import { journalEntries, notifications, pings, subscriptions, trips, users } from './db/schema.ts'
 import { sendEmail } from './email.ts'
-import { visibleVisibilities } from './visibility.ts'
+import { pingVisibleTo, visibleVisibilities } from './visibility.ts'
 
 export const DEBOUNCE_MS = 5 * 60 * 1000
 export const MAX_ATTEMPTS = 6
@@ -21,23 +21,30 @@ export interface EnqueueInput {
   count?: number
 }
 
-export function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId: number): User[] {
-  const trip = db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId)).get()
-  if (!trip)
+// Without a trip only the everything-followers are asked, and a ping has to pass its own visibility too
+export function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId: number | null, pingVisibility?: Trip['visibility']): User[] {
+  const trip = tripId === null
+    ? null
+    : db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId)).get()
+  if (trip === undefined)
     return []
 
   const followers = db.selectDistinct({ user: users })
     .from(subscriptions)
     .innerJoin(users, eq(users.id, subscriptions.userId))
     .where(and(
-      or(eq(subscriptions.tripId, tripId), isNull(subscriptions.tripId)),
+      tripId === null
+        ? isNull(subscriptions.tripId)
+        : or(eq(subscriptions.tripId, tripId), isNull(subscriptions.tripId)),
       ne(users.role, 'owner'),
     ))
     .orderBy(asc(users.id))
     .all()
     .map(row => row.user)
 
-  return followers.filter(user => visibleVisibilities(user).includes(trip.visibility))
+  return followers.filter(user => pingVisibility
+    ? pingVisibleTo(user, { visibility: pingVisibility, tripVisibility: trip?.visibility ?? null })
+    : trip && visibleVisibilities(user).includes(trip.visibility))
 }
 
 // Unsent rows that still get retried, the ones that gave up stay unsent for admin to see
@@ -77,6 +84,21 @@ export function enqueue(db: Db, { kind, tripId, refId = null, count = 1 }: Enque
   })
 }
 
+export function enqueuePing(db: Db, ping: Pick<Ping, 'id' | 'tripId' | 'visibility'>) {
+  return db.transaction((tx) => {
+    const recipients = recipientsFor(tx, ping.tripId, ping.visibility)
+    for (const user of recipients) {
+      tx.insert(notifications).values({
+        userId: user.id,
+        kind: 'ping',
+        tripId: ping.tripId,
+        refId: ping.id,
+      }).run()
+    }
+    return recipients.length
+  })
+}
+
 export function notifyTripPublished(db: Db, trip: Pick<Trip, 'id' | 'visibility'>) {
   if (trip.visibility === 'private')
     return 0
@@ -85,8 +107,10 @@ export function notifyTripPublished(db: Db, trip: Pick<Trip, 'id' | 'visibility'
 
 interface Item {
   row: Notification
-  trip: Pick<Trip, 'id' | 'slug' | 'title' | 'visibility'>
+  // Null for a ping without a trip
+  trip: Pick<Trip, 'id' | 'slug' | 'title' | 'visibility'> | null
   entry: { title: string | null, date: string } | null
+  ping: Pick<Ping, 'place' | 'note'> | null
 }
 
 const KIND_ORDER: Record<Notification['kind'], number> = {
@@ -99,23 +123,31 @@ const KIND_ORDER: Record<Notification['kind'], number> = {
 function digest(user: User, items: Item[]): Email {
   const locale = user.locale ?? DEFAULT_LOCALE
   const t = createT(locale)
-  const byTrip = new Map<number, Item[]>()
+  const byTrip = new Map<number | null, Item[]>()
   for (const item of items) {
-    byTrip.set(item.trip.id, [
-      ...byTrip.get(item.trip.id) ?? [],
+    const key = item.trip?.id ?? null
+    byTrip.set(key, [
+      ...byTrip.get(key) ?? [],
       item,
     ])
   }
 
+  // Check-ins without a trip go last
   const sections = [
     ...byTrip.values(),
-  ].map((group) => {
+  ].toSorted((a, b) => Number(!a[0].trip) - Number(!b[0].trip)).map((group) => {
     const { trip } = group[0]
     const lines = group
       .toSorted((a, b) => KIND_ORDER[a.row.kind] - KIND_ORDER[b.row.kind] || a.row.id - b.row.id)
-      .map(({ row, entry }) => {
+      .map(({ row, entry, ping }) => {
+        if (row.kind === 'ping') {
+          const line = t('email.digest.ping', { place: ping!.place })
+          return ping!.note
+            ? `${line}\n${ping!.note.split('\n').map(part => `  ${part}`).join('\n')}`
+            : line
+        }
         if (row.kind === 'trip')
-          return t('email.digest.trip', { title: trip.title })
+          return t('email.digest.trip', { title: trip!.title })
         if (row.kind === 'journal')
           return t('email.digest.journal', { title: entry!.title ?? formatDate(locale, entry!.date) })
         return row.count === 1
@@ -123,9 +155,11 @@ function digest(user: User, items: Item[]): Email {
           : t('email.digest.photos', { count: row.count })
       })
     return [
-      trip.title,
+      trip?.title ?? t('email.digest.checkIns'),
       ...lines.map(line => `- ${line}`),
-      `${ORIGIN}/trips/${trip.slug}`,
+      trip
+        ? `${ORIGIN}/trips/${trip.slug}`
+        : `${ORIGIN}/`,
     ].join('\n')
   })
 
@@ -139,22 +173,14 @@ function digest(user: User, items: Item[]): Email {
   }
 }
 
-function itemsFor(db: Db, user: User, rows: Notification[]) {
-  const tripRows = db.select({
-    id: trips.id,
-    slug: trips.slug,
-    title: trips.title,
-    visibility: trips.visibility,
-  })
-    .from(trips)
-    .where(inArray(trips.id, [
-      ...new Set(rows.map(row => row.tripId)),
-    ]))
-    .all()
-  const tripsById = new Map(tripRows.map(trip => [trip.id, trip]))
-  const entryIds = rows.flatMap(row => row.kind === 'journal' && row.refId !== null
+function refIds(rows: Notification[], kind: Notification['kind']) {
+  return rows.flatMap(row => row.kind === kind && row.refId !== null
     ? [row.refId]
     : [])
+}
+
+function itemsFor(db: Db, user: User, rows: Notification[]) {
+  const entryIds = refIds(rows, 'journal')
   const entries = new Map(entryIds.length
     ? db.select({ id: journalEntries.id, title: journalEntries.title, date: journalEntries.date })
         .from(journalEntries)
@@ -162,12 +188,63 @@ function itemsFor(db: Db, user: User, rows: Notification[]) {
         .all()
         .map(entry => [entry.id, entry])
     : [])
+  const pingIds = refIds(rows, 'ping')
+  const pingsById = new Map(pingIds.length
+    ? db.select({
+        id: pings.id,
+        tripId: pings.tripId,
+        place: pings.place,
+        note: pings.note,
+        visibility: pings.visibility,
+      })
+        .from(pings)
+        .where(inArray(pings.id, pingIds))
+        .all()
+        .map(ping => [ping.id, ping])
+    : [])
+
+  // A ping can have moved to another trip since, so its current trip is the one that counts
+  const tripIds = new Set<number>()
+  for (const { tripId } of [
+    ...rows,
+    ...pingsById.values(),
+  ]) {
+    if (tripId !== null)
+      tripIds.add(tripId)
+  }
+  const tripsById = new Map(tripIds.size
+    ? db.select({
+        id: trips.id,
+        slug: trips.slug,
+        title: trips.title,
+        visibility: trips.visibility,
+      })
+        .from(trips)
+        .where(inArray(trips.id, [...tripIds]))
+        .all()
+        .map(trip => [trip.id, trip])
+    : [])
 
   const visible = visibleVisibilities(user)
   const items: Item[] = []
   const stale: number[] = []
   for (const row of rows) {
-    const trip = tripsById.get(row.tripId)
+    if (row.kind === 'ping') {
+      const ping = pingsById.get(row.refId ?? -1)
+      const trip = ping?.tripId
+        ? tripsById.get(ping.tripId) ?? null
+        : null
+      // The ping got deleted or hidden since
+      if (!ping || !pingVisibleTo(user, { visibility: ping.visibility, tripVisibility: trip?.visibility ?? null }))
+        stale.push(row.id)
+      else
+        items.push({ row, trip, entry: null, ping })
+      continue
+    }
+
+    const trip = row.tripId === null
+      ? undefined
+      : tripsById.get(row.tripId)
     const entry = row.kind === 'journal'
       ? entries.get(row.refId ?? -1) ?? null
       : null
@@ -175,7 +252,7 @@ function itemsFor(db: Db, user: User, rows: Notification[]) {
     if (!trip || !visible.includes(trip.visibility) || (row.kind === 'journal' && !entry))
       stale.push(row.id)
     else
-      items.push({ row, trip, entry })
+      items.push({ row, trip, entry, ping: null })
   }
   return { items, stale }
 }
@@ -187,7 +264,7 @@ export async function processOutbox(db: Db, send: Send, { now = new Date(), forc
     const rows = db.select({ row: notifications, user: users })
       .from(notifications)
       .innerJoin(users, eq(users.id, notifications.userId))
-      .where(and(pending, ne(notifications.kind, 'ping')))
+      .where(pending)
       .orderBy(asc(notifications.id))
       .all()
 

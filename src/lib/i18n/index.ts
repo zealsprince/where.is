@@ -62,3 +62,18 @@ export function formatDateRange(locale: Locale, start: string | null, end: strin
     end: formatDate(locale, end),
   })
 }
+
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['month', 30 * 24 * 60 * 60],
+  ['week', 7 * 24 * 60 * 60],
+  ['day', 24 * 60 * 60],
+  ['hour', 60 * 60],
+  ['minute', 60],
+]
+
+// The largest unit that fits, so "3 days ago" and "yesterday" rather than "72 hours ago"
+export function formatRelative(locale: Locale, iso: string, now: Date | string = new Date()) {
+  const seconds = (new Date(iso).getTime() - new Date(now).getTime()) / 1000
+  const [unit, size] = UNITS.find(([, size]) => Math.abs(seconds) >= size) ?? UNITS.at(-1)!
+  return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(Math.round(seconds / size), unit)
+}

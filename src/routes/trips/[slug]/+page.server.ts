@@ -9,6 +9,7 @@ import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
 import { photosForTrip } from '#lib/server/photos.ts'
+import { visiblePings } from '#lib/server/pings.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { tripVisibleTo } from '#lib/server/visibility.ts'
 
@@ -55,6 +56,8 @@ export const load: PageServerLoad = ({ params, locals }) => {
       html: renderMarkdown(body),
     })),
     photos: photosForTrip(db, trip.id),
+    checkIns: visiblePings(db, locals.user, { tripId: trip.id }),
+    now: new Date().toISOString(),
     follow: followFor(locals.user, trip.id),
   }
 }
