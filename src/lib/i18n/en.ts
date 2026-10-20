@@ -9,7 +9,7 @@ export const en = {
   home: {
     heading: 'Trips',
     empty: 'No trips yet.',
-    tagline: 'Where I\'ve been, where I\'m headed. Postcards from the road.',
+    tagline: 'Where in the world is Andrew today/soon?',
     onTheMap: 'On the map',
     lastSeen: 'Last seen',
     somewhereIn: 'Somewhere in {country}',

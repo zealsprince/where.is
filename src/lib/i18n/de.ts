@@ -11,7 +11,7 @@ export const de: Messages = {
   home: {
     heading: 'Reisen',
     empty: 'Noch keine Reisen.',
-    tagline: 'Wo ich war, wo\'s als Nächstes hingeht. Postkarten von unterwegs.',
+    tagline: 'Wo in der Welt steckt Andrew heute/bald?',
     onTheMap: 'Auf der Karte',
     lastSeen: 'Zuletzt gesehen',
     somewhereIn: 'Irgendwo in {country}',
