@@ -1,6 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts'
 import type { Db } from './db/client.ts'
-import { EMAIL_FROM, RESEND_API_KEY } from '$app/env/private'
+import { EMAIL_FROM, ORIGIN, RESEND_API_KEY } from '$app/env/private'
 import { Resend } from 'resend'
 import { createT } from '#lib/i18n/index.ts'
 import { issueLoginToken } from './auth/login.ts'
@@ -27,9 +27,9 @@ export async function sendEmail({ to, subject, text }: Email) {
   return { data, error }
 }
 
-export function sendLoginLink(db: Db, email: string, origin: string, locale: Locale, welcome = false) {
+export function sendLoginLink(db: Db, email: string, locale: Locale, welcome = false) {
   const token = issueLoginToken(db, email)
-  const link = `${origin}/login/verify?token=${token}`
+  const link = `${ORIGIN}/login/verify?token=${token}`
   const t = createT(locale)
   const kind = welcome
     ? 'welcome'

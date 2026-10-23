@@ -17,7 +17,7 @@ export const load: PageServerLoad = () => {
 }
 
 export const actions: Actions = {
-  approve: async ({ request, url, locals }) => {
+  approve: async ({ request, locals }) => {
     const t = createT(locals.locale)
     const form = await request.formData()
     const user = approveRequest(db, Number(form.get('id')))
@@ -27,7 +27,7 @@ export const actions: Actions = {
       })
     }
 
-    const { error } = await sendLoginLink(db, user.email, url.origin, user.locale ?? DEFAULT_LOCALE, true)
+    const { error } = await sendLoginLink(db, user.email, user.locale ?? DEFAULT_LOCALE, true)
     if (error) {
       return fail(502, {
         error: t('errors.emailFailed', { email: user.email, error: error.message }),

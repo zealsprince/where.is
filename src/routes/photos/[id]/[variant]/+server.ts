@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { error, redirect } from '@sveltejs/kit'
+import { error } from '@sveltejs/kit'
 import { and, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { db } from '#lib/server/db/index.ts'
@@ -26,8 +26,16 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     notFound()
 
   const key = photoKey(photo, params.variant)
-  if (usesS3)
-    redirect(302, await storage.url(key))
+  // A plain redirect so the response can carry no-store, the signed URL is short lived anyway
+  if (usesS3) {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        'location': await storage.url(key),
+        'cache-control': 'no-store',
+      },
+    })
+  }
 
   const file = await storage.get(key)
   if (!file)
@@ -36,7 +44,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   return new Response(file.body as BodyInit, {
     headers: {
       'content-type': 'image/webp',
-      'cache-control': 'private, max-age=3600',
+      'cache-control': 'private, max-age=300',
     },
   })
 }

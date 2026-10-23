@@ -29,6 +29,9 @@ export interface PhotoInput {
 
 const FORMATS = new Set(['jpeg', 'png', 'webp'])
 
+// 50 megapixels decodes to about 200 MB, which the 512 MB machine can take one at a time
+const SHARP_OPTIONS = { limitInputPixels: 50_000_000 }
+
 export function isVariant(value: string): value is Variant {
   return (VARIANTS as readonly string[]).includes(value)
 }
@@ -54,7 +57,7 @@ function takenAt(exif: Buffer | undefined) {
 export async function processImage(buffer: Buffer) {
   let metadata: Metadata
   try {
-    metadata = await sharp(buffer).metadata()
+    metadata = await sharp(buffer, SHARP_OPTIONS).metadata()
   }
   catch {
     throw new ValidationError('errors.photoFailed')
@@ -62,7 +65,7 @@ export async function processImage(buffer: Buffer) {
   if (!FORMATS.has(metadata.format))
     throw new ValidationError('errors.photoType')
 
-  const variant = (size: number, quality: number) => sharp(buffer)
+  const variant = (size: number, quality: number) => sharp(buffer, SHARP_OPTIONS)
     .autoOrient()
     .resize(size, size, { fit: 'inside', withoutEnlargement: true })
     .webp({ quality })

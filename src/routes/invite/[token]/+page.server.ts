@@ -14,7 +14,7 @@ export const load: PageServerLoad = ({ params, request, locals }) => {
 }
 
 export const actions: Actions = {
-  default: async ({ params, request, url, locals, getClientAddress }) => {
+  default: async ({ params, request, locals, getClientAddress }) => {
     const t = createT(locals.locale)
     if (!getInvite(db, params.token))
       error(404, t('errors.notFound'))
@@ -38,7 +38,7 @@ export const actions: Actions = {
     if (!redeemInvite(db, params.token, email))
       error(404, t('errors.notFound'))
 
-    await sendLoginLink(db, email, url.origin, locals.locale, true)
+    await sendLoginLink(db, email, locals.locale, true)
     return { sent: true }
   },
 }

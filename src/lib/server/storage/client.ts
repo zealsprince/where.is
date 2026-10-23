@@ -90,7 +90,7 @@ export function createS3Storage(config: S3Config): Storage {
         }))
       }
     },
-    url: key => getSignedUrl(client, new GetObjectCommand({ Bucket, Key: key }), { expiresIn: 3600 }),
+    url: key => getSignedUrl(client, new GetObjectCommand({ Bucket, Key: key }), { expiresIn: 300 }),
     async get(key) {
       try {
         const object = await client.send(new GetObjectCommand({ Bucket, Key: key }))

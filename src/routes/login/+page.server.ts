@@ -10,7 +10,7 @@ import { sendLoginLink } from '#lib/server/email.ts'
 import { allowSubmission } from '#lib/server/ratelimit.ts'
 
 export const actions: Actions = {
-  default: async ({ request, url, locals, getClientAddress }) => {
+  default: async ({ request, locals, getClientAddress }) => {
     const t = createT(locals.locale)
     const form = await request.formData()
     const email = normalizeEmail(String(form.get('email') ?? ''))
@@ -34,7 +34,7 @@ export const actions: Actions = {
     const user = db.select({ id: users.id }).from(users).where(eq(users.email, email)).get()
     if (user) {
       // Not awaited, so the response takes the same time either way
-      void sendLoginLink(db, email, url.origin, locals.locale)
+      void sendLoginLink(db, email, locals.locale)
     }
     else {
       upsertAccessRequest(db, email, message)

@@ -344,18 +344,27 @@ export async function processOutbox(db: Db, send: Send, { now = new Date(), forc
   return { sent, failed }
 }
 
+let running = false
+
+// The ticker and the admin's send-now share this, so two runs never pick up the same rows
+export async function runOutbox(db: Db, options: { force?: boolean } = {}) {
+  if (running)
+    return { sent: 0, failed: 0, busy: true }
+  running = true
+  try {
+    return {
+      ...await processOutbox(db, sendEmail, options),
+      busy: false,
+    }
+  }
+  finally {
+    running = false
+  }
+}
+
 export function startTicker(db: Db) {
-  let running = false
-  const timer = setInterval(async () => {
-    if (running)
-      return
-    running = true
-    try {
-      await processOutbox(db, sendEmail)
-    }
-    finally {
-      running = false
-    }
+  const timer = setInterval(() => {
+    void runOutbox(db)
   }, TICK_MS)
   timer.unref()
   return timer

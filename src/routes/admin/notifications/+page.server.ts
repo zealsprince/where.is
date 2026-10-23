@@ -2,8 +2,7 @@ import type { Actions, PageServerLoad } from './$types'
 import { desc, eq } from 'drizzle-orm'
 import { db } from '#lib/server/db/index.ts'
 import { notifications, trips, users } from '#lib/server/db/schema.ts'
-import { sendEmail } from '#lib/server/email.ts'
-import { processOutbox } from '#lib/server/notifications.ts'
+import { runOutbox } from '#lib/server/notifications.ts'
 
 export const load: PageServerLoad = () => {
   return {
@@ -29,6 +28,6 @@ export const load: PageServerLoad = () => {
 
 export const actions: Actions = {
   send: async () => {
-    return processOutbox(db, sendEmail, { force: true })
+    return runOutbox(db, { force: true })
   },
 }

@@ -24,8 +24,9 @@ function backTo(referer: string | null, origin: string) {
     return '/'
   try {
     const target = new URL(referer)
-    return target.origin === origin
-      ? target.pathname
+    // A path starting with two slashes would be read as another host
+    return target.origin === origin && !target.pathname.startsWith('//')
+      ? target.pathname + target.search
       : '/'
   }
   catch {

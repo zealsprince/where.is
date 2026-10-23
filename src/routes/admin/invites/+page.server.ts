@@ -1,4 +1,5 @@
 import type { Actions, PageServerLoad } from './$types'
+import { ORIGIN } from '$app/env/private'
 import { error, fail } from '@sveltejs/kit'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
@@ -27,7 +28,7 @@ export const load: PageServerLoad = () => {
 }
 
 export const actions: Actions = {
-  create: async ({ request, locals, url }) => {
+  create: async ({ request, locals }) => {
     const t = createT(locals.locale)
     if (!locals.user)
       error(404, t('errors.notFound'))
@@ -50,7 +51,7 @@ export const actions: Actions = {
     }
 
     const token = createInvite(db, locals.user.id, note, expiresAt)
-    return { inviteUrl: `${url.origin}/invite/${token}` }
+    return { inviteUrl: `${ORIGIN}/invite/${token}` }
   },
   revoke: async ({ request }) => {
     const form = await request.formData()

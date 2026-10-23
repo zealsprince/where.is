@@ -38,8 +38,8 @@ export const handle: Handle = ({ event, resolve }) => {
     : event.locals.user?.locale ?? pickLocale(event.request.headers.get('accept-language'))
   event.locals.locale = locale
 
-  const { pathname } = event.url
-  if ((pathname === '/admin' || pathname.startsWith('/admin/')) && event.locals.user?.role !== 'owner')
+  // Matched on the route id, since the raw pathname can be percent-encoded past a string check
+  if (event.route.id?.startsWith('/admin') && event.locals.user?.role !== 'owner')
     error(404, createT(locale)('errors.notFound'))
 
   return resolve(event, {

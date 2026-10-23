@@ -4,3 +4,5 @@ build
 data
 .direnv
 .git
+.env*
+!.env.example
