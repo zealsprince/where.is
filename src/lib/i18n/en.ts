@@ -38,6 +38,7 @@ export const en = {
     label: 'Map of the stops',
     north: 'N',
     now: 'Last seen here',
+    dayTrip: 'Day trip',
   },
   passport: {
     title: 'Passport',
@@ -103,6 +104,10 @@ export const en = {
       addStop: 'Add stop',
       addEntry: 'Add entry',
       addPhotos: 'Upload photos',
+      dayTrips: 'Day trips',
+      addDayTrip: 'Add day trip',
+      pins: 'Pins',
+      addPin: 'Add pin',
       photosHint: 'JPEG, PNG or WebP, up to 25 MB each. HEIC doesn\'t work, export it as JPEG first.',
       photosAdded: 'Added {count}.',
       photosFailed: 'These didn\'t make it:',
@@ -136,6 +141,7 @@ export const en = {
         photos: 'Photos',
         photoStop: 'Stop for all of them (optional)',
         caption: 'Caption (optional)',
+        dayTripDate: 'Date (optional)',
       },
       visibility: {
         public: 'Public',
@@ -242,6 +248,9 @@ export const en = {
     pingNeedsCoordinates: 'I couldn\'t find that place on the map, add the coordinates by hand.',
     invalidTimestamp: 'That time doesn\'t look right.',
     pingNotFound: 'I couldn\'t find that check-in.',
+    pinNeedsCoordinates: 'A pin needs coordinates. I couldn\'t find that place, so add them by hand.',
+    dayTripNotFound: 'I couldn\'t find that day trip.',
+    pinNotFound: 'I couldn\'t find that pin.',
   },
   email: {
     login: {

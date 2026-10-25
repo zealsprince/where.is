@@ -14,6 +14,12 @@ export interface Marker {
   label: string
 }
 
+// One day trip from a stop, drawn as its own loop out from the base and back
+export interface DayTripRoute {
+  stopId: number
+  pins: { lat: number, lng: number, label: string, name?: string }[]
+}
+
 export type Bounds = [[number, number], [number, number]]
 
 export function boundsFor(points: readonly { lat: number, lng: number }[]): Bounds | null {
@@ -48,4 +54,22 @@ export function groupByTrip<T extends { tripId?: number, position: number }>(sto
   return [
     ...groups.values(),
   ].map(group => group.toSorted((a, b) => a.position - b.position))
+}
+
+// Base to each pin in turn and back to base, or just the pins when the base isn't on the map
+export function dayTripPath(base: { lat: number, lng: number } | undefined, pins: readonly { lat: number, lng: number }[]): [number, number][] {
+  const points = base && pins.length
+    ? [base, ...pins, base]
+    : pins
+  return points.length > 1
+    ? points.map(({ lat, lng }) => [lng, lat])
+    : []
+}
+
+// Flattens day trips keyed by stop into what the map draws
+export function dayTripRoutes<P extends DayTripRoute['pins'][number]>(byStop: Record<number, readonly { stopId: number, pins: readonly P[] }[]>): DayTripRoute[] {
+  return Object.values(byStop).flat().map(({ stopId, pins }) => ({
+    stopId,
+    pins: pins.map(({ lat, lng, label, name }) => ({ lat, lng, label, name })),
+  }))
 }

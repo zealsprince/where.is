@@ -58,9 +58,9 @@
     </Postcard>
   {/if}
 
-  {#if data.pins.length || markers.length}
+  {#if data.pins.length || markers.length || data.dayTrips.length}
     <section class="atlas">
-      <TripMap stops={data.pins} {markers} />
+      <TripMap stops={data.pins} {markers} dayTrips={data.dayTrips} />
       <h2 class="visually-hidden">{t('home.onTheMap')}</h2>
       <ul class="legend plain-list">
         {#each mapped as { trip, pins } (trip.id)}

@@ -5,6 +5,7 @@ import { resolve } from '$app/paths'
 import { error, redirect } from '@sveltejs/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
+import { dayTripsForTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
@@ -51,6 +52,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
   return {
     trip,
     stops: db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position)).all(),
+    dayTrips: dayTripsForTrip(db, trip.id),
     entries: entries.map(({ body, ...entry }) => ({
       ...entry,
       html: renderMarkdown(body),

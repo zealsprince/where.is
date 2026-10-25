@@ -40,6 +40,7 @@ export const de: Messages = {
     label: 'Karte der Stationen',
     north: 'N',
     now: 'Hier war ich zuletzt',
+    dayTrip: 'Tagesausflug',
   },
   passport: {
     title: 'Reisepass',
@@ -105,6 +106,10 @@ export const de: Messages = {
       addStop: 'Station hinzufügen',
       addEntry: 'Eintrag hinzufügen',
       addPhotos: 'Fotos hochladen',
+      dayTrips: 'Tagesausflüge',
+      addDayTrip: 'Tagesausflug hinzufügen',
+      pins: 'Pins',
+      addPin: 'Pin hinzufügen',
       photosHint: 'JPEG, PNG oder WebP, bis zu 25 MB pro Datei. HEIC geht nicht, exportier es vorher als JPEG.',
       photosAdded: '{count} hinzugefügt.',
       photosFailed: 'Die hier haben nicht geklappt:',
@@ -138,6 +143,7 @@ export const de: Messages = {
         photos: 'Fotos',
         photoStop: 'Station für alle (optional)',
         caption: 'Bildunterschrift (optional)',
+        dayTripDate: 'Datum (optional)',
       },
       visibility: {
         public: 'Öffentlich',
@@ -244,6 +250,9 @@ export const de: Messages = {
     pingNeedsCoordinates: 'Den Ort hab ich auf der Karte nicht gefunden, trag die Koordinaten selbst ein.',
     invalidTimestamp: 'Mit der Uhrzeit stimmt was nicht.',
     pingNotFound: 'Diesen Check-in hab ich nicht gefunden.',
+    pinNeedsCoordinates: 'Ein Pin braucht Koordinaten. Den Ort hab ich nicht gefunden, also trag sie selbst ein.',
+    dayTripNotFound: 'Diesen Tagesausflug hab ich nicht gefunden.',
+    pinNotFound: 'Diesen Pin hab ich nicht gefunden.',
   },
   email: {
     login: {

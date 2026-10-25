@@ -1,6 +1,8 @@
 import type { Pin } from '#lib/map/bounds.ts'
 import type { PageServerLoad } from './$types'
 import { asc, desc, eq } from 'drizzle-orm'
+import { dayTripRoutes } from '#lib/map/bounds.ts'
+import { dayTripsWhere } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { stops, trips } from '#lib/server/db/schema.ts'
 import { latestPing } from '#lib/server/pings.ts'
@@ -36,12 +38,16 @@ export const load: PageServerLoad = ({ locals }) => {
     countries.set(stop.tripId, list)
   }
 
+  // Day trips draw on the map but stay out of the legend and the country stamps
+  const dayTrips = dayTripRoutes(dayTripsWhere(db, visible))
+
   return {
     trips: db.select().from(trips).where(visible).orderBy(desc(trips.startDate)).all().map(trip => ({
       ...trip,
       countries: countries.get(trip.id) ?? [],
     })),
     pins,
+    dayTrips,
     ping: latestPing(db, locals.user),
     now: new Date().toISOString(),
   }

@@ -32,6 +32,30 @@ export const stops = sqliteTable('stops', {
   index('stops_trip_position_idx').on(table.tripId, table.position),
 ])
 
+export const dayTrips = sqliteTable('day_trips', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  stopId: integer().notNull().references(() => stops.id, { onDelete: 'cascade' }),
+  position: integer().notNull(),
+  title: text().notNull(),
+  date: text(),
+  note: text(),
+  createdAt: text().notNull().default(now),
+}, table => [
+  index('day_trips_stop_position_idx').on(table.stopId, table.position),
+])
+
+export const dayTripPins = sqliteTable('day_trip_pins', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  dayTripId: integer().notNull().references(() => dayTrips.id, { onDelete: 'cascade' }),
+  position: integer().notNull(),
+  name: text().notNull(),
+  lat: real().notNull(),
+  lng: real().notNull(),
+  note: text(),
+}, table => [
+  index('day_trip_pins_day_trip_position_idx').on(table.dayTripId, table.position),
+])
+
 export const journalEntries = sqliteTable('journal_entries', {
   id: integer().primaryKey({ autoIncrement: true }),
   tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
@@ -167,6 +191,8 @@ export type Trip = typeof trips.$inferSelect
 export type NewTrip = typeof trips.$inferInsert
 export type Stop = typeof stops.$inferSelect
 export type NewStop = typeof stops.$inferInsert
+export type DayTrip = typeof dayTrips.$inferSelect
+export type DayTripPin = typeof dayTripPins.$inferSelect
 export type JournalEntry = typeof journalEntries.$inferSelect
 export type NewJournalEntry = typeof journalEntries.$inferInsert
 export type Photo = typeof photos.$inferSelect

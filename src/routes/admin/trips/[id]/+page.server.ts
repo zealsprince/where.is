@@ -5,6 +5,21 @@ import { resolve } from '$app/paths'
 import { error, fail, redirect } from '@sveltejs/kit'
 import { asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
+import {
+  addDayTrip,
+  addDayTripPin,
+  dayTripBase,
+  dayTripInTrip,
+  dayTripsForTrip,
+  deleteDayTrip,
+  deleteDayTripPin,
+  moveDayTrip,
+  moveDayTripPin,
+  pinInTrip,
+  stopInTrip,
+  updateDayTrip,
+  updateDayTripPin,
+} from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
@@ -44,6 +59,8 @@ const STOP_FIELDS = [
 ] as const
 const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body'] as const
 const PHOTO_FIELDS = ['caption', 'stopId'] as const
+const DAY_TRIP_FIELDS = ['title', 'date', 'note'] as const
+const PIN_FIELDS = ['name', 'lat', 'lng', 'note'] as const
 
 function tripId(params: { id: string }, locale: Locale) {
   const id = Number(params.id)
@@ -55,7 +72,9 @@ function tripId(params: { id: string }, locale: Locale) {
   return trip.id
 }
 
-function notFound(locale: Locale, scope: string, key: 'errors.stopNotFound' | 'errors.entryNotFound' | 'errors.photoNotFound') {
+type NotFoundKey = 'errors.stopNotFound' | 'errors.entryNotFound' | 'errors.photoNotFound' | 'errors.dayTripNotFound' | 'errors.pinNotFound'
+
+function notFound(locale: Locale, scope: string, key: NotFoundKey) {
   return fail(404, {
     scope,
     error: createT(locale)(key),
@@ -73,6 +92,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
       .orderBy(asc(journalEntries.date), asc(journalEntries.id))
       .all(),
     photos: photosForTrip(db, id),
+    dayTrips: dayTripsForTrip(db, id),
   }
 }
 
@@ -233,5 +253,107 @@ export const actions: Actions = {
     const form = await request.formData()
     if (!await deletePhoto(db, storage, Number(form.get('id'))))
       return notFound(locals.locale, `photo-${form.get('id')}`, 'errors.photoNotFound')
+  },
+  addDayTrip: async ({ request, params, locals }) => {
+    const id = tripId(params, locals.locale)
+    const form = await request.formData()
+    const stopId = Number(form.get('stopId'))
+    const scope = `newDayTrip-${form.get('stopId')}`
+    if (!stopInTrip(db, stopId, id))
+      return notFound(locals.locale, scope, 'errors.stopNotFound')
+    const values = fields(form, DAY_TRIP_FIELDS)
+    const added = attempt(locals.locale, scope, values, () => addDayTrip(db, stopId, values))
+    return added.ok
+      ? { scope, saved: true }
+      : added.failure
+  },
+  updateDayTrip: async ({ request, params, locals }) => {
+    const id = tripId(params, locals.locale)
+    const form = await request.formData()
+    const dayTripId = Number(form.get('id'))
+    const scope = `daytrip-${form.get('id')}`
+    if (!dayTripInTrip(db, dayTripId, id))
+      return notFound(locals.locale, scope, 'errors.dayTripNotFound')
+    const values = fields(form, DAY_TRIP_FIELDS)
+    const updated = attempt(locals.locale, scope, values, () => updateDayTrip(db, dayTripId, values))
+    return updated.ok
+      ? { scope, saved: true }
+      : updated.failure
+  },
+  moveDayTrip: async ({ request, params, locals }) => {
+    const id = tripId(params, locals.locale)
+    const form = await request.formData()
+    const dayTripId = Number(form.get('id'))
+    if (!dayTripInTrip(db, dayTripId, id))
+      return notFound(locals.locale, `daytrip-${form.get('id')}`, 'errors.dayTripNotFound')
+    const direction = form.get('direction')
+    if (direction === 'up' || direction === 'down')
+      moveDayTrip(db, dayTripId, direction)
+  },
+  deleteDayTrip: async ({ request, params, locals }) => {
+    const id = tripId(params, locals.locale)
+    const form = await request.formData()
+    const dayTripId = Number(form.get('id'))
+    if (!dayTripInTrip(db, dayTripId, id))
+      return notFound(locals.locale, `daytrip-${form.get('id')}`, 'errors.dayTripNotFound')
+    deleteDayTrip(db, dayTripId)
+  },
+  addPin: async ({ request, params, locals }) => {
+    const id = tripId(params, locals.locale)
+    const form = await request.formData()
+    const dayTripId = Number(form.get('dayTripId'))
+    const scope = `newPin-${form.get('dayTripId')}`
+    const base = dayTripBase(db, dayTripId)
+    if (base?.tripId !== id)
+      return notFound(locals.locale, scope, 'errors.dayTripNotFound')
+    const values = fields(form, PIN_FIELDS)
+
+    // Left blank, addDayTripPin turns the missing coordinates into errors.pinNeedsCoordinates
+    if (values.name.trim() && !values.lat.trim() && !values.lng.trim()) {
+      const place = await geocode([
+        values.name.trim(),
+        base.country ?? '',
+      ].filter(Boolean).join(', '))
+      if (place) {
+        values.lat = String(place.lat)
+        values.lng = String(place.lng)
+      }
+    }
+
+    const added = attempt(locals.locale, scope, values, () => addDayTripPin(db, dayTripId, values))
+    return added.ok
+      ? { scope, saved: true }
+      : added.failure
+  },
+  updatePin: async ({ request, params, locals }) => {
+    const id = tripId(params, locals.locale)
+    const form = await request.formData()
+    const pinId = Number(form.get('id'))
+    const scope = `pin-${form.get('id')}`
+    if (!pinInTrip(db, pinId, id))
+      return notFound(locals.locale, scope, 'errors.pinNotFound')
+    const values = fields(form, PIN_FIELDS)
+    const updated = attempt(locals.locale, scope, values, () => updateDayTripPin(db, pinId, values))
+    return updated.ok
+      ? { scope, saved: true }
+      : updated.failure
+  },
+  movePin: async ({ request, params, locals }) => {
+    const id = tripId(params, locals.locale)
+    const form = await request.formData()
+    const pinId = Number(form.get('id'))
+    if (!pinInTrip(db, pinId, id))
+      return notFound(locals.locale, `pin-${form.get('id')}`, 'errors.pinNotFound')
+    const direction = form.get('direction')
+    if (direction === 'up' || direction === 'down')
+      moveDayTripPin(db, pinId, direction)
+  },
+  deletePin: async ({ request, params, locals }) => {
+    const id = tripId(params, locals.locale)
+    const form = await request.formData()
+    const pinId = Number(form.get('id'))
+    if (!pinInTrip(db, pinId, id))
+      return notFound(locals.locale, `pin-${form.get('id')}`, 'errors.pinNotFound')
+    deleteDayTripPin(db, pinId)
   },
 }

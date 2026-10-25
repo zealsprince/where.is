@@ -6,6 +6,7 @@
   import Stamp from '#lib/components/Stamp.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { dayTripRoutes } from '#lib/map/bounds.ts'
   import { photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data }: PageProps = $props()
@@ -17,6 +18,8 @@
           { id, name, lat, lng, position },
         ]
       : []))
+
+  const routes = $derived(dayTripRoutes(data.dayTrips))
 
   const markers = $derived(data.checkIns.flatMap(({ place, lat, lng }): Marker[] =>
     place !== null && lat !== null && lng !== null
@@ -62,9 +65,9 @@
     <p class="follow"><a href={resolve('/login')}>{t('follow.signIn')}</a></p>
   {/if}
 
-  {#if pins.length || markers.length}
+  {#if pins.length || markers.length || routes.length}
     <div class="map-wrap">
-      <TripMap stops={pins} {markers} />
+      <TripMap stops={pins} {markers} dayTrips={routes} />
     </div>
   {/if}
 
@@ -83,6 +86,21 @@
               {#if stop.note}
                 <p>{stop.note}</p>
               {/if}
+              {#each data.dayTrips[stop.id] ?? [] as dayTrip (dayTrip.id)}
+                <div class="day-trip">
+                  <h4>{dayTrip.title}{#if dayTrip.date}, <time class="when" datetime={dayTrip.date}>{formatDate(dayTrip.date)}</time>{/if}</h4>
+                  {#if dayTrip.note}
+                    <p>{dayTrip.note}</p>
+                  {/if}
+                  {#if dayTrip.pins.length}
+                    <ol class="pins plain-list">
+                      {#each dayTrip.pins as pin, index (pin.id)}
+                        <li><span class="pin-number small" aria-hidden="true">{pin.label}</span>{pin.name}{#if index < dayTrip.pins.length - 1},{/if}</li>
+                      {/each}
+                    </ol>
+                  {/if}
+                </div>
+              {/each}
             </div>
           </li>
         {/each}
@@ -201,7 +219,7 @@
     display: grid;
     gap: 1.25rem;
 
-    li {
+    > li {
       display: grid;
       grid-template-columns: 2rem minmax(0, 1fr);
       gap: 0.75rem;
@@ -213,6 +231,38 @@
 
     p {
       margin: 0 0 0.25rem;
+    }
+  }
+
+  .day-trip {
+    margin: 0.6rem 0 0;
+    padding-left: 0.75rem;
+    border-left: 2px dotted var(--sepia);
+
+    h4 {
+      margin: 0 0 0.15rem;
+      font-family: var(--font-type);
+      font-size: 1rem;
+      font-weight: 400;
+    }
+
+    .when {
+      font-family: var(--font-body);
+    }
+  }
+
+  .pins {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.6rem;
+    margin: 0;
+    color: var(--sepia);
+    font-size: 0.95rem;
+
+    li {
+      display: flex;
+      gap: 0.3rem;
+      align-items: center;
     }
   }
 

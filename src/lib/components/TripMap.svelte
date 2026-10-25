@@ -1,24 +1,29 @@
 <script lang="ts">
   import type { Map as MapLibreMap } from 'maplibre-gl'
-  import type { Marker, Pin } from '#lib/map/bounds.ts'
+  import type { DayTripRoute, Marker, Pin } from '#lib/map/bounds.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { boundsFor, groupByTrip } from '#lib/map/bounds.ts'
+  import { boundsFor, dayTripPath, groupByTrip } from '#lib/map/bounds.ts'
 
   interface Props {
     stops: Pin[]
     markers?: Marker[]
+    dayTrips?: DayTripRoute[]
     interactive?: boolean
     class?: string
     labelLocale?: string
   }
 
-  const { stops, markers = [], interactive = true, class: className = '', labelLocale }: Props = $props()
+  const { stops, markers = [], dayTrips = [], interactive = true, class: className = '', labelLocale }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
 
   const groups = $derived(groupByTrip(stops))
-  const live = $derived(Boolean(PUBLIC_PROTOMAPS_KEY) && (stops.length > 0 || markers.length > 0))
+  const dayTripPins = $derived(dayTrips.flatMap(dayTrip => dayTrip.pins))
+  const live = $derived(Boolean(PUBLIC_PROTOMAPS_KEY) && (stops.length > 0 || markers.length > 0 || dayTripPins.length > 0))
+  // The sketch hangs day trips under their base, and any whose base isn't on the map go at the end
+  const excursions = $derived(Map.groupBy(dayTrips.filter(dayTrip => dayTrip.pins.length), dayTrip => dayTrip.stopId))
+  const stranded = $derived([...excursions].filter(([stopId]) => !stops.some(stop => stop.id === stopId)).flatMap(([, list]) => list))
   const NOW = '★'
 
   let container = $state<HTMLDivElement>()
@@ -27,12 +32,13 @@
   $effect(() => {
     const key = PUBLIC_PROTOMAPS_KEY
     const element = container
-    if (!key || !element || (!groups.length && !markers.length))
+    if (!key || !element || (!groups.length && !markers.length && !dayTripPins.length))
       return
 
     const lang = labelLocale ?? i18n.locale
     const points = [
       ...groups.flat(),
+      ...dayTripPins,
       ...markers,
     ]
     let map: MapLibreMap | undefined
@@ -83,6 +89,22 @@
         }).setLngLat([stop.lng, stop.lat]).addTo(map)
       }
 
+      for (const dayTrip of dayTrips) {
+        for (const point of dayTrip.pins) {
+          const pin = document.createElement('div')
+          pin.className = 'trip-pin minor'
+          pin.title = `${t('map.dayTrip')}: ${point.name ?? point.label}`
+          pin.setAttribute('aria-hidden', 'true')
+          pin.textContent = point.label
+          // The smaller point reaches about 4px below the box
+          new maplibre.Marker({
+            element: pin,
+            anchor: 'bottom',
+            offset: [0, -4],
+          }).setLngLat([point.lng, point.lat]).addTo(map)
+        }
+      }
+
       for (const marker of markers) {
         const pin = document.createElement('div')
         pin.className = 'trip-pin now'
@@ -96,8 +118,36 @@
         }).setLngLat([marker.lng, marker.lat]).addTo(map)
       }
 
-      const ink = getComputedStyle(element).getPropertyValue('--ink-soft').trim() || '#3d5377'
+      const styles = getComputedStyle(element)
+      const ink = styles.getPropertyValue('--ink-soft').trim() || '#3d5377'
+      const sepia = styles.getPropertyValue('--sepia').trim() || '#6b4f3a'
+      const bases = new Map(groups.flat().map(stop => [stop.id, stop]))
       map.on('load', () => {
+        map?.addSource('day-trips', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: dayTrips
+              .map(dayTrip => dayTripPath(bases.get(dayTrip.stopId), dayTrip.pins))
+              .filter(path => path.length)
+              .map(coordinates => ({
+                type: 'Feature',
+                properties: {},
+                geometry: { type: 'LineString', coordinates },
+              })),
+          },
+        })
+        map?.addLayer({
+          id: 'day-trips',
+          type: 'line',
+          source: 'day-trips',
+          paint: {
+            'line-color': sepia,
+            'line-opacity': 0.7,
+            'line-width': 1,
+            'line-dasharray': [3, 2],
+          },
+        })
         map?.addSource('routes', {
           type: 'geojson',
           data: {
@@ -132,6 +182,17 @@
   })
 </script>
 
+{#snippet excursion(dayTrip: DayTripRoute)}
+  <ol class="excursion">
+    {#each dayTrip.pins as pin (pin.label)}
+      <li>
+        <span class="trip-pin minor">{pin.label}</span>
+        <span class="name">{pin.name ?? ''}</span>
+      </li>
+    {/each}
+  </ol>
+{/snippet}
+
 <div class="map {className}" class:sketch={!live} role="region" aria-label={t('map.label')}>
   {#if live}
     <div class="canvas" bind:this={container}></div>
@@ -142,12 +203,24 @@
         <ol class="route">
           {#each group as stop (stop.id)}
             <li>
-              <span class="trip-pin">{stop.position}</span>
-              <span class="name">{stop.name}</span>
+              <span class="stop">
+                <span class="trip-pin">{stop.position}</span>
+                <span class="name">{stop.name}</span>
+              </span>
+              {#each excursions.get(stop.id) ?? [] as dayTrip, index (index)}
+                {@render excursion(dayTrip)}
+              {/each}
             </li>
           {/each}
         </ol>
       {/each}
+      {#if stranded.length}
+        <div class="route">
+          {#each stranded as dayTrip, index (index)}
+            {@render excursion(dayTrip)}
+          {/each}
+        </div>
+      {/if}
       {#if markers.length}
         <ul class="route loose">
           {#each markers as marker, index (index)}
@@ -209,11 +282,8 @@
     padding: 0;
     list-style: none;
 
-    li {
+    > li {
       position: relative;
-      display: flex;
-      gap: 0.75rem;
-      align-items: center;
       padding-bottom: 1.6rem;
 
       // Dotted leg to the next stop, drawn from the centre of this pin
@@ -232,9 +302,56 @@
     }
   }
 
+  .stop,
+  .loose li {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+  }
+
   // Check-ins aren't a route, so no legs between them
   .loose li:not(:last-child)::after {
     content: none;
+  }
+
+  // A day trip hangs off its base on a fainter dotted spur, one spur per pin
+  .excursion {
+    position: relative;
+    margin: 0.35rem 0 0 2.6rem;
+    padding: 0;
+    list-style: none;
+
+    &::before {
+      content: '';
+      position: absolute;
+      top: -0.35rem;
+      bottom: 0.65rem;
+      left: -1.25rem;
+      border-left: 2px dotted var(--sepia);
+      opacity: 0.7;
+    }
+
+    li {
+      position: relative;
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      padding-top: 0.35rem;
+
+      &::before {
+        content: '';
+        position: absolute;
+        top: calc(0.35rem + 0.65rem - 1px);
+        left: -1.25rem;
+        width: 1rem;
+        border-top: 2px dotted var(--sepia);
+        opacity: 0.7;
+      }
+    }
+
+    .name {
+      font-size: 0.95rem;
+    }
   }
 
   .name {
@@ -291,6 +408,16 @@
     border-radius: 50% 50% 50% 0;
     background: var(--stamp);
     rotate: -45deg;
+  }
+
+  .map :global(.trip-pin.minor) {
+    width: 1.4rem;
+    height: 1.4rem;
+    font-size: 0.66rem;
+  }
+
+  .map :global(.trip-pin.minor)::before {
+    border-width: 1.5px;
   }
 
   .map :global(.trip-pin.now) {

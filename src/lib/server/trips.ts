@@ -55,7 +55,7 @@ export function required(value: Field, key: MessageKey) {
   return text
 }
 
-function date(value: Field) {
+export function date(value: Field) {
   const text = optional(value)
   if (!text)
     return null

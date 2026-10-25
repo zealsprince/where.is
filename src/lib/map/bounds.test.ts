@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boundsFor, groupByTrip } from './bounds.ts'
+import { boundsFor, dayTripPath, dayTripRoutes, groupByTrip } from './bounds.ts'
 
 describe('boundsFor', () => {
   it('returns null without points', () => {
@@ -53,6 +53,95 @@ describe('groupByTrip', () => {
     expect(groups.map(group => group.map(stop => stop.id))).toEqual([
       [3, 1],
       [2, 5, 4],
+    ])
+  })
+})
+
+describe('dayTripPath', () => {
+  const lisbon = { lat: 38.7223, lng: -9.1393 }
+  const sintra = { lat: 38.7971, lng: -9.3904 }
+  const roca = { lat: 38.7804, lng: -9.4989 }
+
+  it('goes out to each pin and back to the base', () => {
+    expect(dayTripPath(lisbon, [sintra, roca])).toEqual([
+      [-9.1393, 38.7223],
+      [-9.3904, 38.7971],
+      [-9.4989, 38.7804],
+      [-9.1393, 38.7223],
+    ])
+  })
+
+  it('draws one pin as a spoke out and back', () => {
+    expect(dayTripPath(lisbon, [sintra])).toEqual([
+      [-9.1393, 38.7223],
+      [-9.3904, 38.7971],
+      [-9.1393, 38.7223],
+    ])
+  })
+
+  it('joins the pins alone without a base, and draws nothing for less than two points', () => {
+    expect(dayTripPath(undefined, [sintra, roca])).toHaveLength(2)
+    expect(dayTripPath(undefined, [sintra])).toEqual([])
+    expect(dayTripPath(lisbon, [])).toEqual([])
+  })
+})
+
+describe('dayTripRoutes', () => {
+  it('flattens day trips by stop, one route each, keeping only what the map needs', () => {
+    expect(dayTripRoutes({
+      3: [
+        {
+          stopId: 3,
+          pins: [
+            {
+              id: 1,
+              lat: 38.8,
+              lng: -9.4,
+              label: '3a',
+              name: 'Sintra',
+            },
+          ],
+        },
+        { stopId: 3, pins: [] },
+      ],
+      1: [
+        {
+          stopId: 1,
+          pins: [
+            {
+              id: 2,
+              lat: 41.4,
+              lng: -8.3,
+              label: '1a',
+              name: 'Guimarães',
+            },
+          ],
+        },
+      ],
+    })).toEqual([
+      {
+        stopId: 1,
+        pins: [
+          {
+            lat: 41.4,
+            lng: -8.3,
+            label: '1a',
+            name: 'Guimarães',
+          },
+        ],
+      },
+      {
+        stopId: 3,
+        pins: [
+          {
+            lat: 38.8,
+            lng: -9.4,
+            label: '3a',
+            name: 'Sintra',
+          },
+        ],
+      },
+      { stopId: 3, pins: [] },
     ])
   })
 })

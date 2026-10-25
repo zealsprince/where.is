@@ -85,6 +85,135 @@
   </label>
 {/snippet}
 
+{#snippet dayTripFields(values: { title?: string | null, date?: string | null, note?: string | null })}
+  <label style="display: grid; gap: 0.25rem;">
+    {t('admin.trips.fields.title')}
+    <input name="title" required value={values.title ?? ''} />
+  </label>
+  <label style="display: grid; gap: 0.25rem;">
+    {t('admin.trips.fields.dayTripDate')}
+    <input name="date" type="date" value={values.date ?? ''} />
+  </label>
+  <label style="display: grid; gap: 0.25rem;">
+    {t('admin.trips.fields.note')}
+    <textarea name="note" rows="2">{values.note ?? ''}</textarea>
+  </label>
+{/snippet}
+
+{#snippet pinFields(values: { name?: string | null, lat?: string | number | null, lng?: string | number | null, note?: string | null }, required: boolean)}
+  <label style="display: grid; gap: 0.25rem;">
+    {t('admin.trips.fields.name')}
+    <input name="name" required value={values.name ?? ''} />
+  </label>
+  <label style="display: grid; gap: 0.25rem;">
+    {t('admin.trips.fields.lat')}
+    <input name="lat" type="number" step="any" min="-90" max="90" {required} value={values.lat ?? ''} />
+  </label>
+  <label style="display: grid; gap: 0.25rem;">
+    {t('admin.trips.fields.lng')}
+    <input name="lng" type="number" step="any" min="-180" max="180" {required} value={values.lng ?? ''} />
+  </label>
+  {#if !required}
+    <small>{t('admin.pings.coordinatesHint')}</small>
+  {/if}
+  <label style="display: grid; gap: 0.25rem;">
+    {t('admin.trips.fields.note')}
+    <textarea name="note" rows="2">{values.note ?? ''}</textarea>
+  </label>
+{/snippet}
+
+{#snippet dayTripList(stopId: number)}
+  {@const dayTrips = data.dayTrips[stopId] ?? []}
+  {@const newScope = `newDayTrip-${stopId}`}
+  <div style="margin: 0.75rem 0 0.75rem 1rem; padding-left: 0.75rem; border-left: 2px dotted var(--sepia);">
+    <h4 style="margin: 0 0 0.5rem;">{t('admin.trips.dayTrips')}</h4>
+    {#if dayTrips.length}
+      <ol>
+        {#each dayTrips as dayTrip, index (dayTrip.id)}
+          {@const scope = `daytrip-${dayTrip.id}`}
+          {@const pinScope = `newPin-${dayTrip.id}`}
+          <li>
+            <strong>{dayTrip.title}</strong>{#if dayTrip.date}, <time datetime={dayTrip.date}>{formatDate(dayTrip.date)}</time>{/if}
+            {#if dayTrip.note}
+              <br />{dayTrip.note}
+            {/if}
+            {@render status(scope)}
+            <form method="POST" action="?/moveDayTrip" style="display: inline;">
+              <input type="hidden" name="id" value={dayTrip.id} />
+              <button type="submit" name="direction" value="up" disabled={index === 0}>{t('admin.trips.up')}</button>
+              <button type="submit" name="direction" value="down" disabled={index === dayTrips.length - 1}>{t('admin.trips.down')}</button>
+            </form>
+            <form method="POST" action="?/deleteDayTrip" style="display: inline;">
+              <input type="hidden" name="id" value={dayTrip.id} />
+              <button type="submit">{t('admin.trips.delete')}</button>
+            </form>
+            <details open={Boolean(failed(scope))}>
+              <summary>{t('admin.trips.edit')}</summary>
+              <form method="POST" action="?/updateDayTrip" style="display: grid; gap: 0.75rem;">
+                <input type="hidden" name="id" value={dayTrip.id} />
+                {@render dayTripFields(failed(scope) ?? dayTrip)}
+                <button type="submit">{t('admin.trips.save')}</button>
+              </form>
+            </details>
+
+            <h5 style="margin: 0.5rem 0 0.25rem;">{t('admin.trips.pins')}</h5>
+            {#if dayTrip.pins.length}
+              <ol class="plain-list" style="display: grid; gap: 0.5rem;">
+                {#each dayTrip.pins as pin, pinIndex (pin.id)}
+                  {@const scope = `pin-${pin.id}`}
+                  <li>
+                    <span class="pin-number small" aria-hidden="true">{pin.label}</span>
+                    <strong>{pin.name}</strong> ({pin.lat}, {pin.lng})
+                    {#if pin.note}
+                      <br />{pin.note}
+                    {/if}
+                    {@render status(scope)}
+                    <form method="POST" action="?/movePin" style="display: inline;">
+                      <input type="hidden" name="id" value={pin.id} />
+                      <button type="submit" name="direction" value="up" disabled={pinIndex === 0}>{t('admin.trips.up')}</button>
+                      <button type="submit" name="direction" value="down" disabled={pinIndex === dayTrip.pins.length - 1}>{t('admin.trips.down')}</button>
+                    </form>
+                    <form method="POST" action="?/deletePin" style="display: inline;">
+                      <input type="hidden" name="id" value={pin.id} />
+                      <button type="submit">{t('admin.trips.delete')}</button>
+                    </form>
+                    <details open={Boolean(failed(scope))}>
+                      <summary>{t('admin.trips.edit')}</summary>
+                      <form method="POST" action="?/updatePin" style="display: grid; gap: 0.75rem;">
+                        <input type="hidden" name="id" value={pin.id} />
+                        {@render pinFields(failed(scope) ?? pin, true)}
+                        <button type="submit">{t('admin.trips.save')}</button>
+                      </form>
+                    </details>
+                  </li>
+                {/each}
+              </ol>
+            {/if}
+            <details open={form?.scope === pinScope}>
+              <summary>{t('admin.trips.addPin')}</summary>
+              <form method="POST" action="?/addPin" style="display: grid; gap: 0.75rem;">
+                <input type="hidden" name="dayTripId" value={dayTrip.id} />
+                {@render pinFields(failed(pinScope) ?? {}, false)}
+                {@render status(pinScope)}
+                <button type="submit">{t('admin.trips.addPin')}</button>
+              </form>
+            </details>
+          </li>
+        {/each}
+      </ol>
+    {/if}
+    <details open={form?.scope === newScope}>
+      <summary>{t('admin.trips.addDayTrip')}</summary>
+      <form method="POST" action="?/addDayTrip" style="display: grid; gap: 0.75rem;">
+        <input type="hidden" name="stopId" value={stopId} />
+        {@render dayTripFields(failed(newScope) ?? {})}
+        {@render status(newScope)}
+        <button type="submit">{t('admin.trips.addDayTrip')}</button>
+      </form>
+    </details>
+  </div>
+{/snippet}
+
 {#snippet stopSelect(selected: string | number | null | undefined, label: string)}
   <label style="display: grid; gap: 0.25rem;">
     {label}
@@ -205,6 +334,7 @@
                 <button type="submit">{t('admin.trips.save')}</button>
               </form>
             </details>
+            {@render dayTripList(stop.id)}
           </li>
         {/each}
       </ol>
