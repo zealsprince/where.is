@@ -1,9 +1,20 @@
 <script lang="ts">
   import type { Map as MapLibreMap } from 'maplibre-gl'
   import type { DayTripRoute, Marker, Pin } from '#lib/map/bounds.ts'
+  import type { ThreadOverlay } from '#lib/map/overlay.ts'
+  import type { PinKind } from '#lib/map/pins.ts'
+  import type { ScreenPoint } from '#lib/map/rope.ts'
+  import type { Rect } from '#lib/map/sketch.ts'
+  import type { ThreadPalette } from '#lib/map/threads.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
+  import { mount, unmount } from 'svelte'
+  import PushPin from '#lib/components/PushPin.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { boundsFor, dayTripPath, groupByTrip } from '#lib/map/bounds.ts'
+  import { boundsFor, groupByTrip } from '#lib/map/bounds.ts'
+  import { threadOverlay } from '#lib/map/overlay.ts'
+  import { tiltFor } from '#lib/map/pins.ts'
+  import { headRect, placeLabels, sketchProjection } from '#lib/map/sketch.ts'
+  import { buildThreads } from '#lib/map/threads.ts'
 
   interface Props {
     stops: Pin[]
@@ -14,17 +25,68 @@
     labelLocale?: string
   }
 
+  interface MapPin {
+    key: string
+    kind: PinKind
+    text: string
+    title: string
+    label: string
+    lat: number
+    lng: number
+    tilt: number
+  }
+
   const { stops, markers = [], dayTrips = [], interactive = true, class: className = '', labelLocale }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
-
-  const groups = $derived(groupByTrip(stops))
-  const dayTripPins = $derived(dayTrips.flatMap(dayTrip => dayTrip.pins))
-  const live = $derived(Boolean(PUBLIC_PROTOMAPS_KEY) && (stops.length > 0 || markers.length > 0 || dayTripPins.length > 0))
-  // The sketch hangs day trips under their base, and any whose base isn't on the map go at the end
-  const excursions = $derived(Map.groupBy(dayTrips.filter(dayTrip => dayTrip.pins.length), dayTrip => dayTrip.stopId))
-  const stranded = $derived([...excursions].filter(([stopId]) => !stops.some(stop => stop.id === stopId)).flatMap(([, list]) => list))
   const NOW = '★'
+
+  // Day trip pins first and check-ins last, so the bigger pins sit on top where they crowd
+  const pins = $derived([
+    ...dayTrips.flatMap((dayTrip, index) => dayTrip.pins.map(pin => ({
+      key: `day-${index}-${pin.label}`,
+      kind: 'minor' as const,
+      text: pin.label,
+      title: `${t('map.dayTrip')}: ${pin.name ?? pin.label}`,
+      label: pin.name ?? '',
+      lat: pin.lat,
+      lng: pin.lng,
+    }))),
+    ...groupByTrip(stops).flat().map(stop => ({
+      key: `stop-${stop.id}`,
+      kind: 'main' as const,
+      text: String(stop.position),
+      title: stop.name,
+      label: stop.name,
+      lat: stop.lat,
+      lng: stop.lng,
+    })),
+    ...markers.map((marker, index) => ({
+      key: `now-${index}`,
+      kind: 'now' as const,
+      text: NOW,
+      title: `${t('map.now')}: ${marker.label}`,
+      label: marker.label,
+      lat: marker.lat,
+      lng: marker.lng,
+    })),
+  ].map((pin, index): MapPin => ({
+    ...pin,
+    tilt: tiltFor(index),
+  })))
+  const threads = $derived(buildThreads(stops, dayTrips))
+  const live = $derived(Boolean(PUBLIC_PROTOMAPS_KEY) && pins.length > 0)
+
+  function threadPalette(element: Element): ThreadPalette {
+    const styles = getComputedStyle(element)
+    return {
+      route: styles.getPropertyValue('--stamp').trim() || '#b5402f',
+      shadow: styles.getPropertyValue('--ink').trim() || '#1f3a5f',
+      daytrip: styles.getPropertyValue('--sepia').trim() || '#6b4f3a',
+    }
+  }
+
+  const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
   let container = $state<HTMLDivElement>()
 
@@ -32,16 +94,15 @@
   $effect(() => {
     const key = PUBLIC_PROTOMAPS_KEY
     const element = container
-    if (!key || !element || (!groups.length && !markers.length && !dayTripPins.length))
+    if (!key || !element || !pins.length)
       return
 
     const lang = labelLocale ?? i18n.locale
-    const points = [
-      ...groups.flat(),
-      ...dayTripPins,
-      ...markers,
-    ]
+    const points = pins
+    const strings = threads
     let map: MapLibreMap | undefined
+    let overlay: ThreadOverlay | undefined
+    const mounted: ReturnType<typeof mount>[] = []
     let cancelled = false
 
     void (async () => {
@@ -57,7 +118,7 @@
       maplibre.setWorkerUrl(worker.default)
       const bounds = boundsFor(points)!
       const single = points.length === 1
-      map = new maplibre.Map({
+      const instance = new maplibre.Map({
         container: element,
         style: parchmentStyle(key, lang, paletteFrom(element)),
         interactive,
@@ -69,168 +130,186 @@
             }
           : {
               bounds,
-              fitBoundsOptions: { padding: 48, maxZoom: 11 },
+              // More room on top, where the pin heads stand above their points
+              fitBoundsOptions: {
+                padding: {
+                  top: 64,
+                  right: 48,
+                  bottom: 32,
+                  left: 48,
+                },
+                maxZoom: 11,
+              },
             }),
       })
+      map = instance
       if (interactive)
-        map.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right')
+        instance.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right')
 
-      for (const stop of groups.flat()) {
-        const pin = document.createElement('div')
-        pin.className = 'trip-pin'
-        pin.title = stop.name
-        pin.setAttribute('aria-hidden', 'true')
-        pin.textContent = String(stop.position)
-        // The turned point reaches about 6px below the box
-        new maplibre.Marker({
-          element: pin,
-          anchor: 'bottom',
-          offset: [0, -6],
-        }).setLngLat([stop.lng, stop.lat]).addTo(map)
-      }
-
-      for (const dayTrip of dayTrips) {
-        for (const point of dayTrip.pins) {
-          const pin = document.createElement('div')
-          pin.className = 'trip-pin minor'
-          pin.title = `${t('map.dayTrip')}: ${point.name ?? point.label}`
-          pin.setAttribute('aria-hidden', 'true')
-          pin.textContent = point.label
-          // The smaller point reaches about 4px below the box
-          new maplibre.Marker({
-            element: pin,
-            anchor: 'bottom',
-            offset: [0, -4],
-          }).setLngLat([point.lng, point.lat]).addTo(map)
-        }
-      }
-
-      for (const marker of markers) {
-        const pin = document.createElement('div')
-        pin.className = 'trip-pin now'
-        pin.title = `${t('map.now')}: ${marker.label}`
-        pin.setAttribute('aria-hidden', 'true')
-        pin.textContent = NOW
-        new maplibre.Marker({
-          element: pin,
-          anchor: 'bottom',
-          offset: [0, -6],
-        }).setLngLat([marker.lng, marker.lat]).addTo(map)
-      }
-
-      const styles = getComputedStyle(element)
-      const ink = styles.getPropertyValue('--ink-soft').trim() || '#3d5377'
-      const sepia = styles.getPropertyValue('--sepia').trim() || '#6b4f3a'
-      const bases = new Map(groups.flat().map(stop => [stop.id, stop]))
-      map.on('load', () => {
-        map?.addSource('day-trips', {
-          type: 'geojson',
-          data: {
-            type: 'FeatureCollection',
-            features: dayTrips
-              .map(dayTrip => dayTripPath(bases.get(dayTrip.stopId), dayTrip.pins))
-              .filter(path => path.length)
-              .map(coordinates => ({
-                type: 'Feature',
-                properties: {},
-                geometry: { type: 'LineString', coordinates },
-              })),
-          },
-        })
-        map?.addLayer({
-          id: 'day-trips',
-          type: 'line',
-          source: 'day-trips',
-          paint: {
-            'line-color': sepia,
-            'line-opacity': 0.7,
-            'line-width': 1,
-            'line-dasharray': [3, 2],
-          },
-        })
-        map?.addSource('routes', {
-          type: 'geojson',
-          data: {
-            type: 'FeatureCollection',
-            features: groups.filter(group => group.length > 1).map(group => ({
-              type: 'Feature',
-              properties: {},
-              geometry: {
-                type: 'LineString',
-                coordinates: group.map(stop => [stop.lng, stop.lat]),
-              },
-            })),
-          },
-        })
-        map?.addLayer({
-          id: 'routes',
-          type: 'line',
-          source: 'routes',
-          paint: {
-            'line-color': ink,
-            'line-width': 2,
-            'line-dasharray': [2, 2],
-          },
-        })
+      // The threads go in before the markers, so every pin stands on top of them
+      const threadLayer = threadOverlay({
+        target: element,
+        insert: canvas => instance.getCanvasContainer().append(canvas),
+        threads: strings,
+        project: ({ lat, lng }) => instance.project([lng, lat]),
+        palette: threadPalette(element),
+        reducedMotion: reducedMotion(),
       })
+      overlay = threadLayer
+      instance.on('movestart', () => threadLayer.moving(true))
+      instance.on('move', () => threadLayer.move())
+      instance.on('moveend', () => threadLayer.moving(false))
+
+      for (const pin of points) {
+        const marker = document.createElement('div')
+        marker.className = 'trip-marker'
+        marker.title = pin.title
+        marker.setAttribute('aria-hidden', 'true')
+        mounted.push(mount(PushPin, {
+          target: marker,
+          props: { kind: pin.kind, text: pin.text, tilt: pin.tilt },
+        }))
+        // The marker is a zero-size box, so its top left corner is the needle tip
+        new maplibre.Marker({ element: marker, anchor: 'top-left', subpixelPositioning: true })
+          .setLngLat([pin.lng, pin.lat])
+          .addTo(instance)
+      }
     })()
 
     return () => {
       cancelled = true
+      overlay?.destroy()
       map?.remove()
+      for (const component of mounted)
+        void unmount(component)
     }
   })
-</script>
 
-{#snippet excursion(dayTrip: DayTripRoute)}
-  <ol class="excursion">
-    {#each dayTrip.pins as pin (pin.label)}
-      <li>
-        <span class="trip-pin minor">{pin.label}</span>
-        <span class="name">{pin.name ?? ''}</span>
-      </li>
-    {/each}
-  </ol>
-{/snippet}
+  // The sketch for when there are no tiles: the same pins and threads on a plain projection
+  const PADDING = {
+    top: 56,
+    right: 44,
+    bottom: 36,
+    left: 44,
+  }
+  // Server-rendered pins are placed on a box of the usual shape, then moved once the real size is known
+  const FALLBACK = { width: 1000, height: 625 }
+
+  let sketch = $state<HTMLDivElement>()
+  let width = $state(0)
+  let height = $state(0)
+  const labelWidths = $state<number[]>([])
+  const labelHeights = $state<number[]>([])
+
+  const measured = $derived(width > 0 && height > 0)
+  const box = $derived(measured
+    ? { width, height }
+    : FALLBACK)
+  const project = $derived(sketchProjection(pins, box.width, box.height, PADDING))
+  const anchors = $derived(pins.map(pin => project(pin)))
+  const heads = $derived(pins.map((pin, index) => headRect(pin.kind, anchors[index], pin.tilt)))
+  const labels = $derived.by(() => {
+    const placed: (Rect | undefined)[] = pins.map(() => undefined)
+    // Main stops pick their spots first, then check-ins, then day trip pins
+    const order = pins
+      .map((pin, index) => ({ pin, index }))
+      .filter(({ pin }) => pin.label)
+      .toSorted((a, b) => rank(a.pin.kind) - rank(b.pin.kind))
+    const compass = {
+      x: box.width - 56,
+      y: box.height - 52,
+      width: 44,
+      height: 44,
+    }
+    const rects = placeLabels(order.map(({ pin, index }) => ({
+      anchor: anchors[index],
+      head: heads[index],
+      width: labelWidths[index] || pin.label.length * 10 + 12,
+      height: labelHeights[index] || 26,
+    })), box, [...heads, compass])
+    order.forEach(({ index }, at) => placed[index] = rects[at])
+    return placed
+  })
+
+  function rank(kind: PinKind) {
+    return kind === 'main'
+      ? 0
+      : kind === 'now'
+        ? 1
+        : 2
+  }
+
+  // Pixels once measured, otherwise a share of the fallback box plus a pixel offset from the point
+  function at(anchor: ScreenPoint, dx = 0, dy = 0) {
+    if (measured)
+      return { left: `${anchor.x + dx}px`, top: `${anchor.y + dy}px` }
+    return {
+      left: `calc(${anchor.x / FALLBACK.width * 100}% + ${dx}px)`,
+      top: `calc(${anchor.y / FALLBACK.height * 100}% + ${dy}px)`,
+    }
+  }
+
+  $effect(() => {
+    const element = sketch
+    const strings = threads
+    if (live || !element || !strings.length)
+      return
+    const points = pins
+    let cached = { width: -1, height: -1, project }
+    const overlay = threadOverlay({
+      target: element,
+      insert: canvas => element.prepend(canvas),
+      threads: strings,
+      // Rounded like the clientWidth and clientHeight the pins are laid out with
+      project: (point, boxWidth, boxHeight) => {
+        const roundWidth = Math.round(boxWidth)
+        const roundHeight = Math.round(boxHeight)
+        if (cached.width !== roundWidth || cached.height !== roundHeight) {
+          cached = {
+            width: roundWidth,
+            height: roundHeight,
+            project: sketchProjection(points, roundWidth, roundHeight, PADDING),
+          }
+        }
+        return cached.project(point)
+      },
+      palette: threadPalette(element),
+      reducedMotion: reducedMotion(),
+    })
+    return () => overlay.destroy()
+  })
+</script>
 
 <div class="map {className}" class:sketch={!live} role="region" aria-label={t('map.label')}>
   {#if live}
     <div class="canvas" bind:this={container}></div>
   {:else}
-    <!-- The itinerary below the map carries the same stops for assistive tech -->
-    <div class="routes" aria-hidden="true">
-      {#each groups as group, index (group[0]?.tripId ?? index)}
-        <ol class="route">
-          {#each group as stop (stop.id)}
-            <li>
-              <span class="stop">
-                <span class="trip-pin">{stop.position}</span>
-                <span class="name">{stop.name}</span>
-              </span>
-              {#each excursions.get(stop.id) ?? [] as dayTrip, index (index)}
-                {@render excursion(dayTrip)}
-              {/each}
-            </li>
-          {/each}
-        </ol>
-      {/each}
-      {#if stranded.length}
-        <div class="route">
-          {#each stranded as dayTrip, index (index)}
-            {@render excursion(dayTrip)}
-          {/each}
-        </div>
-      {/if}
-      {#if markers.length}
-        <ul class="route loose">
-          {#each markers as marker, index (index)}
-            <li>
-              <span class="trip-pin now">{NOW}</span>
-              <span class="name">{marker.label}</span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
+    <div class="paper" bind:this={sketch} bind:clientWidth={width} bind:clientHeight={height}>
+      <!-- The itinerary below the map carries the same stops for assistive tech -->
+      <ul class="board" aria-hidden="true">
+        {#each pins as pin, index (pin.key)}
+          {@const spot = at(anchors[index])}
+          {@const label = labels[index]}
+          <li>
+            <span class="spot" style:left={spot.left} style:top={spot.top} title={pin.title}>
+              <PushPin kind={pin.kind} text={pin.text} tilt={pin.tilt} />
+            </span>
+            {#if pin.label}
+              {@const place = label
+                ? at(anchors[index], label.x - anchors[index].x, label.y - anchors[index].y)
+                : spot}
+              <span
+                class="label"
+                class:minor={pin.kind === 'minor'}
+                style:left={place.left}
+                style:top={place.top}
+                bind:offsetWidth={labelWidths[index]}
+                bind:offsetHeight={labelHeights[index]}
+              >{pin.label}</span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
     </div>
     <span class="compass" aria-hidden="true">{t('map.north')}</span>
   {/if}
@@ -249,14 +328,14 @@
     box-shadow: var(--shadow);
   }
 
-  .canvas {
+  .canvas,
+  .paper {
     position: absolute;
     inset: 0;
   }
 
-  // A hand-drawn chart for when there are no tiles: faint graticule and a pencilled route
+  // A hand-drawn chart for when there are no tiles: a faint graticule under the pins
   .sketch {
-    overflow: auto;
     background-color: var(--map-land);
     background-image:
       linear-gradient(rgb(61 83 119 / 9%) 1px, transparent 1px),
@@ -267,98 +346,47 @@
     background-size: 6rem 6rem, 6rem 6rem, 1.5rem 1.5rem, 1.5rem 1.5rem, 100% 100%;
   }
 
-  .routes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1.5rem 4rem;
-    align-content: center;
-    justify-content: center;
-    min-height: 100%;
-    padding: 2rem;
-  }
-
-  .route {
+  .board {
+    position: absolute;
+    inset: 0;
     margin: 0;
     padding: 0;
     list-style: none;
-
-    > li {
-      position: relative;
-      padding-bottom: 1.6rem;
-
-      // Dotted leg to the next stop, drawn from the centre of this pin
-      &:not(:last-child)::after {
-        content: '';
-        position: absolute;
-        top: 1.9rem;
-        bottom: 0.1rem;
-        left: calc(0.875rem - 1px);
-        border-left: 2px dotted var(--ink-soft);
-      }
-
-      &:last-child {
-        padding-bottom: 0;
-      }
-    }
+    isolation: isolate;
   }
 
-  .stop,
-  .loose li {
-    display: flex;
-    gap: 0.75rem;
-    align-items: center;
+  .spot,
+  .label {
+    position: absolute;
   }
 
-  // Check-ins aren't a route, so no legs between them
-  .loose li:not(:last-child)::after {
-    content: none;
+  .spot {
+    z-index: 1;
   }
 
-  // A day trip hangs off its base on a fainter dotted spur, one spur per pin
-  .excursion {
-    position: relative;
-    margin: 0.35rem 0 0 2.6rem;
-    padding: 0;
-    list-style: none;
-
-    &::before {
-      content: '';
-      position: absolute;
-      top: -0.35rem;
-      bottom: 0.65rem;
-      left: -1.25rem;
-      border-left: 2px dotted var(--sepia);
-      opacity: 0.7;
-    }
-
-    li {
-      position: relative;
-      display: flex;
-      gap: 0.5rem;
-      align-items: center;
-      padding-top: 0.35rem;
-
-      &::before {
-        content: '';
-        position: absolute;
-        top: calc(0.35rem + 0.65rem - 1px);
-        left: -1.25rem;
-        width: 1rem;
-        border-top: 2px dotted var(--sepia);
-        opacity: 0.7;
-      }
-    }
-
-    .name {
-      font-size: 0.95rem;
-    }
-  }
-
-  .name {
-    padding: 0 0.35rem;
-    background: rgb(243 234 216 / 80%);
+  .label {
+    z-index: 2;
+    padding: 0.1rem 0.35rem;
+    background: rgb(243 234 216 / 82%);
     font-family: var(--font-type);
-    font-size: 1.1rem;
+    font-size: 1rem;
+    line-height: 1.3;
+    white-space: nowrap;
+
+    &.minor {
+      color: var(--sepia);
+      font-size: 0.85rem;
+    }
+  }
+
+  @media (width < 40rem) {
+    .label {
+      font-size: 0.85rem;
+
+      &.minor {
+        font-size: 0.75rem;
+      }
+    }
   }
 
   .compass {
@@ -382,49 +410,5 @@
       border: 0.3rem solid transparent;
       border-bottom: 0.45rem solid var(--sepia);
     }
-  }
-
-  // Teardrop turned so its point lands on the spot, with the number upright on top
-  .map :global(.trip-pin) {
-    position: relative;
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    isolation: isolate;
-    color: var(--paper-light);
-    font-family: var(--font-type);
-    font-size: 0.85rem;
-    line-height: 1;
-  }
-
-  .map :global(.trip-pin)::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border: 2px solid var(--ink);
-    border-radius: 50% 50% 50% 0;
-    background: var(--stamp);
-    rotate: -45deg;
-  }
-
-  .map :global(.trip-pin.minor) {
-    width: 1.4rem;
-    height: 1.4rem;
-    font-size: 0.66rem;
-  }
-
-  .map :global(.trip-pin.minor)::before {
-    border-width: 1.5px;
-  }
-
-  .map :global(.trip-pin.now) {
-    color: var(--ink);
-  }
-
-  .map :global(.trip-pin.now)::before {
-    background: var(--gold);
   }
 </style>
