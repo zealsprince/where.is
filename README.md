@@ -1,4 +1,4 @@
-# where.is.zealsprince.com
+# where.is
 
 Where the Andy going? A travel log with trips, stops, photos and a map, shared with the people I invite.
 
@@ -21,7 +21,7 @@ Requirements: a Fly.io account and Tigris buckets for Litestream and photos.
 
 ```sh
 fly launch --no-deploy
-fly volumes create data --region yyz --size 1
+fly volumes create data --region fra --size 1
 fly secrets set LITESTREAM_BUCKET=... LITESTREAM_ACCESS_KEY_ID=... LITESTREAM_SECRET_ACCESS_KEY=... OWNER_EMAIL=... RESEND_API_KEY=... EMAIL_FROM=... S3_BUCKET=... S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... PUBLIC_PROTOMAPS_KEY=...
 fly deploy
 ```
