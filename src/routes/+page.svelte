@@ -25,6 +25,7 @@
 
 <svelte:head>
   <title>where.is.zealsprince.com</title>
+  <meta name="description" content={t('home.tagline')} />
 </svelte:head>
 
 <main class="page wide">
