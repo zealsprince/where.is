@@ -1,6 +1,6 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks'
 import process from 'node:process'
-import { building } from '$app/env'
+import { building, dev } from '$app/env'
 import { OWNER_EMAIL } from '$app/env/private'
 import { error, json } from '@sveltejs/kit'
 import { createT, isLocale } from '#lib/i18n/index.ts'
@@ -20,7 +20,10 @@ const API_ROUTE = /^\/api(?:\/|$)/
 
 export const init: ServerInit = () => {
   runMigrations(db)
-  seed(db)
+
+  // The demo trip is for local development only, production holds real trips
+  if (dev)
+    seed(db)
   // src/env.ts lets it through empty while building, never at boot
   ensureOwner(db, OWNER_EMAIL!)
   deleteExpiredSessions(db)
