@@ -500,21 +500,28 @@ function parseResponse(text: string): unknown {
 }
 
 export async function run(request: ApiRequest, options: RunOptions): Promise<ApiResponse> {
+  const base = options.baseUrl.replace(/\/+$/, '')
+
+  // Kit turns away a mutating request that has no content type or a form one as cross-site,
+  // unless its Origin is the site itself. So every request says it comes from the site
   const headers: Record<string, string> = {
     authorization: `Bearer ${options.key}`,
     accept: 'application/json',
+    origin: base,
   }
 
   let body: FormData | string | undefined
   if (request.form) {
     body = await formData(request.form)
   }
-  else if (request.body) {
+  else if (request.method !== 'GET') {
     headers['content-type'] = 'application/json'
-    body = JSON.stringify(request.body)
+    body = request.body
+      ? JSON.stringify(request.body)
+      : undefined
   }
 
-  const url = `${options.baseUrl.replace(/\/+$/, '')}/api${request.path}`
+  const url = `${base}/api${request.path}`
   const response = await options.fetch(url, { method: request.method, headers, body })
 
   return {

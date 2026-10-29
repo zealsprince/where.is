@@ -192,8 +192,21 @@ describe('run', () => {
     expect(init?.headers).toMatchObject({
       'authorization': 'Bearer wis_test',
       'content-type': 'application/json',
+      'origin': 'https://where.example',
     })
     expect(init?.body).toBe('{"note":null}')
+  })
+
+  it('marks a bodiless delete as JSON so Kit doesn\'t take it for a form', async () => {
+    const fetch = stub(204)
+    await run({ method: 'DELETE', path: '/stops/12' }, { baseUrl: 'https://where.example', key: 'wis_test', fetch })
+
+    const [, init] = fetch.mock.calls[0]
+    expect(init?.headers).toMatchObject({
+      'content-type': 'application/json',
+      'origin': 'https://where.example',
+    })
+    expect(init?.body).toBeUndefined()
   })
 
   it('comes back with null for a 204', async () => {

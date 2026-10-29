@@ -16,6 +16,8 @@ A missing, unknown or revoked key gets `401 { "error": "unauthorized" }` with `W
 
 Bodies are JSON objects with flat values: strings, numbers, booleans or null. A nested object or array is a 400. Photo uploads are the one exception and use multipart form data.
 
+A `POST`, `PUT`, `PATCH` or `DELETE` needs either a `Content-Type: application/json` header, even with no body, or an `Origin` header equal to the site. Without one of those SvelteKit answers 403 as a cross-site form submission before the request reaches the API. A multipart upload always needs the `Origin` header. The CLI sends both on every request.
+
 Fields left out of a create are left to their defaults. `PUT /api/trips/[slug]` replaces every field, so anything it leaves out goes back to its default. `PATCH` changes only the fields it sends, and `null` clears an optional one.
 
 Dates are `YYYY-MM-DD`. `visibility` is `public`, `guests` or `private` and defaults to `guests`. `lat` and `lng` take numbers or numeric strings.
