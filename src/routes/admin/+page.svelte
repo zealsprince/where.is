@@ -15,6 +15,7 @@
     <li><a href={resolve('/admin/trips')}>{t('admin.trips.title')}</a></li>
     <li><a href={resolve('/admin/pings')}>{t('admin.pings.title')}</a></li>
     <li><a href={resolve('/admin/invites')}>{t('admin.invites.title')}</a></li>
+    <li><a href={resolve('/admin/keys')}>{t('admin.keys.title')}</a></li>
     <li><a href={resolve('/admin/requests')}>{t('admin.requests.title')}</a></li>
     <li><a href={resolve('/admin/notifications')}>{t('admin.notifications.title')}</a></li>
   </ul>

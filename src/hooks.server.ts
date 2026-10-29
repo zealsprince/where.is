@@ -2,9 +2,10 @@ import type { Handle, ServerInit } from '@sveltejs/kit/hooks'
 import process from 'node:process'
 import { building } from '$app/env'
 import { OWNER_EMAIL } from '$app/env/private'
-import { error } from '@sveltejs/kit'
+import { error, json } from '@sveltejs/kit'
 import { createT, isLocale } from '#lib/i18n/index.ts'
 import { pickLocale } from '#lib/i18n/negotiate.ts'
+import { resolveApiKey } from '#lib/server/auth/apikeys.ts'
 import { clearSessionCookie, SESSION_COOKIE } from '#lib/server/auth/cookies.ts'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { deleteExpiredSessions, getSessionUser } from '#lib/server/auth/sessions.ts'
@@ -13,6 +14,9 @@ import { runMigrations } from '#lib/server/db/migrate.ts'
 import { seed } from '#lib/server/db/seed.ts'
 import { LOCALE_COOKIE } from '#lib/server/locale.ts'
 import { startTicker } from '#lib/server/notifications.ts'
+
+// A bare startsWith('/api') would also catch a route like /apiary
+const API_ROUTE = /^\/api(?:\/|$)/
 
 export const init: ServerInit = () => {
   runMigrations(db)
@@ -25,6 +29,24 @@ export const init: ServerInit = () => {
 }
 
 export const handle: Handle = ({ event, resolve }) => {
+  // The API takes a bearer key and never the session cookie, so another site can't ride a signed-in browser into it
+  if (API_ROUTE.test(event.route.id ?? '')) {
+    const key = event.request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1]
+    const user = key
+      ? resolveApiKey(db, key)
+      : null
+    if (!user) {
+      return json({ error: 'unauthorized' }, {
+        status: 401,
+        headers: { 'WWW-Authenticate': 'Bearer' },
+      })
+    }
+
+    event.locals.user = user
+    event.locals.locale = 'en'
+    return resolve(event)
+  }
+
   const token = event.cookies.get(SESSION_COOKIE)
   event.locals.user = token
     ? getSessionUser(db, token)

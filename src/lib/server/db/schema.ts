@@ -144,6 +144,16 @@ export const invites = sqliteTable('invites', {
   usedBy: integer().references(() => users.id),
 })
 
+export const apiKeys = sqliteTable('api_keys', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text().notNull(),
+  tokenHash: text().notNull().unique(),
+  createdAt: text().notNull().default(now),
+  lastUsedAt: text(),
+  revokedAt: text(),
+})
+
 export const accessRequests = sqliteTable('access_requests', {
   id: integer().primaryKey({ autoIncrement: true }),
   email: text().notNull(),
@@ -200,6 +210,7 @@ export type Ping = typeof pings.$inferSelect
 export type User = typeof users.$inferSelect
 export type Session = typeof sessions.$inferSelect
 export type Invite = typeof invites.$inferSelect
+export type ApiKey = typeof apiKeys.$inferSelect
 export type AccessRequest = typeof accessRequests.$inferSelect
 export type Subscription = typeof subscriptions.$inferSelect
 export type Notification = typeof notifications.$inferSelect
