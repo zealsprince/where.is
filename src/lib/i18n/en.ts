@@ -14,6 +14,9 @@ export const en = {
     lastSeen: 'Last seen',
     somewhereIn: 'Somewhere in {country}',
     somewhere: 'Somewhere out there',
+    invite: 'Curious where I\'m off to next?',
+    signIn: 'Sign in',
+    requestAccess: 'Request access',
   },
   trip: {
     allTrips: 'All trips',
@@ -39,6 +42,9 @@ export const en = {
     north: 'N',
     now: 'Last seen here',
     dayTrip: 'Day trip',
+    gestureWindows: 'Use Ctrl + scroll to zoom the map',
+    gestureMac: 'Use ⌘ + scroll to zoom the map',
+    gestureMobile: 'Use two fingers to move the map',
   },
   passport: {
     title: 'Passport',

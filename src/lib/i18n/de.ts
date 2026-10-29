@@ -16,6 +16,9 @@ export const de: Messages = {
     lastSeen: 'Zuletzt gesehen',
     somewhereIn: 'Irgendwo in {country}',
     somewhere: 'Irgendwo da draußen',
+    invite: 'Neugierig, wohin es als Nächstes geht?',
+    signIn: 'Anmelden',
+    requestAccess: 'Zugang anfragen',
   },
   trip: {
     allTrips: 'Alle Reisen',
@@ -41,6 +44,9 @@ export const de: Messages = {
     north: 'N',
     now: 'Hier war ich zuletzt',
     dayTrip: 'Tagesausflug',
+    gestureWindows: 'Halte Strg gedrückt und scroll, um die Karte zu zoomen',
+    gestureMac: 'Halte ⌘ gedrückt und scroll, um die Karte zu zoomen',
+    gestureMobile: 'Schieb die Karte mit zwei Fingern',
   },
   passport: {
     title: 'Reisepass',

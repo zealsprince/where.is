@@ -36,6 +36,13 @@ describe('sketchProjection', () => {
     expect(lisbon.y).toBeCloseTo(470)
   })
 
+  it('keeps the southernmost point clear of extra room at the bottom', () => {
+    const project = sketchProjection(points, 800, 500, { ...padding, bottom: padding.bottom + 90 })
+    const [porto, , lisbon] = points.map(project)
+    expect(porto.y).toBeCloseTo(50)
+    expect(lisbon.y).toBeCloseTo(380)
+  })
+
   it('squashes longitude by the cosine of the latitude', () => {
     const project = sketchProjection([
       { lat: 59, lng: 0 },

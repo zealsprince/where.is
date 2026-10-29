@@ -8,13 +8,15 @@
   const { children, data }: LayoutProps = $props()
 
   const { t } = setI18n(() => data.locale)
+
+  let headerHeight = $state(0)
 </script>
 
 <svelte:head>
   <link rel="icon" href={favicon} />
 </svelte:head>
 
-<header class="site-header">
+<header class="site-header" bind:offsetHeight={headerHeight}>
   <div class="inner">
     <a class="brand" href={resolve('/')}>where.is</a>
     <nav>
@@ -37,7 +39,11 @@
   </div>
 </header>
 
-{@render children()}
+<div style:--header-height={headerHeight
+  ? `${headerHeight}px`
+  : undefined}>
+  {@render children()}
+</div>
 
 <style lang="scss">
   .site-header {

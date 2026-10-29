@@ -21,6 +21,8 @@
     markers?: Marker[]
     dayTrips?: DayTripRoute[]
     interactive?: boolean
+    letPageScroll?: boolean
+    reserveBottom?: number
     class?: string
     labelLocale?: string
   }
@@ -36,7 +38,7 @@
     tilt: number
   }
 
-  const { stops, markers = [], dayTrips = [], interactive = true, class: className = '', labelLocale }: Props = $props()
+  const { stops, markers = [], dayTrips = [], interactive = true, letPageScroll = false, reserveBottom = 0, class: className = '', labelLocale }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
   const NOW = '★'
@@ -89,6 +91,17 @@
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
   let container = $state<HTMLDivElement>()
+  let refit: ((bottom: number) => void) | undefined
+
+  // More room on top, where the pin heads stand above their points
+  function fitPadding(bottom: number) {
+    return {
+      top: 64,
+      right: 48,
+      bottom: 32 + bottom,
+      left: 48,
+    }
+  }
 
   // Runs only in the browser, so the server never loads MapLibre
   $effect(() => {
@@ -98,6 +111,11 @@
       return
 
     const lang = labelLocale ?? i18n.locale
+    const locale = {
+      'CooperativeGesturesHandler.WindowsHelpText': t('map.gestureWindows'),
+      'CooperativeGesturesHandler.MacHelpText': t('map.gestureMac'),
+      'CooperativeGesturesHandler.MobileHelpText': t('map.gestureMobile'),
+    }
     const points = pins
     const strings = threads
     let map: MapLibreMap | undefined
@@ -122,6 +140,9 @@
         container: element,
         style: parchmentStyle(key, lang, paletteFrom(element)),
         interactive,
+        // The page keeps the wheel and one finger drags. The map wants Ctrl or Cmd with the wheel, or two fingers
+        cooperativeGestures: letPageScroll,
+        locale,
         attributionControl: { compact: true },
         ...(single
           ? {
@@ -130,19 +151,20 @@
             }
           : {
               bounds,
-              // More room on top, where the pin heads stand above their points
               fitBoundsOptions: {
-                padding: {
-                  top: 64,
-                  right: 48,
-                  bottom: 32,
-                  left: 48,
-                },
+                padding: fitPadding(reserveBottom),
                 maxZoom: 11,
               },
             }),
       })
       map = instance
+      if (!single) {
+        refit = bottom => instance.fitBounds(bounds, {
+          padding: fitPadding(bottom),
+          maxZoom: 11,
+          animate: false,
+        })
+      }
       if (interactive)
         instance.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right')
 
@@ -178,11 +200,18 @@
 
     return () => {
       cancelled = true
+      refit = undefined
       overlay?.destroy()
       map?.remove()
       for (const component of mounted)
         void unmount(component)
     }
+  })
+
+  // The reserve is often measured after the map has fitted itself, so fit again with it
+  $effect(() => {
+    const bottom = reserveBottom
+    refit?.(bottom)
   })
 
   // The sketch for when there are no tiles: the same pins and threads on a plain projection
@@ -205,7 +234,8 @@
   const box = $derived(measured
     ? { width, height }
     : FALLBACK)
-  const project = $derived(sketchProjection(pins, box.width, box.height, PADDING))
+  const padding = $derived({ ...PADDING, bottom: PADDING.bottom + reserveBottom })
+  const project = $derived(sketchProjection(pins, box.width, box.height, padding))
   const anchors = $derived(pins.map(pin => project(pin)))
   const heads = $derived(pins.map((pin, index) => headRect(pin.kind, anchors[index], pin.tilt)))
   const labels = $derived.by(() => {
@@ -255,6 +285,7 @@
     if (live || !element || !strings.length)
       return
     const points = pins
+    const inset = padding
     let cached = { width: -1, height: -1, project }
     const overlay = threadOverlay({
       target: element,
@@ -268,7 +299,7 @@
           cached = {
             width: roundWidth,
             height: roundHeight,
-            project: sketchProjection(points, roundWidth, roundHeight, PADDING),
+            project: sketchProjection(points, roundWidth, roundHeight, inset),
           }
         }
         return cached.project(point)
