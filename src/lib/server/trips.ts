@@ -128,12 +128,25 @@ export function touch(db: Pick<Db, 'update'>, tripId: number) {
   }).where(eq(trips.id, tripId)).run()
 }
 
+function chosenSlug(db: Db, value: Field, tripId?: number) {
+  const slug = slugify(value ?? '')
+  if (!slug)
+    throw new ValidationError('errors.slugRequired')
+  if (uniqueSlug(db, slug, tripId) !== slug)
+    throw new ValidationError('errors.slugTaken')
+  return slug
+}
+
 export function createTrip(db: Db, input: TripInput): Trip {
   const values = tripValues(input)
+  const slug = input.slug === undefined
+    ? uniqueSlug(db, slugify(values.title) || 'trip')
+    : chosenSlug(db, input.slug)
+
   return db.insert(trips)
     .values({
       ...values,
-      slug: uniqueSlug(db, slugify(values.title) || 'trip'),
+      slug,
     })
     .returning()
     .get()
@@ -145,14 +158,8 @@ export function updateTrip(db: Db, id: number, input: TripInput): Trip | undefin
     ...values,
     updatedAt: new Date().toISOString(),
   }
-  if (input.slug !== undefined) {
-    const slug = slugify(input.slug ?? '')
-    if (!slug)
-      throw new ValidationError('errors.slugRequired')
-    if (uniqueSlug(db, slug, id) !== slug)
-      throw new ValidationError('errors.slugTaken')
-    changes.slug = slug
-  }
+  if (input.slug !== undefined)
+    changes.slug = chosenSlug(db, input.slug, id)
   return db.update(trips).set(changes).where(eq(trips.id, id)).returning().get()
 }
 

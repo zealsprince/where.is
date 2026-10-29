@@ -65,6 +65,17 @@ describe('trips', () => {
     expect(createTrip(db, { title: 'Weekend in Zürich', startDate: '2026-11-07' }).slug).toBe('weekend-in-zuerich-2')
   })
 
+  it('creates with the slug it\'s given, slugified the same way as an update', () => {
+    expect(createTrip(db, { title: 'Porto', slug: 'Porto 2024!', startDate: '2024-05-08' }).slug).toBe('porto-2024')
+    expectInvalid(() => createTrip(db, { title: 'Porto', slug: '!!', startDate: '2024-05-08' }), 'errors.slugRequired')
+  })
+
+  it('rejects creating with a slug another trip uses', () => {
+    createTrip(db, { title: 'Lisbon', startDate: '2026-05-13' })
+    expectInvalid(() => createTrip(db, { title: 'Porto', slug: 'lisbon', startDate: '2026-05-08' }), 'errors.slugTaken')
+    expect(db.select().from(trips).all()).toHaveLength(1)
+  })
+
   it('updates fields and the slug', () => {
     const trip = createTrip(db, { title: 'Porto', startDate: '2026-05-08' })
     const updated = updateTrip(db, trip.id, {
