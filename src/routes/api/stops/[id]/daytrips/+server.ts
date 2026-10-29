@@ -1,0 +1,11 @@
+import type { RequestHandler } from './$types'
+import { created, DAY_TRIP_FIELDS, endpoint, found, pathId, pick, readBody, stopById } from '#lib/server/api.ts'
+import { addDayTrip } from '#lib/server/daytrips.ts'
+import { db } from '#lib/server/db/index.ts'
+
+export const POST: RequestHandler = endpoint(async ({ params, request }) => {
+  const stop = stopById(pathId(params.id))
+  const input = pick(await readBody(request), DAY_TRIP_FIELDS)
+
+  return created(found(addDayTrip(db, stop.id, input)))
+})

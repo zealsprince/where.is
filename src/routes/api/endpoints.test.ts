@@ -1,0 +1,211 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ensureOwner } from '#lib/server/auth/owner.ts'
+import { db } from '#lib/server/db/index.ts'
+import { runMigrations } from '#lib/server/db/migrate.ts'
+import { notifications, pings, trips, users } from '#lib/server/db/schema.ts'
+import { geocode } from '#lib/server/geocode.ts'
+import { follow } from '#lib/server/subscriptions.ts'
+import * as stop from './stops/[id]/+server.ts'
+import * as stopMove from './stops/[id]/move/+server.ts'
+import * as tripList from './trips/+server.ts'
+import * as trip from './trips/[slug]/+server.ts'
+import * as entries from './trips/[slug]/entries/+server.ts'
+import * as stops from './trips/[slug]/stops/+server.ts'
+
+vi.mock('$app/env/private', () => ({
+  DATABASE_PATH: ':memory:',
+  OWNER_EMAIL: 'owner@example.com',
+  ORIGIN: 'https://where.example',
+  RESEND_API_KEY: undefined,
+  EMAIL_FROM: 'test@example.com',
+  PHOTOS_DIR: './data/test-photos',
+  S3_BUCKET: undefined,
+}))
+
+vi.mock('#lib/server/geocode.ts', () => ({
+  geocode: vi.fn(),
+}))
+
+let owner: ReturnType<typeof ensureOwner>
+
+beforeAll(() => {
+  runMigrations(db)
+  owner = ensureOwner(db, 'owner@example.com')
+
+  // Following everything puts the guest on the list, so anything that notifies shows up in the outbox
+  const guest = db.insert(users).values({ email: 'guest@example.com' }).returning().get()
+  follow(db, guest.id, null)
+})
+
+beforeEach(() => {
+  db.delete(notifications).run()
+  db.delete(pings).run()
+  db.delete(trips).run()
+  vi.mocked(geocode).mockClear()
+})
+
+const outbox = () => db.select({ kind: notifications.kind }).from(notifications).all()
+
+type Handler = (event: never) => Response | Promise<Response>
+
+function call(handler: Handler, params: Record<string, string> = {}, body?: unknown) {
+  const request = new Request('http://where.example/api', body === undefined
+    ? {}
+    : {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+  const event = {
+    request,
+    params,
+    locals: { user: owner, locale: 'en' },
+  }
+  return handler(event as never)
+}
+
+async function read(response: Response) {
+  const body = response.status === 204
+    ? null
+    : await response.json()
+  return { status: response.status, body }
+}
+
+describe('trips', () => {
+  it('creates a trip and lists it', async () => {
+    const created = await read(await call(tripList.POST, {}, { title: 'Portugal', startDate: '2026-05-01', notify: false }))
+    expect(created.status).toBe(201)
+    expect(created.body).toMatchObject({ slug: 'portugal', title: 'Portugal', visibility: 'guests' })
+    expect(outbox()).toEqual([])
+
+    const listed = await read(await call(tripList.GET))
+    expect(listed.body).toEqual([
+      expect.objectContaining({ slug: 'portugal', title: 'Portugal' }),
+    ])
+  })
+
+  it('answers a validation error with its key and message', async () => {
+    const { status, body } = await read(await call(tripList.POST, {}, { title: 'Portugal' }))
+    expect(status).toBe(400)
+    expect(body.error).toBe('errors.startDateRequired')
+    expect(typeof body.message).toBe('string')
+  })
+
+  it('upserts by slug, creating once and updating after', async () => {
+    const first = await read(await call(trip.PUT, { slug: 'lisbon-2024' }, { title: 'Lisbon', startDate: '2024-03-01', notify: false }))
+    expect(first.status).toBe(201)
+    expect(first.body).toMatchObject({ slug: 'lisbon-2024', title: 'Lisbon' })
+
+    const second = await read(await call(trip.PUT, { slug: 'lisbon-2024' }, { title: 'Lisbon again', startDate: '2024-03-01', notify: false }))
+    expect(second.status).toBe(200)
+    expect(second.body).toMatchObject({ id: first.body.id, slug: 'lisbon-2024', title: 'Lisbon again' })
+
+    expect(db.select().from(trips).all()).toHaveLength(1)
+    expect(outbox()).toEqual([])
+  })
+
+  it('refuses to create under a slug that isn\'t one', async () => {
+    const { status, body } = await read(await call(trip.PUT, { slug: 'Not A Slug' }, { title: 'Lisbon', startDate: '2024-03-01' }))
+    expect(status).toBe(400)
+    expect(body.error).toBe('bad_request')
+    expect(db.select().from(trips).all()).toEqual([])
+  })
+
+  it('answers 404 for an unknown slug', async () => {
+    const { status, body } = await read(await call(trip.GET, { slug: 'nowhere' }))
+    expect(status).toBe(404)
+    expect(body).toEqual({ error: 'not_found' })
+  })
+
+  it('returns the trip with its stops and entries, then deletes it', async () => {
+    await call(trip.PUT, { slug: 'porto' }, { title: 'Porto', startDate: '2026-05-01', notify: false })
+
+    const porto = await read(await call(stops.POST, { slug: 'porto' }, {
+      name: 'Porto',
+      lat: 41.15,
+      lng: -8.61,
+      country: 'Portugal',
+    }))
+    expect(porto.status).toBe(201)
+    expect(porto.body).toMatchObject({
+      name: 'Porto',
+      lat: 41.15,
+      lng: -8.61,
+      position: 1,
+      geocodeFailed: false,
+    })
+    expect(geocode).not.toHaveBeenCalled()
+
+    const entry = await read(await call(entries.POST, { slug: 'porto' }, {
+      date: '2026-05-02',
+      body: 'Tiles everywhere.',
+      stopId: porto.body.id,
+      notify: false,
+    }))
+    expect(entry.status).toBe(201)
+    expect(entry.body).toMatchObject({ stopId: porto.body.id, body: 'Tiles everywhere.' })
+    expect(outbox()).toEqual([])
+
+    const details = await read(await call(trip.GET, { slug: 'porto' }))
+    expect(details.body).toMatchObject({
+      slug: 'porto',
+      stops: [
+        { id: porto.body.id, name: 'Porto', dayTrips: [] },
+      ],
+      entries: [
+        { id: entry.body.id },
+      ],
+      photos: [],
+    })
+
+    expect((await call(trip.DELETE, { slug: 'porto' })).status).toBe(204)
+    expect(db.select().from(trips).all()).toEqual([])
+    expect((await call(trip.GET, { slug: 'porto' })).status).toBe(404)
+  })
+
+  it('notifies for a journal entry unless told not to', async () => {
+    await call(trip.PUT, { slug: 'porto' }, { title: 'Porto', startDate: '2026-05-01', notify: false })
+
+    await call(entries.POST, { slug: 'porto' }, { date: '2026-05-02', body: 'Quiet.', notify: false })
+    expect(outbox()).toEqual([])
+
+    await call(entries.POST, { slug: 'porto' }, { date: '2026-05-03', body: 'Loud.' })
+    expect(outbox()).toEqual([
+      { kind: 'journal' },
+    ])
+  })
+})
+
+describe('stops', () => {
+  it('patches only the fields sent and moves within the trip', async () => {
+    await call(trip.PUT, { slug: 'porto' }, { title: 'Porto', startDate: '2026-05-01', notify: false })
+    const first = await read(await call(stops.POST, { slug: 'porto' }, { name: 'Porto', lat: 41.15, lng: -8.61 }))
+    await call(stops.POST, { slug: 'porto' }, { name: 'Braga', lat: 41.55, lng: -8.42 })
+
+    const patched = await read(await call(stop.PATCH, {
+      id: String(first.body.id),
+    }, { note: 'Rainy' }))
+    expect(patched.status).toBe(200)
+    expect(patched.body).toMatchObject({
+      name: 'Porto',
+      lat: 41.15,
+      lng: -8.61,
+      note: 'Rainy',
+    })
+
+    const moved = await read(await call(stopMove.POST, {
+      id: String(first.body.id),
+    }, { direction: 'down' }))
+    expect(moved.status).toBe(200)
+    expect(moved.body).toMatchObject({ id: first.body.id, position: 2 })
+
+    expect((await call(stopMove.POST, {
+      id: String(first.body.id),
+    }, { direction: 'sideways' })).status).toBe(400)
+    expect((await call(stop.PATCH, { id: 'abc' }, { note: 'x' })).status).toBe(404)
+    expect((await call(stop.DELETE, { id: '999' })).status).toBe(404)
+    expect((await call(stop.DELETE, {
+      id: String(first.body.id),
+    })).status).toBe(204)
+  })
+})

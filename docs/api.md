@@ -1,0 +1,90 @@
+# API
+
+A JSON API under `/api` for scripts and CLIs. It does what the admin pages do and goes through the same code, so followers get the same notifications and places get geocoded the same way.
+
+## Auth
+
+Every request carries an API key from `/admin/keys` as a bearer token:
+
+```
+Authorization: Bearer wis_...
+```
+
+A missing, unknown or revoked key gets `401 { "error": "unauthorized" }` with `WWW-Authenticate: Bearer`. The API never reads the session cookie.
+
+## Requests
+
+Bodies are JSON objects with flat values: strings, numbers, booleans or null. A nested object or array is a 400. Photo uploads are the one exception and use multipart form data.
+
+Fields left out of a create are left to their defaults. `PUT /api/trips/[slug]` replaces every field, so anything it leaves out goes back to its default. `PATCH` changes only the fields it sends, and `null` clears an optional one.
+
+Dates are `YYYY-MM-DD`. `visibility` is `public`, `guests` or `private` and defaults to `guests`. `lat` and `lng` take numbers or numeric strings.
+
+Path ids are positive integers. Anything else is a 404.
+
+## Notifications
+
+Creating a trip, a journal entry, photos or a ping tells followers, and so does a PUT that takes a private trip visible. Send `"notify": false` in the body, or a `notify=false` field in a multipart upload, to stay quiet, which is what a backfill of old trips wants.
+
+## Geocoding
+
+Creating a stop, pin or ping without `lat` and `lng` looks the place up by name, and the response carries `geocodeFailed`. A stop the lookup can't find is saved without coordinates and comes back with `geocodeFailed: true`. A pin or ping it can't find is refused with a 400.
+
+## Responses
+
+A create answers 201 with the new row, an update or move answers 200 with the row, and a delete answers 204 with no body. A move at the end of its list leaves the row where it is.
+
+Errors are JSON:
+
+- `400 { "error": "errors.titleRequired", "message": "..." }` when a field fails validation. `error` is the message key and `message` is its English text.
+- `400 { "error": "bad_request", "message": "..." }` when the body can't be read.
+- `404 { "error": "not_found" }` for an unknown slug or id.
+- `405` for a method the path doesn't have.
+
+## Endpoints
+
+### Trips
+
+- `GET /api/trips`: every trip as `id`, `slug`, `title`, `startDate`, `endDate`, `visibility`, `updatedAt`, newest start date first.
+- `POST /api/trips`: `title`, `startDate`, `endDate`, `summary`, `visibility`, `slug`, `notify`. Without a `slug` it comes from the title.
+- `GET /api/trips/[slug]`: the trip with `stops` in order (each with its `dayTrips` and their `pins`), `entries` and `photos`.
+- `PUT /api/trips/[slug]`: `title`, `startDate`, `endDate`, `summary`, `visibility`, `slug`, `notify`. Updates the trip with that slug, or creates it under that slug with a 201, so a script can run it again safely. A `slug` in the body is used in place of the path slug, so on an existing trip it renames it. The slug has to be lowercase letters, digits and single hyphens already.
+- `DELETE /api/trips/[slug]`: the trip with everything in it, photo files and the pings tied to it included.
+
+### Stops
+
+- `POST /api/trips/[slug]/stops`: `name`, `country`, `lat`, `lng`, `arriveOn`, `departOn`, `note`. Answers with `geocodeFailed`.
+- `PATCH /api/stops/[id]`: the same fields.
+- `DELETE /api/stops/[id]`
+- `POST /api/stops/[id]/move`: `direction`, either `up` or `down`.
+
+### Journal entries
+
+- `POST /api/trips/[slug]/entries`: `date`, `body`, `title`, `stopId`, `notify`. `stopId` has to be a stop of the same trip.
+- `PATCH /api/entries/[id]`: `date`, `body`, `title`, `stopId`.
+- `DELETE /api/entries/[id]`
+
+### Photos
+
+- `POST /api/trips/[slug]/photos`: multipart with one or more `photos` files (JPEG, PNG or WebP, 25 MB each), plus `caption`, `stopId` and `notify`. The caption and stop go on every photo in the upload. Answers 201 with `{ added, failures }`, where each failure is `{ name, error, message }`. When no photo made it, it answers 400 with the first failure's `error` and `message` alongside the same fields.
+- `PATCH /api/photos/[id]`: `caption`, `stopId`.
+- `DELETE /api/photos/[id]`: the row and its files.
+- `POST /api/photos/[id]/move`: `direction`.
+
+### Day trips and pins
+
+- `POST /api/stops/[id]/daytrips`: `title`, `date`, `note`.
+- `PATCH /api/daytrips/[id]`: the same fields.
+- `DELETE /api/daytrips/[id]`
+- `POST /api/daytrips/[id]/move`: `direction`.
+- `POST /api/daytrips/[id]/pins`: `name`, `lat`, `lng`, `note`. Without coordinates the name is looked up near the base stop's country. Answers with `geocodeFailed`.
+- `PATCH /api/pins/[id]`: the same fields.
+- `DELETE /api/pins/[id]`
+- `POST /api/pins/[id]/move`: `direction`.
+
+### Pings
+
+- `GET /api/pings`: every ping, newest first, with its `tripTitle`.
+- `POST /api/pings`: `place`, `country`, `lat`, `lng`, `note`, `visibility`, `pingedAt`, `tripId`, `stopId`, `notify`. `pingedAt` is `YYYY-MM-DDTHH:MM` or a full ISO timestamp and defaults to now. Without a zone it's read in the server's time zone. `stopId` needs a `tripId` and has to be one of its stops. Answers with `geocodeFailed`.
+- `PATCH /api/pings/[id]`: the same fields except `notify`.
+- `DELETE /api/pings/[id]`
