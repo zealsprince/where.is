@@ -11,16 +11,16 @@ export function fields<Name extends string>(form: FormData, names: readonly Name
 }
 
 // Runs a write and turns a ValidationError into a 400 that carries the submitted values back to the form
-export function attempt<Values extends Record<string, string>, Result>(
+export async function attempt<Values extends Record<string, string>, Result>(
   locale: Locale,
   scope: string,
   values: Values,
-  write: () => Result,
+  write: () => Result | Promise<Result>,
 ) {
   try {
     return {
       ok: true as const,
-      result: write(),
+      result: await write(),
     }
   }
   catch (error) {

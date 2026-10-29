@@ -1,13 +1,18 @@
 import type { Locale } from '#lib/i18n/index.ts'
 import type { Actions, PageServerLoad } from './$types'
-import { Buffer } from 'node:buffer'
 import { resolve } from '$app/paths'
 import { error, fail, redirect } from '@sveltejs/kit'
 import { asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import {
+  addDayTripPinCommand,
+  addJournalEntryCommand,
+  addPhotosCommand,
+  addStopCommand,
+  updateTripCommand,
+} from '#lib/server/commands.ts'
+import {
   addDayTrip,
-  addDayTripPin,
   dayTripBase,
   dayTripInTrip,
   dayTripsForTrip,
@@ -23,21 +28,15 @@ import {
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
-import { geocode } from '#lib/server/geocode.ts'
-import { enqueue, notifyTripPublished } from '#lib/server/notifications.ts'
-import { addPhoto, deletePhoto, deleteTripPhotos, movePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
+import { deletePhoto, deleteTripPhotos, movePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import {
-  addJournalEntry,
-  addStop,
   deleteJournalEntry,
   deleteStop,
   deleteTrip,
   moveStop,
   updateJournalEntry,
   updateStop,
-  updateTrip,
-  ValidationError,
 } from '#lib/server/trips.ts'
 
 const TRIP_FIELDS = [
@@ -100,12 +99,9 @@ export const actions: Actions = {
   saveTrip: async ({ request, params, locals }) => {
     const id = tripId(params, locals.locale)
     const values = fields(await request.formData(), TRIP_FIELDS)
-    const before = db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, id)).get()!
-    const saved = attempt(locals.locale, 'trip', values, () => updateTrip(db, id, values))
+    const saved = await attempt(locals.locale, 'trip', values, () => updateTripCommand(db, id, values))
     if (!saved.ok)
       return saved.failure
-    if (before.visibility === 'private' && saved.result)
-      notifyTripPublished(db, saved.result)
     return { scope: 'trip', saved: true }
   },
   deleteTrip: async ({ params, locals }) => {
@@ -117,24 +113,9 @@ export const actions: Actions = {
   addStop: async ({ request, params, locals }) => {
     const id = tripId(params, locals.locale)
     const values = fields(await request.formData(), STOP_FIELDS)
-
-    let geocodeFailed = false
-    if (values.name.trim() && !values.lat.trim() && !values.lng.trim()) {
-      const place = await geocode([values.name, values.country].map(part => part.trim()).filter(Boolean).join(', '))
-      if (place) {
-        values.lat = String(place.lat)
-        values.lng = String(place.lng)
-        if (!values.country.trim())
-          values.country = place.country ?? ''
-      }
-      else {
-        geocodeFailed = true
-      }
-    }
-
-    const added = attempt(locals.locale, 'newStop', values, () => addStop(db, id, values))
+    const added = await attempt(locals.locale, 'newStop', values, () => addStopCommand(db, id, values))
     return added.ok
-      ? { scope: 'newStop', saved: true, geocodeFailed }
+      ? { scope: 'newStop', saved: true, geocodeFailed: added.result.geocodeFailed }
       : added.failure
   },
   updateStop: async ({ request, params, locals }) => {
@@ -142,7 +123,7 @@ export const actions: Actions = {
     const form = await request.formData()
     const scope = `stop-${form.get('id')}`
     const values = fields(form, STOP_FIELDS)
-    const updated = attempt(locals.locale, scope, values, () => updateStop(db, Number(form.get('id')), values))
+    const updated = await attempt(locals.locale, scope, values, () => updateStop(db, Number(form.get('id')), values))
     if (!updated.ok)
       return updated.failure
     return updated.result
@@ -165,10 +146,9 @@ export const actions: Actions = {
   addEntry: async ({ request, params, locals }) => {
     const id = tripId(params, locals.locale)
     const values = fields(await request.formData(), ENTRY_FIELDS)
-    const added = attempt(locals.locale, 'newEntry', values, () => addJournalEntry(db, id, values))
+    const added = await attempt(locals.locale, 'newEntry', values, () => addJournalEntryCommand(db, id, values))
     if (!added.ok)
       return added.failure
-    enqueue(db, { kind: 'journal', tripId: id, refId: added.result.id })
     return { scope: 'newEntry', saved: true }
   },
   updateEntry: async ({ request, params, locals }) => {
@@ -176,7 +156,7 @@ export const actions: Actions = {
     const form = await request.formData()
     const scope = `entry-${form.get('id')}`
     const values = fields(form, ENTRY_FIELDS)
-    const updated = attempt(locals.locale, scope, values, () => updateJournalEntry(db, Number(form.get('id')), values))
+    const updated = await attempt(locals.locale, scope, values, () => updateJournalEntry(db, Number(form.get('id')), values))
     if (!updated.ok)
       return updated.failure
     return updated.result
@@ -202,39 +182,25 @@ export const actions: Actions = {
       })
     }
 
-    let added = 0
-    const failures: { name: string, error: string }[] = []
-    for (const file of files) {
-      try {
-        await addPhoto(db, storage, id, {
-          buffer: Buffer.from(await file.arrayBuffer()),
-          type: file.type,
-          name: file.name,
-        }, { stopId })
-        added++
-      }
-      catch (error) {
-        if (!(error instanceof ValidationError))
-          throw error
-        failures.push({
-          name: file.name,
-          error: t(error.key),
-        })
-      }
+    const { added, failures } = await addPhotosCommand(db, storage, id, files, { stopId })
+    const result = {
+      scope: 'newPhotos',
+      added,
+      failures: failures.map(({ name, key }) => ({
+        name,
+        error: t(key),
+      })),
     }
-
-    const result = { scope: 'newPhotos', added, failures }
-    if (!added)
-      return fail(400, result)
-    enqueue(db, { kind: 'photos', tripId: id, count: added })
-    return result
+    return added
+      ? result
+      : fail(400, result)
   },
   updatePhoto: async ({ request, params, locals }) => {
     tripId(params, locals.locale)
     const form = await request.formData()
     const scope = `photo-${form.get('id')}`
     const values = fields(form, PHOTO_FIELDS)
-    const updated = attempt(locals.locale, scope, values, () => updatePhoto(db, Number(form.get('id')), values))
+    const updated = await attempt(locals.locale, scope, values, () => updatePhoto(db, Number(form.get('id')), values))
     if (!updated.ok)
       return updated.failure
     return updated.result
@@ -262,7 +228,7 @@ export const actions: Actions = {
     if (!stopInTrip(db, stopId, id))
       return notFound(locals.locale, scope, 'errors.stopNotFound')
     const values = fields(form, DAY_TRIP_FIELDS)
-    const added = attempt(locals.locale, scope, values, () => addDayTrip(db, stopId, values))
+    const added = await attempt(locals.locale, scope, values, () => addDayTrip(db, stopId, values))
     return added.ok
       ? { scope, saved: true }
       : added.failure
@@ -275,7 +241,7 @@ export const actions: Actions = {
     if (!dayTripInTrip(db, dayTripId, id))
       return notFound(locals.locale, scope, 'errors.dayTripNotFound')
     const values = fields(form, DAY_TRIP_FIELDS)
-    const updated = attempt(locals.locale, scope, values, () => updateDayTrip(db, dayTripId, values))
+    const updated = await attempt(locals.locale, scope, values, () => updateDayTrip(db, dayTripId, values))
     return updated.ok
       ? { scope, saved: true }
       : updated.failure
@@ -307,20 +273,7 @@ export const actions: Actions = {
     if (base?.tripId !== id)
       return notFound(locals.locale, scope, 'errors.dayTripNotFound')
     const values = fields(form, PIN_FIELDS)
-
-    // Left blank, addDayTripPin turns the missing coordinates into errors.pinNeedsCoordinates
-    if (values.name.trim() && !values.lat.trim() && !values.lng.trim()) {
-      const place = await geocode([
-        values.name.trim(),
-        base.country ?? '',
-      ].filter(Boolean).join(', '))
-      if (place) {
-        values.lat = String(place.lat)
-        values.lng = String(place.lng)
-      }
-    }
-
-    const added = attempt(locals.locale, scope, values, () => addDayTripPin(db, dayTripId, values))
+    const added = await attempt(locals.locale, scope, values, () => addDayTripPinCommand(db, dayTripId, values))
     return added.ok
       ? { scope, saved: true }
       : added.failure
@@ -333,7 +286,7 @@ export const actions: Actions = {
     if (!pinInTrip(db, pinId, id))
       return notFound(locals.locale, scope, 'errors.pinNotFound')
     const values = fields(form, PIN_FIELDS)
-    const updated = attempt(locals.locale, scope, values, () => updateDayTripPin(db, pinId, values))
+    const updated = await attempt(locals.locale, scope, values, () => updateDayTripPin(db, pinId, values))
     return updated.ok
       ? { scope, saved: true }
       : updated.failure
