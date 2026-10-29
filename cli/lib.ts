@@ -1,0 +1,535 @@
+import { openAsBlob } from 'node:fs'
+import { basename, extname } from 'node:path'
+import { parseArgs } from 'node:util'
+
+export type Value = string | number | boolean | null
+
+export type Body = Record<string, Value>
+
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
+export interface Form {
+  fields: Record<string, string>
+  files: string[]
+}
+
+export interface ApiRequest {
+  method: Method
+  path: string
+  body?: Body
+  form?: Form
+}
+
+export type Plan
+  = | { kind: 'request', request: ApiRequest }
+    | { kind: 'help' }
+    | { kind: 'usage', message: string }
+
+export interface ApiResponse {
+  status: number
+  body: unknown
+}
+
+export interface RunOptions {
+  baseUrl: string
+  key: string
+  fetch: typeof globalThis.fetch
+}
+
+type Arg = 'slug' | 'id' | 'direction' | 'files'
+
+interface Command {
+  usage: string
+  method: Method
+  args: Arg[]
+  path: (args: string[]) => string
+  fields?: readonly string[]
+  notify?: boolean
+  multipart?: boolean
+}
+
+const METHODS: Method[] = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+]
+
+const TRIP_FIELDS = [
+  'title',
+  'slug',
+  'summary',
+  'startDate',
+  'endDate',
+  'visibility',
+]
+const STOP_FIELDS = [
+  'name',
+  'country',
+  'lat',
+  'lng',
+  'arriveOn',
+  'departOn',
+  'note',
+]
+const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body']
+const PHOTO_FIELDS = ['caption', 'stopId']
+const DAY_TRIP_FIELDS = ['title', 'date', 'note']
+const PIN_FIELDS = ['name', 'lat', 'lng', 'note']
+const PING_FIELDS = [
+  'place',
+  'country',
+  'lat',
+  'lng',
+  'note',
+  'visibility',
+  'pingedAt',
+  'tripId',
+  'stopId',
+]
+
+const PHOTO_TYPES: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+}
+
+function get(usage: string, path: string): Command {
+  return {
+    usage,
+    method: 'GET',
+    args: [],
+    path: () => path,
+  }
+}
+
+function update(noun: string, collection: string, fields: readonly string[]): Command {
+  return {
+    usage: `${noun} patch <id> [flags]`,
+    method: 'PATCH',
+    args: ['id'],
+    path: ([id]) => `/${collection}/${id}`,
+    fields,
+  }
+}
+
+function move(noun: string, collection: string): Command {
+  return {
+    usage: `${noun} move <id> up|down`,
+    method: 'POST',
+    args: ['id', 'direction'],
+    path: ([id]) => `/${collection}/${id}/move`,
+  }
+}
+
+function remove(noun: string, collection: string): Command {
+  return {
+    usage: `${noun} delete <id>`,
+    method: 'DELETE',
+    args: ['id'],
+    path: ([id]) => `/${collection}/${id}`,
+  }
+}
+
+const COMMANDS: Record<string, Command> = {
+  'me': get('me', '/me'),
+  'trips': get('trips', '/trips'),
+  'trip get': {
+    usage: 'trip get <slug>',
+    method: 'GET',
+    args: ['slug'],
+    path: ([slug]) => `/trips/${slug}`,
+  },
+  'trip put': {
+    usage: 'trip put <slug> [flags]',
+    method: 'PUT',
+    args: ['slug'],
+    path: ([slug]) => `/trips/${slug}`,
+    fields: TRIP_FIELDS,
+    notify: true,
+  },
+  'trip delete': {
+    usage: 'trip delete <slug>',
+    method: 'DELETE',
+    args: ['slug'],
+    path: ([slug]) => `/trips/${slug}`,
+  },
+
+  'stop add': {
+    usage: 'stop add <slug> [flags]',
+    method: 'POST',
+    args: ['slug'],
+    path: ([slug]) => `/trips/${slug}/stops`,
+    fields: STOP_FIELDS,
+  },
+  'stop patch': update('stop', 'stops', STOP_FIELDS),
+  'stop move': move('stop', 'stops'),
+  'stop delete': remove('stop', 'stops'),
+
+  'entry add': {
+    usage: 'entry add <slug> [flags]',
+    method: 'POST',
+    args: ['slug'],
+    path: ([slug]) => `/trips/${slug}/entries`,
+    fields: ENTRY_FIELDS,
+    notify: true,
+  },
+  'entry patch': update('entry', 'entries', ENTRY_FIELDS),
+  'entry delete': remove('entry', 'entries'),
+
+  'photo add': {
+    usage: 'photo add <slug> <file...> [flags]',
+    method: 'POST',
+    args: ['slug', 'files'],
+    path: ([slug]) => `/trips/${slug}/photos`,
+    fields: PHOTO_FIELDS,
+    notify: true,
+    multipart: true,
+  },
+  'photo patch': update('photo', 'photos', PHOTO_FIELDS),
+  'photo move': move('photo', 'photos'),
+  'photo delete': remove('photo', 'photos'),
+
+  'daytrip add': {
+    usage: 'daytrip add <stop-id> [flags]',
+    method: 'POST',
+    args: ['id'],
+    path: ([id]) => `/stops/${id}/daytrips`,
+    fields: DAY_TRIP_FIELDS,
+  },
+  'daytrip patch': update('daytrip', 'daytrips', DAY_TRIP_FIELDS),
+  'daytrip move': move('daytrip', 'daytrips'),
+  'daytrip delete': remove('daytrip', 'daytrips'),
+
+  'pin add': {
+    usage: 'pin add <daytrip-id> [flags]',
+    method: 'POST',
+    args: ['id'],
+    path: ([id]) => `/daytrips/${id}/pins`,
+    fields: PIN_FIELDS,
+  },
+  'pin patch': update('pin', 'pins', PIN_FIELDS),
+  'pin move': move('pin', 'pins'),
+  'pin delete': remove('pin', 'pins'),
+
+  'pings': get('pings', '/pings'),
+  'ping add': {
+    usage: 'ping add [flags]',
+    method: 'POST',
+    args: [],
+    path: () => '/pings',
+    fields: PING_FIELDS,
+    notify: true,
+  },
+  'ping patch': update('ping', 'pings', PING_FIELDS),
+  'ping delete': remove('ping', 'pings'),
+}
+
+const API_USAGE = 'api <method> <path> [--json <object>]'
+
+export const HELP = `Usage: where <command> [flags]
+
+Commands:
+${Object.values(COMMANDS).map(({ usage }) => `  ${usage}`).join('\n')}
+  ${API_USAGE}
+  help
+
+Flags are the API fields in kebab-case:
+  trip     --title --slug --summary --start-date --end-date --visibility
+  stop     --name --country --lat --lng --arrive-on --depart-on --note
+  entry    --date --title --stop-id --body
+  photo    --caption --stop-id
+  daytrip  --title --date --note
+  pin      --name --lat --lng --note
+  ping     --place --country --lat --lng --note --visibility --pinged-at --trip-id --stop-id
+
+  --quiet          Don't tell followers. Works on trip put, entry add, photo add and ping add.
+  --json <object>  Merges a raw JSON body into any add, put or patch. Flags win over it.
+
+An empty flag sends null, so a patch can clear a field with --note ''.
+A value starting with a dash goes after an equals sign, like --lng=-8.61.
+The api path is relative to /api, like: where api GET /trips
+
+Config:
+  WHERE_API_URL  The site, like https://where.example
+  WHERE_API_KEY  An API key from /admin/keys
+`
+
+function usage(message: string, line?: string): Plan {
+  return {
+    kind: 'usage',
+    message: line
+      ? `${message}\nUsage: where ${line}`
+      : `${message}\n\n${HELP}`,
+  }
+}
+
+function kebab(field: string) {
+  return field.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)
+}
+
+function numeric(field: string) {
+  return field === 'lat' || field === 'lng' || field.endsWith('Id')
+}
+
+function parseJson(text: string): Body | string {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  }
+  catch {
+    return '--json must be valid JSON'
+  }
+
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return '--json must be a JSON object'
+
+  return value as Body
+}
+
+function buildBody(command: Command, values: Record<string, string | boolean | undefined>): Body | string {
+  let body: Body = {}
+  if (typeof values.json === 'string') {
+    const parsed = parseJson(values.json)
+    if (typeof parsed === 'string')
+      return parsed
+
+    body = parsed
+  }
+
+  for (const field of command.fields ?? []) {
+    const flag = kebab(field)
+    const value = values[flag]
+    if (typeof value !== 'string')
+      continue
+
+    if (value === '') {
+      body[field] = null
+      continue
+    }
+
+    if (!numeric(field)) {
+      body[field] = value
+      continue
+    }
+
+    const number = Number(value)
+    if (!Number.isFinite(number))
+      return `--${flag} needs a number`
+
+    body[field] = number
+  }
+
+  if (values.quiet)
+    body.notify = false
+
+  return body
+}
+
+function formOf(body: Body, files: string[]): Form {
+  const fields: Record<string, string> = {}
+  for (const [name, value] of Object.entries(body)) {
+    if (value !== null)
+      fields[name] = String(value)
+  }
+
+  return { fields, files }
+}
+
+function planApi(argv: string[]): Plan {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      options: {
+        json: { type: 'string' },
+        help: { type: 'boolean' },
+      },
+      allowPositionals: true,
+    })
+  }
+  catch (error) {
+    return usage((error as Error).message, API_USAGE)
+  }
+
+  if (parsed.values.help)
+    return { kind: 'help' }
+
+  const [method, path, ...rest] = parsed.positionals
+  if (!method || !path || rest.length)
+    return usage('Needs a method and a path.', API_USAGE)
+
+  const upper = method.toUpperCase() as Method
+  if (!METHODS.includes(upper))
+    return usage(`Unknown method: ${method}`, API_USAGE)
+
+  const request: ApiRequest = { method: upper, path: `/${path.replace(/^\/+/, '')}` }
+  if (parsed.values.json !== undefined) {
+    const body = parseJson(parsed.values.json)
+    if (typeof body === 'string')
+      return usage(body, API_USAGE)
+
+    request.body = body
+  }
+
+  return { kind: 'request', request }
+}
+
+export function plan(argv: string[]): Plan {
+  const [noun, verb] = argv
+  if (noun === undefined || noun === 'help' || noun === '--help' || noun === '-h')
+    return { kind: 'help' }
+
+  if (noun === 'api')
+    return planApi(argv.slice(1))
+
+  // A one word command like `trips` takes no verb, so I look that up first.
+  const name = Object.hasOwn(COMMANDS, noun)
+    ? noun
+    : `${noun} ${verb}`
+  if (!Object.hasOwn(COMMANDS, name))
+    return usage(`Unknown command: ${argv.slice(0, 2).join(' ')}`)
+
+  const command = COMMANDS[name]
+
+  const options: Record<string, { type: 'string' | 'boolean' }> = {
+    help: { type: 'boolean' },
+  }
+  for (const field of command.fields ?? [])
+    options[kebab(field)] = { type: 'string' }
+
+  if (command.fields)
+    options.json = { type: 'string' }
+
+  if (command.notify)
+    options.quiet = { type: 'boolean' }
+
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv.slice(name.split(' ').length),
+      options,
+      allowPositionals: true,
+    })
+  }
+  catch (error) {
+    return usage((error as Error).message, command.usage)
+  }
+
+  if (parsed.values.help)
+    return { kind: 'help' }
+
+  // Check the positionals against what the command takes, so a stray word never ends up in a path.
+  const { positionals } = parsed
+  const args: string[] = []
+  for (const [index, arg] of command.args.entries()) {
+    if (arg === 'files')
+      break
+
+    const value = positionals[index]
+    if (value === undefined)
+      return usage(`Missing ${arg}.`, command.usage)
+
+    if (arg === 'id' && !/^[1-9]\d*$/.test(value))
+      return usage(`Not an id: ${value}`, command.usage)
+
+    if (arg === 'direction' && value !== 'up' && value !== 'down')
+      return usage(`Direction must be up or down, not ${value}`, command.usage)
+
+    args.push(arg === 'slug'
+      ? encodeURIComponent(value)
+      : value)
+  }
+
+  const rest = positionals.slice(args.length)
+  const takesFiles = command.args.includes('files')
+  if (takesFiles && !rest.length)
+    return usage('Missing files.', command.usage)
+
+  if (!takesFiles && rest.length)
+    return usage(`Too many arguments: ${rest.join(' ')}`, command.usage)
+
+  const request: ApiRequest = {
+    method: command.method,
+    path: command.path(args),
+  }
+
+  if (command.args.includes('direction'))
+    request.body = { direction: args[command.args.indexOf('direction')] }
+
+  if (command.fields) {
+    const body = buildBody(command, parsed.values)
+    if (typeof body === 'string')
+      return usage(body, command.usage)
+
+    if (command.multipart)
+      request.form = formOf(body, rest)
+    else
+      request.body = body
+  }
+
+  return { kind: 'request', request }
+}
+
+async function formData({ fields, files }: Form) {
+  const form = new FormData()
+  for (const [name, value] of Object.entries(fields))
+    form.append(name, value)
+
+  // The server checks the file type, so it has to come from the extension.
+  for (const file of files) {
+    const type = PHOTO_TYPES[extname(file).toLowerCase()] ?? ''
+    form.append('photos', await openAsBlob(file, { type }), basename(file))
+  }
+
+  return form
+}
+
+function parseResponse(text: string): unknown {
+  if (!text)
+    return null
+
+  try {
+    return JSON.parse(text)
+  }
+  catch {
+    return text
+  }
+}
+
+export async function run(request: ApiRequest, options: RunOptions): Promise<ApiResponse> {
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${options.key}`,
+    accept: 'application/json',
+  }
+
+  let body: FormData | string | undefined
+  if (request.form) {
+    body = await formData(request.form)
+  }
+  else if (request.body) {
+    headers['content-type'] = 'application/json'
+    body = JSON.stringify(request.body)
+  }
+
+  const url = `${options.baseUrl.replace(/\/+$/, '')}/api${request.path}`
+  const response = await options.fetch(url, { method: request.method, headers, body })
+
+  return {
+    status: response.status,
+    body: parseResponse(await response.text()),
+  }
+}
+
+export function errorLine({ status, body }: ApiResponse) {
+  const { error, message } = (body ?? {}) as { error?: unknown, message?: unknown }
+  const line = typeof error === 'string'
+    ? `${status} ${error}`
+    : `${status} error`
+
+  return typeof message === 'string'
+    ? `${line}: ${message}`
+    : line
+}

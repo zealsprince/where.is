@@ -15,6 +15,14 @@ npm test
 npm run build
 ```
 
+### CLI
+
+`npm run where` drives the JSON API from a shell. It needs two variables: `WHERE_API_URL` is the site origin and `WHERE_API_KEY` is a key from `/admin/keys`. Locally they live in `.env.cli`.
+
+```sh
+npm run where -- trip put portugal-2026 --title Portugal --start-date 2026-05-01 --quiet
+```
+
 ## Deployment
 
 Requirements: a Fly.io account and Tigris buckets for Litestream and photos.
