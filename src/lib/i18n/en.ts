@@ -37,6 +37,15 @@ export const en = {
     none: 'You\'re not following any trip on its own. Follow one from its page.',
     stop: 'Stop',
   },
+  someday: {
+    heading: 'Someday',
+    intro: 'No dates yet, just places I mean to get to.',
+    follow: 'Tell me when',
+    following: 'You\'ll hear from me',
+    planned: 'It\'s on: {trip}',
+    everything: 'You already hear about every trip',
+    signIn: 'Sign in and I\'ll tell you when',
+  },
   map: {
     label: 'Map of the stops',
     north: 'N',
@@ -55,6 +64,8 @@ export const en = {
     language: 'Language',
     stamps: 'Stamps',
     noStamps: 'No stamps yet.',
+    someday: 'Someday',
+    noSomeday: 'No places yet. Pick one on the front page.',
     roles: {
       owner: 'Owner',
       guest: 'Guest',

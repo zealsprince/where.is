@@ -22,7 +22,7 @@
       ]
     : [])
 
-  const charted = $derived(Boolean(data.pins.length || markers.length || data.dayTrips.length))
+  const charted = $derived(Boolean(data.pins.length || markers.length || data.dayTrips.length || data.somedayPins.length))
 
   // The tag sits 1rem up from the bottom, matching .invite in the styles below
   const TAG_GAP = 16
@@ -44,7 +44,7 @@
   {#if charted || !data.user}
     <section class="atlas">
       <div class="view">
-        <TripMap class="spread" stops={data.pins} {markers} dayTrips={data.dayTrips} letPageScroll reserveBottom={reserve} />
+        <TripMap class="spread" stops={data.pins} {markers} dayTrips={data.dayTrips} someday={data.somedayPins} letPageScroll reserveBottom={reserve} />
         {#if !data.user}
           <aside class="invite" bind:offsetHeight={inviteHeight}>
             <p>{t('home.invite')}</p>
@@ -99,6 +99,47 @@
           </Stamp>
         {/snippet}
       </Postcard>
+    {/if}
+
+    {#if data.someday.length}
+      <!-- The anchor brings a reader back here after the follow button posts and the page reloads -->
+      <section class="someday" id="someday">
+        <h2>{t('someday.heading')}</h2>
+        <p class="intro">{t('someday.intro')}</p>
+        <ul class="tickets plain-list">
+          {#each data.someday as place (place.id)}
+            <li class="ticket">
+              <div class="face">
+                <h3>{place.name}</h3>
+                {#if place.country}
+                  <p class="country">{place.country}</p>
+                {/if}
+                {#if place.note}
+                  <p class="note">{place.note}</p>
+                {/if}
+                {#if place.planned}
+                  {#if place.trip}
+                    <p class="action"><a href={resolve('/trips/[slug]', { slug: place.trip.slug })}>{t('someday.planned', { trip: place.trip.title })}</a></p>
+                  {/if}
+                {:else if data.somedayFollow === 'reader'}
+                  <form method="POST" action={place.following
+                    ? '?/unfollow#someday'
+                    : '?/follow#someday'} class="action">
+                    <input type="hidden" name="destinationId" value={place.id} />
+                    <button type="submit" aria-pressed={place.following}>{place.following
+                      ? t('someday.following')
+                      : t('someday.follow')}</button>
+                  </form>
+                {:else if data.somedayFollow === 'everything'}
+                  <p class="action"><a href={resolve('/me')}>{t('someday.everything')}</a></p>
+                {:else if data.somedayFollow === 'anonymous'}
+                  <p class="action"><a href={resolve('/login')}>{t('someday.signIn')}</a></p>
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </section>
     {/if}
 
     <h2>{t('home.heading')}</h2>
@@ -220,6 +261,89 @@
         align-items: center;
       }
     }
+  }
+
+  .someday {
+    margin: 0 0 2.5rem;
+
+    h2 {
+      margin-bottom: 0.25rem;
+    }
+  }
+
+  .intro {
+    margin: 0 0 1.25rem;
+    color: var(--sepia);
+  }
+
+  .tickets {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+    gap: 1.25rem;
+    margin: 0;
+  }
+
+  // A perforated edge like the postage stamps, around the dashed ring of the someday pin
+  .ticket {
+    --tilt: -0.8deg;
+
+    display: flex;
+    padding: 6px;
+    background: radial-gradient(circle, transparent 2.6px, var(--paper-light) 3.1px) -5px -5px / 10px 10px;
+    filter: drop-shadow(0 1px 2px rgb(31 58 95 / 22%));
+    rotate: var(--tilt);
+
+    &:nth-child(even) {
+      --tilt: 0.7deg;
+    }
+
+    h3 {
+      margin: 0;
+      font-size: 1.2rem;
+    }
+
+    p {
+      margin: 0.25rem 0 0;
+    }
+
+    // Pinned to the bottom, so the buttons line up across a row of cards
+    .action {
+      margin-top: auto;
+      padding-top: 0.75rem;
+      font-family: var(--font-type);
+      font-size: 0.9rem;
+    }
+
+    button {
+      padding: 0.3rem 0.75rem;
+      font-size: 0.85rem;
+    }
+
+    [aria-pressed='true'] {
+      border-color: var(--sepia);
+      color: var(--sepia);
+    }
+  }
+
+  .face {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    padding: 0.9rem 0.9rem 0.8rem;
+    border: 1.5px dashed var(--sepia);
+    background: var(--paper-light);
+  }
+
+  .country {
+    color: var(--sepia);
+    font-family: var(--font-type);
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .note {
+    font-size: 0.95rem;
   }
 
   .postcards {

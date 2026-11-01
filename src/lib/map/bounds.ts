@@ -14,6 +14,14 @@ export interface Marker {
   label: string
 }
 
+// A place I want to go with no trip planned yet, drawn as an empty pin
+export interface SomedayPin {
+  id: number
+  name: string
+  lat: number
+  lng: number
+}
+
 // One day trip from a stop, drawn as its own loop out from the base and back
 export interface DayTripRoute {
   stopId: number

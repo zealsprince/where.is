@@ -50,6 +50,11 @@
     --rim: color-mix(in srgb, var(--gold) 60%, #000);
   }
 
+  .someday {
+    --pin: var(--sepia);
+    --rim: var(--sepia);
+  }
+
   .body {
     position: absolute;
     top: 0;
@@ -119,5 +124,23 @@
   .now .head {
     color: var(--ink);
     text-shadow: 0 1px 0 rgb(255 255 255 / 40%);
+  }
+
+  // Not pushed in yet, so an empty dashed ring on a faded needle
+  .someday {
+    .head {
+      border: 1.5px dashed var(--rim);
+      background: rgb(251 246 236 / 70%);
+      box-shadow: none;
+    }
+
+    .needle {
+      background: var(--sepia);
+      opacity: 0.55;
+    }
+
+    .shadow {
+      opacity: 0.4;
+    }
   }
 </style>

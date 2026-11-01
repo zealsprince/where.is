@@ -39,6 +39,15 @@ export const de: Messages = {
     none: 'Du folgst keiner einzelnen Reise. Das geht auf der Seite der Reise.',
     stop: 'Beenden',
   },
+  someday: {
+    heading: 'Irgendwann',
+    intro: 'Noch ohne Datum, nur Orte, an die ich mal will.',
+    follow: 'Sag mir Bescheid',
+    following: 'Du hörst von mir',
+    planned: 'Steht fest: {trip}',
+    everything: 'Du hörst eh von jeder Reise',
+    signIn: 'Melde dich an, dann sag ich dir Bescheid',
+  },
   map: {
     label: 'Karte der Stationen',
     north: 'N',
@@ -57,6 +66,8 @@ export const de: Messages = {
     language: 'Sprache',
     stamps: 'Stempel',
     noStamps: 'Noch keine Stempel.',
+    someday: 'Irgendwann',
+    noSomeday: 'Noch keine Orte. Such dir einen auf der Startseite aus.',
     roles: {
       owner: 'Besitzer',
       guest: 'Gast',

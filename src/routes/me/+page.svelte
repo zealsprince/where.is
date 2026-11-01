@@ -94,6 +94,23 @@
       {:else}
         <p>{t('follow.none')}</p>
       {/if}
+
+      <h3>{t('passport.someday')}</h3>
+      {#if data.someday.length}
+        <ul class="plain-list followed">
+          {#each data.someday as place (place.id)}
+            <li>
+              <span>{#if place.plannedSlug}<a href={resolve('/trips/[slug]', { slug: place.plannedSlug })}>{place.name}</a>{:else}{place.name}{/if}{#if place.country}<span class="country">, {place.country}</span>{/if}</span>
+              <form method="POST" action="?/unfollowSomeday">
+                <input type="hidden" name="destinationId" value={place.id} />
+                <button type="submit">{t('follow.stop')}</button>
+              </form>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p>{t('passport.noSomeday')}</p>
+      {/if}
     </Postcard>
   {/if}
 </main>
@@ -226,6 +243,10 @@
       padding: 0.25rem 0.7rem;
       font-size: 0.85rem;
     }
+  }
+
+  .country {
+    color: var(--sepia);
   }
 
   dl {

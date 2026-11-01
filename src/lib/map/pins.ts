@@ -1,6 +1,6 @@
 import type { ScreenPoint } from './rope.ts'
 
-export type PinKind = 'main' | 'minor' | 'now'
+export type PinKind = 'main' | 'minor' | 'now' | 'someday'
 
 // head is the diameter, reach runs from the needle tip to the centre of the head, lean tilts the needle off vertical
 export interface PinShape {
@@ -13,6 +13,7 @@ export const PIN_SHAPES: Record<PinKind, PinShape> = {
   main: { head: 26, reach: 25, lean: 16 },
   minor: { head: 18, reach: 17, lean: 16 },
   now: { head: 26, reach: 25, lean: 16 },
+  someday: { head: 20, reach: 19, lean: 16 },
 }
 
 // Pushed in by hand, so each one leans a little differently, alternating sides

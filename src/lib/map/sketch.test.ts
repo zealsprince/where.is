@@ -71,6 +71,16 @@ describe('headRect', () => {
     expect(rect.y + head).toBeLessThan(100)
   })
 
+  it('sizes a someday pin between a day trip pin and a stop', () => {
+    const rect = headRect('someday', { x: 100, y: 100 })
+    const { head } = PIN_SHAPES.someday
+    expect(rect.width).toBe(head)
+    expect(rect.height).toBe(head)
+    expect(head).toBeGreaterThan(PIN_SHAPES.minor.head)
+    expect(head).toBeLessThan(PIN_SHAPES.main.head)
+    expect(rect.y + head).toBeLessThan(100)
+  })
+
   it('turns with the tilt around the tip', () => {
     const plain = headOffset('main', 0)
     const tilted = headOffset('main', 10)

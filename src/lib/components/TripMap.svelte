@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Map as MapLibreMap } from 'maplibre-gl'
-  import type { DayTripRoute, Marker, Pin } from '#lib/map/bounds.ts'
+  import type { DayTripRoute, Marker, Pin, SomedayPin } from '#lib/map/bounds.ts'
   import type { ThreadOverlay } from '#lib/map/overlay.ts'
   import type { PinKind } from '#lib/map/pins.ts'
   import type { ScreenPoint } from '#lib/map/rope.ts'
@@ -20,6 +20,7 @@
     stops: Pin[]
     markers?: Marker[]
     dayTrips?: DayTripRoute[]
+    someday?: SomedayPin[]
     interactive?: boolean
     letPageScroll?: boolean
     reserveBottom?: number
@@ -38,13 +39,22 @@
     tilt: number
   }
 
-  const { stops, markers = [], dayTrips = [], interactive = true, letPageScroll = false, reserveBottom = 0, class: className = '', labelLocale }: Props = $props()
+  const { stops, markers = [], dayTrips = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, class: className = '', labelLocale }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
   const NOW = '★'
 
-  // Day trip pins first and check-ins last, so the bigger pins sit on top where they crowd
+  // Someday pins first, then day trips, check-ins last, so the bigger pins sit on top where they crowd
   const pins = $derived([
+    ...someday.map(place => ({
+      key: `someday-${place.id}`,
+      kind: 'someday' as const,
+      text: '',
+      title: `${t('someday.heading')}: ${place.name}`,
+      label: place.name,
+      lat: place.lat,
+      lng: place.lng,
+    })),
     ...dayTrips.flatMap((dayTrip, index) => dayTrip.pins.map(pin => ({
       key: `day-${index}-${pin.label}`,
       kind: 'minor' as const,
@@ -238,13 +248,21 @@
   const project = $derived(sketchProjection(pins, box.width, box.height, padding))
   const anchors = $derived(pins.map(pin => project(pin)))
   const heads = $derived(pins.map((pin, index) => headRect(pin.kind, anchors[index], pin.tilt)))
+
+  const RANKS: Record<PinKind, number> = {
+    main: 0,
+    now: 1,
+    minor: 2,
+    someday: 3,
+  }
+
   const labels = $derived.by(() => {
     const placed: (Rect | undefined)[] = pins.map(() => undefined)
-    // Main stops pick their spots first, then check-ins, then day trip pins
+    // Main stops pick their spots first, then check-ins, day trip pins and someday places
     const order = pins
       .map((pin, index) => ({ pin, index }))
       .filter(({ pin }) => pin.label)
-      .toSorted((a, b) => rank(a.pin.kind) - rank(b.pin.kind))
+      .toSorted((a, b) => RANKS[a.pin.kind] - RANKS[b.pin.kind])
     const compass = {
       x: box.width - 56,
       y: box.height - 52,
@@ -260,14 +278,6 @@
     order.forEach(({ index }, at) => placed[index] = rects[at])
     return placed
   })
-
-  function rank(kind: PinKind) {
-    return kind === 'main'
-      ? 0
-      : kind === 'now'
-        ? 1
-        : 2
-  }
 
   // Pixels once measured, otherwise a share of the fallback box plus a pixel offset from the point
   function at(anchor: ScreenPoint, dx = 0, dy = 0) {
@@ -331,7 +341,7 @@
                 : spot}
               <span
                 class="label"
-                class:minor={pin.kind === 'minor'}
+                class:minor={pin.kind === 'minor' || pin.kind === 'someday'}
                 style:left={place.left}
                 style:top={place.top}
                 bind:offsetWidth={labelWidths[index]}
