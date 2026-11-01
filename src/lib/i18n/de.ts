@@ -80,6 +80,11 @@ export const de: Messages = {
     email: 'E-Mail',
     message: 'Möchtest du noch was dazuschreiben?',
     submit: 'Schick mir einen Link',
+    ownLabel: 'Willst du so eine Seite?',
+    ownTitle: 'Lust auf deine eigene?',
+    ownBody: 'Jede Kopie dieser Seite begleitet genau eine Person auf Reisen, und diese hier ist meine. Wenn du eine für deine eigenen Reisen willst, richte ich sie dir ein.',
+    ownLink: 'Schreib mir eine DM auf Instagram',
+    ownClose: 'Schließen',
   },
   verify: {
     title: 'Link abgelaufen',

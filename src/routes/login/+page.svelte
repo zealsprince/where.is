@@ -5,6 +5,16 @@
 
   const { form }: PageProps = $props()
   const { t } = useI18n()
+
+  let ownButton: HTMLButtonElement
+  let ownNote: HTMLDialogElement
+
+  // The note fills the whole dialog, so a click that lands on the dialog itself is the backdrop
+  function closeOnBackdrop(event: MouseEvent) {
+    if (event.target === ownNote) {
+      ownNote.close()
+    }
+  }
 </script>
 
 <svelte:head>
@@ -14,6 +24,21 @@
 <main class="page solo">
   <Postcard tilt={false} class="solo-card">
     <h1>{t('login.title')}</h1>
+    <button
+      bind:this={ownButton}
+      type="button"
+      class="own"
+      aria-label={t('login.ownLabel')}
+      title={t('login.ownLabel')}
+      aria-haspopup="dialog"
+      onclick={() => ownNote.showModal()}
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" />
+        <path d="M19 8v6M16 11h6" />
+      </svg>
+    </button>
 
     {#if form?.sent}
       <p>{t('login.sent')}</p>
@@ -34,5 +59,102 @@
         <button type="submit">{t('login.submit')}</button>
       </form>
     {/if}
+  <dialog bind:this={ownNote} class="own-note" aria-labelledby="own-title" onclick={closeOnBackdrop} onclose={() => ownButton.focus()}>
+    <div class="note">
+      <h2 id="own-title">{t('login.ownTitle')}</h2>
+      <p>{t('login.ownBody')}</p>
+      <p>
+        <a href="https://instagram.com/zealsprince" target="_blank" rel="noopener">{t('login.ownLink')}</a>
+      </p>
+      <form method="dialog">
+        <button>{t('login.ownClose')}</button>
+      </form>
+    </div>
+  </dialog>
   </Postcard>
+
 </main>
+
+<style lang="scss">
+  h1 {
+    padding-right: 3rem;
+  }
+
+  // Sits on the card like a stamp in the corner
+  .own {
+    position: absolute;
+    top: 1rem;
+    right: 1rem;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--paper-light);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 3px var(--paper-light), inset 0 0 0 4px var(--line);
+    rotate: -4deg;
+    transition: rotate 160ms ease-out;
+
+    &:hover:not(:disabled) {
+      box-shadow: none;
+      rotate: 0deg;
+    }
+
+    // Keeps the ink ring from the global focus style alongside the stamp ring
+    &:focus-visible {
+      box-shadow: inset 0 0 0 3px var(--paper-light), inset 0 0 0 4px var(--line), 0 0 0 2px var(--ink);
+    }
+  }
+
+  .own-note {
+    width: min(22rem, calc(100vw - 2rem));
+    padding: 0;
+    border: 1.5px dashed var(--line);
+    border-radius: var(--radius);
+    background: var(--paper-light);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+    rotate: 0.8deg;
+
+    &[open] {
+      animation: settle 180ms ease-out;
+    }
+
+    &::backdrop {
+      background: rgb(31 58 95 / 28%);
+    }
+
+    h2 {
+      margin-top: 0;
+      font-size: 1.3rem;
+    }
+
+    form {
+      display: flex;
+      justify-content: flex-end;
+    }
+  }
+
+  .note {
+    padding: 1.25rem 1.25rem 1rem;
+  }
+
+  @keyframes settle {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .own {
+      transition: none;
+    }
+
+    .own-note[open] {
+      animation: none;
+    }
+  }
+</style>
