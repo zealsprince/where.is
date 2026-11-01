@@ -8,6 +8,7 @@
   import type { ThreadPalette } from '#lib/map/threads.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
   import { mount, unmount } from 'svelte'
+  import Compass from '#lib/components/postal/Compass.svelte'
   import PushPin from '#lib/components/PushPin.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { boundsFor, groupByTrip } from '#lib/map/bounds.ts'
@@ -352,8 +353,8 @@
         {/each}
       </ul>
     </div>
-    <span class="compass" aria-hidden="true">{t('map.north')}</span>
   {/if}
+  <Compass class="compass" />
 </div>
 
 <style lang="scss">
@@ -430,26 +431,20 @@
     }
   }
 
-  .compass {
+  // Fills the 44px box the sketch's labels keep clear of, the compass rect in labels
+  .map :global(.compass) {
     position: absolute;
-    right: 1rem;
-    bottom: 0.75rem;
-    display: grid;
-    place-items: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    border: 1.5px solid var(--sepia);
-    border-radius: 50%;
+    right: 0.75rem;
+    bottom: 0.5rem;
+    z-index: 2;
+    width: 2.75rem;
+    height: 2.75rem;
     color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.9rem;
+    pointer-events: none;
+  }
 
-    &::before {
-      content: '';
-      position: absolute;
-      top: -0.55rem;
-      border: 0.3rem solid transparent;
-      border-bottom: 0.45rem solid var(--sepia);
-    }
+  // Above MapLibre's attribution button, which holds the bottom right corner
+  .map:not(.sketch) :global(.compass) {
+    bottom: 2.5rem;
   }
 </style>

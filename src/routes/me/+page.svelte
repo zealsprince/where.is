@@ -1,13 +1,15 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import PassportStamp from '#lib/components/postal/PassportStamp.svelte'
   import Postcard from '#lib/components/Postcard.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { inked } from '#lib/ink.ts'
 
   const { data }: PageProps = $props()
   const i18n = useI18n()
-  const { t, formatDate } = i18n
+  const { t, formatDate, formatDateRange } = i18n
 
   const tones = ['stamp', 'ink', 'sepia'] as const
   const tilts = [-6, 4, -2, 7, -4, 3]
@@ -54,10 +56,11 @@
           {#each data.trips as trip, index (trip.id)}
             <li>
               <a href={resolve('/trips/[slug]', { slug: trip.slug })}>
-                <Stamp tone={tones[index % tones.length]} tilt={tilts[index % tilts.length]}>
+                <span class="entry inked {tones[index % tones.length]}" style:--tilt="{tilts[index % tilts.length]}deg" {@attach inked()}>
+                  <PassportStamp />
                   <span class="trip">{trip.title}</span>
-                  <span class="year">{trip.startDate.slice(0, 4)}</span>
-                </Stamp>
+                  <span class="dates">{formatDateRange(trip.startDate, trip.endDate)}</span>
+                </span>
               </a>
             </li>
           {/each}
@@ -69,7 +72,7 @@
   </div>
 
   {#if data.profile.role !== 'owner'}
-    <Postcard tag="section" tilt={false} class="postcards">
+    <Postcard tag="section" tilt={false} airmail class="postcards">
       <h2>{t('follow.postcards')}</h2>
       <form method="POST" action={data.followsEverything ? '?/unfollowAll' : '?/followAll'}>
         <button type="submit" class="check" aria-pressed={data.followsEverything}>
@@ -271,18 +274,62 @@
     overflow-wrap: anywhere;
   }
 
-  .trip,
-  .year {
+  // An entry stamp from the border, struck in one of three inks
+  .entry {
+    --tone: var(--stamp);
+
+    position: relative;
     display: block;
+    width: 16rem;
+    max-width: 100%;
+    color: var(--tone);
+    font-family: var(--font-type);
+    line-height: 1.15;
+    rotate: var(--tilt);
+
+    &.ink {
+      --tone: var(--ink);
+    }
+
+    &.sepia {
+      --tone: var(--sepia);
+    }
+
+    :global(svg) {
+      display: block;
+      width: 100%;
+    }
+  }
+
+  // Placed in percentages of the stamp art, and turned with its lines, which lean about 4 degrees
+  .trip,
+  .dates {
+    position: absolute;
+    overflow: hidden;
     text-align: center;
+    translate: -50% -50%;
+    rotate: -4.2deg;
   }
 
+  // Beside the airplane, above the band
   .trip {
-    max-width: 12rem;
+    top: 27%;
+    left: 62%;
+    display: -webkit-box;
+    width: 53%;
+    font-size: 0.8rem;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
-  .year {
-    margin-top: 0.2rem;
-    font-size: 1.2em;
+  // Between the two ruled lines
+  .dates {
+    top: 58%;
+    left: 50.4%;
+    width: 80%;
+    font-size: 0.72rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

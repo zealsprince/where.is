@@ -42,7 +42,7 @@
       <p class="summary">{data.trip.summary}</p>
     {/if}
     {#snippet address()}
-      <Stamp tone="ink" tilt={3}>
+      <Stamp tone="ink" tilt={3} postmark>
         <time datetime={data.trip.startDate}>{formatDateRange(data.trip.startDate, data.trip.endDate)}</time>
       </Stamp>
       {#if data.trip.visibility !== 'public'}
@@ -159,7 +159,7 @@
               {@html entry.html}
             </div>
             {#snippet address()}
-              <Stamp tone="sepia" size="small" tilt={4}>
+              <Stamp tone="sepia" size="small" tilt={4} postmark>
                 <time datetime={entry.date}>{formatDate(entry.date)}</time>
               </Stamp>
             {/snippet}

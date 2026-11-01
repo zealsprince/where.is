@@ -94,7 +94,7 @@
           {/if}
         {/if}
         {#snippet address()}
-          <Stamp tone="sepia" size="small" tilt={3}>
+          <Stamp tone="sepia" size="small" tilt={3} postmark>
             <time datetime={ping.pingedAt}>{formatRelative(ping.pingedAt, data.now)}</time>
           </Stamp>
         {/snippet}
@@ -152,7 +152,7 @@
               <p>{trip.summary}</p>
             {/if}
             {#snippet address()}
-              <Stamp tone="ink" size="small" tilt={2}>
+              <Stamp tone="ink" size="small" tilt={2} postmark>
                 <time datetime={trip.startDate}>{formatDateRange(trip.startDate, trip.endDate)}</time>
               </Stamp>
               {#each trip.countries as country, index (country)}

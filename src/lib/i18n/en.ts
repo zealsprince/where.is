@@ -48,7 +48,6 @@ export const en = {
   },
   map: {
     label: 'Map of the stops',
-    north: 'N',
     now: 'Last seen here',
     dayTrip: 'Day trip',
     gestureWindows: 'Use Ctrl + scroll to zoom the map',

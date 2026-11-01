@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import Seal from '#lib/components/postal/Seal.svelte'
   import Postcard from '#lib/components/Postcard.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
@@ -22,7 +23,7 @@
 </svelte:head>
 
 <main class="page solo">
-  <Postcard tilt={false} class="solo-card">
+  <Postcard tilt={false} airmail class="solo-card">
     <h1>{t('login.title')}</h1>
     <button
       bind:this={ownButton}
@@ -56,7 +57,10 @@
         {#if form?.error}
           <p role="alert">{form.error}</p>
         {/if}
-        <button type="submit">{t('login.submit')}</button>
+        <button type="submit" class="seal">
+          <Seal class="wax" />
+          {t('login.submit')}
+        </button>
       </form>
     {/if}
   <dialog bind:this={ownNote} class="own-note" aria-labelledby="own-title" onclick={closeOnBackdrop} onclose={() => ownButton.focus()}>
@@ -80,10 +84,10 @@
     padding-right: 3rem;
   }
 
-  // Sits on the card like a stamp in the corner
+  // Sits on the card like a stamp in the corner, below the airmail band
   .own {
     position: absolute;
-    top: 1rem;
+    top: calc(1rem + 10px);
     right: 1rem;
     display: grid;
     place-items: center;
@@ -105,6 +109,30 @@
     // Keeps the ink ring from the global focus style alongside the stamp ring
     &:focus-visible {
       box-shadow: inset 0 0 0 3px var(--paper-light), inset 0 0 0 4px var(--line), 0 0 0 2px var(--ink);
+    }
+  }
+
+  .seal {
+    display: inline-flex;
+    gap: 0.6rem;
+    align-items: center;
+    padding: 0.3rem 1rem 0.3rem 0.35rem;
+
+    :global(.wax) {
+      flex: none;
+      width: 2.4rem;
+      color: var(--ink);
+      transition: transform 140ms ease-out;
+    }
+
+    &:hover:not(:disabled) {
+      border-color: var(--stamp);
+      background: transparent;
+      color: var(--stamp);
+
+      :global(.wax) {
+        transform: scale(0.93) translateY(1px);
+      }
     }
   }
 
@@ -151,6 +179,14 @@
   @media (prefers-reduced-motion: reduce) {
     .own {
       transition: none;
+    }
+
+    .seal :global(.wax) {
+      transition: none;
+    }
+
+    .seal:hover:not(:disabled) :global(.wax) {
+      transform: none;
     }
 
     .own-note[open] {

@@ -1,5 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import Postmark from '#lib/components/postal/Postmark.svelte'
+  import StampFrame from '#lib/components/postal/StampFrame.svelte'
+  import { inked } from '#lib/ink.ts'
 
   interface Props {
     children: Snippet
@@ -8,20 +11,31 @@
     tone?: 'stamp' | 'ink' | 'sepia'
     size?: 'small' | 'medium' | 'large'
     tilt?: number
+    /** Cancels the stamp with a postmark struck across its left edge */
+    postmark?: boolean
     class?: string
   }
 
-  const { children, variant = 'rubber', tone = 'stamp', size = 'medium', tilt = -3, class: className = '' }: Props = $props()
+  const { children, variant = 'rubber', tone = 'stamp', size = 'medium', tilt = -3, postmark = false, class: className = '' }: Props = $props()
 </script>
 
-<span class="stamp {variant} {tone} {size} {className}" style:--tilt="{tilt}deg">
-  <span class="face">{@render children()}</span>
+<span class="stamp {variant} {tone} {size} {className}" class:cancelled={postmark} style:--tilt="{tilt}deg" {@attach inked()}>
+  <span class="impression" class:inked={variant === 'rubber'}>
+    {#if variant === 'postage'}
+      <StampFrame class="frame" />
+    {/if}
+    <span class="face">{@render children()}</span>
+  </span>
+  {#if postmark}
+    <Postmark class="postmark inked" />
+  {/if}
 </span>
 
 <style lang="scss">
   .stamp {
     --tone: var(--stamp);
 
+    position: relative;
     display: inline-block;
     max-width: 100%;
     font-family: var(--font-type);
@@ -48,10 +62,13 @@
   }
 
   .rubber {
-    padding: 2px;
-    border: 2px solid var(--tone);
-    border-radius: 6px;
-    color: var(--tone);
+    .impression {
+      display: block;
+      padding: 2px;
+      border: 2px solid var(--tone);
+      border-radius: 6px;
+      color: var(--tone);
+    }
 
     .face {
       padding: 0.2em 0.55em;
@@ -60,17 +77,55 @@
     }
   }
 
-  // The hole pattern repeats across the whole stamp, the face covers all of it but the edge
+  // The frame stretches behind the face, and the padding keeps the name inside its inner border
   .postage {
-    padding: 5px;
-    background: radial-gradient(circle, transparent 2.4px, var(--paper-light) 2.9px) -4px -4px / 8px 8px;
     filter: drop-shadow(0 1px 1px rgb(31 58 95 / 20%));
 
-    .face {
-      padding: 0.35em 0.6em;
-      border: 1px solid var(--tone);
-      background: var(--paper-light);
+    .impression {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-width: 7em;
+      min-height: 5em;
+      padding: 0.8em 0.9em;
       color: var(--tone);
+    }
+
+    :global(.frame) {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    .face {
+      position: relative;
+      max-width: 8em;
+      overflow-wrap: break-word;
+      font-size: 0.85em;
+      letter-spacing: 0.05em;
+    }
+  }
+
+  // The ring hangs off the left edge, so the margin keeps it inside whatever holds the stamp
+  .cancelled {
+    margin-left: 2.2em;
+
+    :global(.postmark) {
+      position: absolute;
+      top: 50%;
+      left: -2.6em;
+      z-index: 1;
+      width: 4.4em;
+      height: 3.2em;
+      color: var(--ink);
+      opacity: 0.8;
+      mix-blend-mode: multiply;
+      pointer-events: none;
+      translate: 0 -50%;
+      rotate: -12deg;
+      // Swapped, so the postmark takes a different patch of grunge than the stamp under it
+      mask-position: var(--grain-y, 50%) var(--grain-x, 50%);
     }
   }
 
@@ -88,9 +143,11 @@
     text-transform: none;
 
     &.rubber {
-      padding: 4px;
-      border-width: 4px;
-      border-radius: 12px;
+      .impression {
+        padding: 4px;
+        border-width: 4px;
+        border-radius: 12px;
+      }
 
       .face {
         padding: 0.1em 0.4em 0.15em;

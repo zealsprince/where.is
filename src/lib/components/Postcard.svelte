@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import Airmail from '#lib/components/postal/Airmail.svelte'
 
   interface Props {
     children: Snippet
@@ -10,13 +11,18 @@
     tilt?: boolean
     /** Lifts on hover, for postcards that link somewhere */
     lift?: boolean
+    /** Red and blue stripes along the top edge */
+    airmail?: boolean
     class?: string
   }
 
-  const { children, address, tag = 'article', tilt = true, lift = false, class: className = '' }: Props = $props()
+  const { children, address, tag = 'article', tilt = true, lift = false, airmail = false, class: className = '' }: Props = $props()
 </script>
 
-<svelte:element this={tag} class="postcard {className}" class:tilt class:lift class:split={Boolean(address)}>
+<svelte:element this={tag} class="postcard {className}" class:tilt class:lift class:split={Boolean(address)} class:airmail>
+  {#if airmail}
+    <Airmail class="edge" />
+  {/if}
   <div class="message">
     {@render children()}
   </div>
@@ -28,21 +34,37 @@
 </svelte:element>
 
 <style lang="scss">
+  // The bottom edge line is the thickness of the card, so it lifts off the paper under it
   .postcard {
     --tilt: 0deg;
     --lift: 0;
+    --top: 1.25rem;
+    --edge: 0 1px 0 rgb(107 79 58 / 16%);
 
     position: relative;
     display: grid;
     gap: 1rem;
-    padding: 1.25rem 1.25rem 1rem;
+    padding: var(--top) 1.25rem 1rem;
     border: 1px solid var(--line);
     border-radius: 2px;
     background-color: var(--paper-light);
-    box-shadow: var(--shadow);
+    background-image: linear-gradient(rgb(251 246 236 / 60%), rgb(251 246 236 / 60%)), var(--grain-paper);
+    background-size: auto, 512px;
+    box-shadow: var(--edge), var(--shadow);
     rotate: var(--tilt);
     translate: 0 var(--lift);
     transition: translate 160ms ease-out, box-shadow 160ms ease-out;
+  }
+
+  // Matches the 10px band in Airmail
+  .airmail {
+    --top: calc(1.25rem + 10px);
+
+    :global(.edge) {
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
   }
 
   .tilt:nth-child(odd) {
@@ -57,7 +79,7 @@
   .lift:focus-within {
     --lift: -3px;
 
-    box-shadow: 0 2px 4px rgb(31 58 95 / 14%), 0 14px 28px -8px rgb(31 58 95 / 26%);
+    box-shadow: var(--edge), 0 2px 4px rgb(31 58 95 / 14%), 0 14px 28px -8px rgb(31 58 95 / 26%);
   }
 
   // Faint ruled lines, like the writing side of a card
@@ -75,13 +97,17 @@
     }
   }
 
+  // Kraft out to the card's edges, like the plainer side of a postcard
   .address {
     display: flex;
     flex-wrap: wrap;
     gap: 0.75rem;
     align-items: center;
-    padding-top: 0.75rem;
+    margin: 0 -1.25rem -1rem;
+    padding: 0.75rem 1.25rem 1rem;
     border-top: 1px dashed var(--line);
+    background-image: linear-gradient(rgb(251 246 236 / 80%), rgb(251 246 236 / 80%)), var(--grain-kraft);
+    background-size: auto, 512px;
   }
 
   @media (min-width: 40rem) {
@@ -94,7 +120,8 @@
       flex-direction: column;
       align-items: flex-end;
       align-content: flex-start;
-      padding: 0 0 0 1.5rem;
+      margin: calc(var(--top) * -1) -1.25rem -1rem 0;
+      padding: var(--top) 1.25rem 1rem 1.5rem;
       border-top: 0;
       border-left: 1.5px dashed var(--line);
       text-align: right;

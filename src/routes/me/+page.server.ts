@@ -60,6 +60,7 @@ export const load: PageServerLoad = ({ locals }) => {
       slug: trips.slug,
       title: trips.title,
       startDate: trips.startDate,
+      endDate: trips.endDate,
     })
       .from(trips)
       .where(tripVisibleTo(user))
