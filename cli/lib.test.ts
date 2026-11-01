@@ -47,6 +47,21 @@ describe('plan', () => {
     })
   })
 
+  it('patches a trip with only the flags given', () => {
+    expect(planned([
+      'trip',
+      'patch',
+      'portugal-2026',
+      '--visibility',
+      'public',
+      '--quiet',
+    ])).toEqual({
+      method: 'PATCH',
+      path: '/trips/portugal-2026',
+      body: { visibility: 'public', notify: false },
+    })
+  })
+
   it('sends lat and lng on a stop add as numbers', () => {
     expect(planned([
       'stop',

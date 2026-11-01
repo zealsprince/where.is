@@ -26,7 +26,7 @@ Path ids are positive integers. Anything else is a 404.
 
 ## Notifications
 
-Creating a trip, a journal entry, photos or a ping tells followers, and so does a PUT that takes a private trip visible. Send `"notify": false` in the body, or a `notify=false` field in a multipart upload, to stay quiet, which is what a backfill of old trips wants.
+Creating a trip, a journal entry, photos or a ping tells followers, and so does a PUT or PATCH that takes a private trip visible. Send `"notify": false` in the body, or a `notify=false` field in a multipart upload, to stay quiet, which is what a backfill of old trips wants.
 
 ## Geocoding
 
@@ -51,6 +51,7 @@ Errors are JSON:
 - `POST /api/trips`: `title`, `startDate`, `endDate`, `summary`, `visibility`, `slug`, `notify`. Without a `slug` it comes from the title.
 - `GET /api/trips/[slug]`: the trip with `stops` in order (each with its `dayTrips` and their `pins`), `entries` and `photos`.
 - `PUT /api/trips/[slug]`: `title`, `startDate`, `endDate`, `summary`, `visibility`, `slug`, `notify`. Updates the trip with that slug, or creates it under that slug with a 201, so a script can run it again safely. A `slug` in the body is used in place of the path slug, so on an existing trip it renames it. The slug has to be lowercase letters, digits and single hyphens already.
+- `PATCH /api/trips/[slug]`: the same fields as the PUT, `notify` included.
 - `DELETE /api/trips/[slug]`: the trip with everything in it, photo files and the pings tied to it included.
 
 ### Stops

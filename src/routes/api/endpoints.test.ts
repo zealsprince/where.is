@@ -104,6 +104,31 @@ describe('trips', () => {
     expect(outbox()).toEqual([])
   })
 
+  it('patches only the fields sent and stays quiet when told', async () => {
+    await call(trip.PUT, { slug: 'lisbon-2024' }, {
+      title: 'Lisbon',
+      summary: 'Trams.',
+      startDate: '2024-03-01',
+      visibility: 'private',
+      notify: false,
+    })
+
+    const patched = await read(await call(trip.PATCH, { slug: 'lisbon-2024' }, { visibility: 'public', notify: false }))
+    expect(patched.status).toBe(200)
+    expect(patched.body).toMatchObject({
+      slug: 'lisbon-2024',
+      title: 'Lisbon',
+      summary: 'Trams.',
+      startDate: '2024-03-01',
+      visibility: 'public',
+    })
+    expect(outbox()).toEqual([])
+
+    const cleared = await read(await call(trip.PATCH, { slug: 'lisbon-2024' }, { summary: null }))
+    expect(cleared.body).toMatchObject({ title: 'Lisbon', summary: null, visibility: 'public' })
+    expect((await call(trip.PATCH, { slug: 'nowhere' }, { title: 'x' })).status).toBe(404)
+  })
+
   it('refuses to create under a slug that isn\'t one', async () => {
     const { status, body } = await read(await call(trip.PUT, { slug: 'Not A Slug' }, { title: 'Lisbon', startDate: '2024-03-01' }))
     expect(status).toBe(400)

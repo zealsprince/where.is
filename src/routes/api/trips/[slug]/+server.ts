@@ -2,7 +2,7 @@ import type { Trip } from '#lib/server/db/schema.ts'
 import type { RequestHandler } from './$types'
 import { json } from '@sveltejs/kit'
 import { asc, eq } from 'drizzle-orm'
-import { badRequest, created, endpoint, findTrip, noContent, notify, pick, readBody, TRIP_FIELDS, tripBySlug } from '#lib/server/api.ts'
+import { badRequest, created, endpoint, findTrip, found, noContent, notify, patch, pick, readBody, TRIP_FIELDS, tripBySlug } from '#lib/server/api.ts'
 import { createTripCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
@@ -51,6 +51,16 @@ export const PUT: RequestHandler = endpoint(async ({ params, request }) => {
   return created(createTripCommand(db, { ...input, slug }, {
     notify: notify(body.notify),
   }))
+})
+
+export const PATCH: RequestHandler = endpoint(async ({ params, request }) => {
+  const trip = tripBySlug(params.slug)
+  const body = await readBody(request)
+  const input = patch(trip, body, TRIP_FIELDS)
+
+  return json(found(updateTripCommand(db, trip.id, input, {
+    notify: notify(body.notify),
+  })))
 })
 
 export const DELETE: RequestHandler = endpoint(async ({ params }) => {

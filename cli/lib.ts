@@ -150,6 +150,14 @@ const COMMANDS: Record<string, Command> = {
     fields: TRIP_FIELDS,
     notify: true,
   },
+  'trip patch': {
+    usage: 'trip patch <slug> [flags]',
+    method: 'PATCH',
+    args: ['slug'],
+    path: ([slug]) => `/trips/${slug}`,
+    fields: TRIP_FIELDS,
+    notify: true,
+  },
   'trip delete': {
     usage: 'trip delete <slug>',
     method: 'DELETE',
@@ -245,7 +253,7 @@ Flags are the API fields in kebab-case:
   pin      --name --lat --lng --note
   ping     --place --country --lat --lng --note --visibility --pinged-at --trip-id --stop-id
 
-  --quiet          Don't tell followers. Works on trip put, entry add, photo add and ping add.
+  --quiet          Don't tell followers. Works on trip put, trip patch, entry add, photo add and ping add.
   --json <object>  Merges a raw JSON body into any add, put or patch. Flags win over it.
 
 An empty flag sends null, so a patch can clear a field with --note ''.
