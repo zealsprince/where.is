@@ -153,6 +153,46 @@ describe('plan', () => {
     })
   })
 
+  it('plans a Flighty draft with its defaults', () => {
+    expect(plan(['draft', 'flighty', 'export.csv'])).toEqual({
+      kind: 'draft',
+      source: 'flighty',
+      file: 'export.csv',
+      out: 'drafts',
+      force: false,
+    })
+    expect(plan([
+      'draft',
+      'flighty',
+      'export.csv',
+      '--out',
+      'elsewhere',
+      '--home',
+      'bre, muc',
+      '--force',
+    ])).toEqual({
+      kind: 'draft',
+      source: 'flighty',
+      file: 'export.csv',
+      out: 'elsewhere',
+      homes: ['BRE', 'MUC'],
+      force: true,
+    })
+  })
+
+  it('plans an import of several drafts', () => {
+    expect(plan([
+      'import',
+      'a.json',
+      'b.json',
+      '--replace-stops',
+    ])).toEqual({
+      kind: 'import',
+      files: ['a.json', 'b.json'],
+      replaceStops: true,
+    })
+  })
+
   it('answers help', () => {
     for (const argv of [
       [],
@@ -181,6 +221,18 @@ describe('plan', () => {
       ['photo', 'add', 'x'],
       ['entry', 'add', 'x', '--json', '[1]'],
       ['api', 'FETCH', '/trips'],
+      ['draft', 'google', 'x.json'],
+      ['draft', 'flighty'],
+      ['draft', 'flighty', 'a.csv', 'b.csv'],
+      [
+        'draft',
+        'flighty',
+        'a.csv',
+        '--home',
+        'Bremen',
+      ],
+      ['import'],
+      ['import', 'a.json', '--quiet'],
     ])
       expect(plan(argv).kind).toBe('usage')
   })

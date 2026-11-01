@@ -23,6 +23,21 @@ npm run build
 npm run where -- trip put portugal-2026 --title Portugal --start-date 2026-05-01 --quiet
 ```
 
+#### Backfill
+
+`draft flighty` turns a Flighty CSV export into one JSON draft per trip in `drafts/`, which git ignores because it holds private trip data. `import` sends drafts to the site without telling followers, and leaves a trip's existing stops and entries alone unless `--replace-stops` is given. A trip that's already on the site keeps its visibility.
+
+```sh
+npm run where -- draft flighty <csv> [--out <dir>] [--home <IATA,IATA>] [--force]
+npm run where -- import <file...> [--replace-stops]
+```
+
+Draft, edit the drafts, import them, then flip each finished trip to public:
+
+```sh
+npm run where -- trip patch <slug> --visibility public --quiet
+```
+
 ## Deployment
 
 Requirements: a Fly.io account and Tigris buckets for Litestream and photos.

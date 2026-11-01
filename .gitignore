@@ -25,3 +25,6 @@ vite.config.ts.timestamp-*
 /data
 *.db
 *.db-*
+
+# Backfill drafts, private trip data
+drafts/

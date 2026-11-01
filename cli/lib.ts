@@ -20,8 +20,25 @@ export interface ApiRequest {
   form?: Form
 }
 
+export interface DraftPlan {
+  kind: 'draft'
+  source: 'flighty'
+  file: string
+  out: string
+  homes?: string[]
+  force: boolean
+}
+
+export interface ImportPlan {
+  kind: 'import'
+  files: string[]
+  replaceStops: boolean
+}
+
 export type Plan
   = | { kind: 'request', request: ApiRequest }
+    | DraftPlan
+    | ImportPlan
     | { kind: 'help' }
     | { kind: 'usage', message: string }
 
@@ -236,12 +253,16 @@ const COMMANDS: Record<string, Command> = {
 }
 
 const API_USAGE = 'api <method> <path> [--json <object>]'
+const DRAFT_USAGE = 'draft flighty <csv> [--out <dir>] [--home <IATA,IATA>] [--force]'
+const IMPORT_USAGE = 'import <file...> [--replace-stops]'
 
 export const HELP = `Usage: where <command> [flags]
 
 Commands:
 ${Object.values(COMMANDS).map(({ usage }) => `  ${usage}`).join('\n')}
   ${API_USAGE}
+  ${DRAFT_USAGE}
+  ${IMPORT_USAGE}
   help
 
 Flags are the API fields in kebab-case:
@@ -259,6 +280,13 @@ Flags are the API fields in kebab-case:
 An empty flag sends null, so a patch can clear a field with --note ''.
 A value starting with a dash goes after an equals sign, like --lng=-8.61.
 The api path is relative to /api, like: where api GET /trips
+
+Backfill:
+  draft flighty writes a draft file per trip from a Flighty CSV export, into ./drafts unless --out
+  says otherwise. Home airports are BRE and YYC unless --home says otherwise. A draft that's already
+  there is left alone unless --force.
+  import puts each draft's trip without telling followers, then adds its stops and entries. A trip
+  that already has stops or entries keeps them unless --replace-stops.
 
 Config:
   WHERE_API_URL  The site, like https://where.example
@@ -385,6 +413,91 @@ function planApi(argv: string[]): Plan {
   return { kind: 'request', request }
 }
 
+function planDraft(argv: string[]): Plan {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      options: {
+        out: { type: 'string' },
+        home: { type: 'string' },
+        force: { type: 'boolean' },
+        help: { type: 'boolean' },
+      },
+      allowPositionals: true,
+    })
+  }
+  catch (error) {
+    return usage((error as Error).message, DRAFT_USAGE)
+  }
+
+  const { values, positionals } = parsed
+  if (values.help)
+    return { kind: 'help' }
+
+  const [source, file, ...rest] = positionals
+  if (!source)
+    return usage('Missing source.', DRAFT_USAGE)
+
+  if (source !== 'flighty')
+    return usage(`Unknown source: ${source}`, DRAFT_USAGE)
+
+  if (!file)
+    return usage('Missing csv.', DRAFT_USAGE)
+
+  if (rest.length)
+    return usage(`Too many arguments: ${rest.join(' ')}`, DRAFT_USAGE)
+
+  const draft: DraftPlan = {
+    kind: 'draft',
+    source,
+    file,
+    out: values.out || 'drafts',
+    force: Boolean(values.force),
+  }
+
+  if (values.home !== undefined) {
+    const homes = values.home.split(',').map(code => code.trim().toUpperCase())
+    const bad = homes.filter(code => !/^[A-Z]{3}$/.test(code))
+    if (bad.length)
+      return usage(`Not an airport code: ${bad.join(', ') || values.home}`, DRAFT_USAGE)
+
+    draft.homes = homes
+  }
+
+  return draft
+}
+
+function planImport(argv: string[]): Plan {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      options: {
+        'replace-stops': { type: 'boolean' },
+        'help': { type: 'boolean' },
+      },
+      allowPositionals: true,
+    })
+  }
+  catch (error) {
+    return usage((error as Error).message, IMPORT_USAGE)
+  }
+
+  const { values, positionals } = parsed
+  if (values.help)
+    return { kind: 'help' }
+
+  if (!positionals.length)
+    return usage('Missing files.', IMPORT_USAGE)
+
+  return {
+    kind: 'import',
+    files: positionals,
+    replaceStops: Boolean(values['replace-stops']),
+  }
+}
+
 export function plan(argv: string[]): Plan {
   const [noun, verb] = argv
   if (noun === undefined || noun === 'help' || noun === '--help' || noun === '-h')
@@ -392,6 +505,12 @@ export function plan(argv: string[]): Plan {
 
   if (noun === 'api')
     return planApi(argv.slice(1))
+
+  if (noun === 'draft')
+    return planDraft(argv.slice(1))
+
+  if (noun === 'import')
+    return planImport(argv.slice(1))
 
   // A one word command like `trips` takes no verb, so I look that up first.
   const name = Object.hasOwn(COMMANDS, noun)
@@ -536,6 +655,15 @@ export async function run(request: ApiRequest, options: RunOptions): Promise<Api
     status: response.status,
     body: parseResponse(await response.text()),
   }
+}
+
+// fetch only says "fetch failed", the reason is on the cause.
+export function reason(error: unknown) {
+  const { message, cause } = error as Error
+
+  return cause instanceof Error
+    ? `${message}: ${cause.message}`
+    : message
 }
 
 export function errorLine({ status, body }: ApiResponse) {
