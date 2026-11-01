@@ -1,4 +1,5 @@
 import type { DayTripInput, PinInput } from './daytrips.ts'
+import type { DestinationInput } from './destinations.ts'
 import type { PhotoInput } from './photos.ts'
 import type { PingInput } from './pings.ts'
 import type { Field, JournalInput, StopInput, TripInput } from './trips.ts'
@@ -6,7 +7,7 @@ import { json } from '@sveltejs/kit'
 import { eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { db } from './db/index.ts'
-import { dayTripPins, dayTrips, journalEntries, photos, pings, stops, trips } from './db/schema.ts'
+import { dayTripPins, dayTrips, destinations, journalEntries, photos, pings, stops, trips } from './db/schema.ts'
 import { ValidationError } from './trips.ts'
 
 export type Value = string | number | boolean | null
@@ -47,6 +48,20 @@ export const PING_FIELDS = [
   'tripId',
   'stopId',
 ] as const satisfies readonly (keyof PingInput)[]
+export const DESTINATION_FIELDS = [
+  'name',
+  'country',
+  'lat',
+  'lng',
+  'note',
+  'visibility',
+] as const satisfies readonly (keyof DestinationInput)[]
+export const PLAN_TRIP_FIELDS = [
+  'title',
+  'startDate',
+  'endDate',
+  'visibility',
+] as const satisfies readonly (keyof TripInput)[]
 
 const t = createT('en')
 
@@ -199,3 +214,4 @@ export const photoById = (id: number) => found(db.select().from(photos).where(eq
 export const dayTripById = (id: number) => found(db.select().from(dayTrips).where(eq(dayTrips.id, id)).get())
 export const pinById = (id: number) => found(db.select().from(dayTripPins).where(eq(dayTripPins.id, id)).get())
 export const pingById = (id: number) => found(db.select().from(pings).where(eq(pings.id, id)).get())
+export const destinationById = (id: number) => found(db.select().from(destinations).where(eq(destinations.id, id)).get())

@@ -208,6 +208,7 @@ export const de: Messages = {
         journal: 'Tagebuch',
         photos: 'Fotos',
         ping: 'Ping',
+        destination: 'Irgendwann',
       },
     },
     pings: {
@@ -224,6 +225,27 @@ export const de: Messages = {
         note: 'Notiz (optional)',
         pingedAt: 'Wann',
         trip: 'Reise (optional)',
+      },
+    },
+    someday: {
+      title: 'Irgendwann',
+      new: 'Ort hinzufügen',
+      create: 'Hinzufügen',
+      all: 'Alle Orte',
+      empty: 'Noch nichts auf der Liste.',
+      coordinatesHint: 'Lass die Koordinaten leer, dann schlag ich den Ort nach.',
+      planned: 'Geplant:',
+      notPlanned: 'Noch nicht geplant',
+      plan: 'Planen',
+      existingTrip: 'Mit einer Reise, die es schon gibt',
+      newTrip: 'Mit einer neuen Reise',
+      link: 'Verknüpfen',
+      createTrip: 'Reise anlegen',
+      fields: {
+        name: 'Ort',
+        country: 'Land (optional)',
+        note: 'Notiz (optional)',
+        trip: 'Reise',
       },
     },
     requests: {
@@ -272,6 +294,7 @@ export const de: Messages = {
     pinNeedsCoordinates: 'Ein Pin braucht Koordinaten. Den Ort hab ich nicht gefunden, also trag sie selbst ein.',
     dayTripNotFound: 'Diesen Tagesausflug hab ich nicht gefunden.',
     pinNotFound: 'Diesen Pin hab ich nicht gefunden.',
+    destinationNotFound: 'Diesen Ort hab ich nicht gefunden.',
   },
   email: {
     login: {
@@ -290,6 +313,7 @@ export const de: Messages = {
       photo: 'Ein neues Foto',
       photos: '{count} neue Fotos',
       ping: 'Eingecheckt in {place}',
+      destination: 'Ich reise nach {name}',
       checkIns: 'Check-ins',
     },
   },

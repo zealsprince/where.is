@@ -1,0 +1,96 @@
+import type { Locale } from '#lib/i18n/index.ts'
+import type { PlanTarget } from '#lib/server/commands.ts'
+import type { Actions, PageServerLoad } from './$types'
+import { fail } from '@sveltejs/kit'
+import { desc } from 'drizzle-orm'
+import { createT } from '#lib/i18n/index.ts'
+import { createDestinationCommand, planDestinationCommand, updateDestinationCommand } from '#lib/server/commands.ts'
+import { db } from '#lib/server/db/index.ts'
+import { trips } from '#lib/server/db/schema.ts'
+import { deleteDestination, listDestinations } from '#lib/server/destinations.ts'
+import { attempt, fields } from '#lib/server/form.ts'
+
+const DESTINATION_FIELDS = [
+  'name',
+  'country',
+  'lat',
+  'lng',
+  'note',
+  'visibility',
+] as const
+
+const PLAN_FIELDS = [
+  'tripId',
+  'startDate',
+  'endDate',
+  'visibility',
+] as const
+
+export const load: PageServerLoad = () => {
+  return {
+    destinations: listDestinations(db),
+    trips: db.select({ id: trips.id, title: trips.title }).from(trips).orderBy(desc(trips.startDate)).all(),
+  }
+}
+
+function notFound(locale: Locale, scope: string) {
+  return fail(404, {
+    scope,
+    error: createT(locale)('errors.destinationNotFound'),
+  })
+}
+
+export const actions: Actions = {
+  create: async ({ request, locals }) => {
+    const values = fields(await request.formData(), DESTINATION_FIELDS)
+    const created = await attempt(locals.locale, 'newDestination', values, () => createDestinationCommand(db, values))
+    if (!created.ok)
+      return created.failure
+
+    return { scope: 'newDestination', saved: true, geocodeFailed: created.result.geocodeFailed }
+  },
+  update: async ({ request, locals }) => {
+    const form = await request.formData()
+    const scope = `destination-${form.get('id')}`
+    const values = fields(form, DESTINATION_FIELDS)
+    const updated = await attempt(locals.locale, scope, values, () => updateDestinationCommand(db, Number(form.get('id')), values))
+    if (!updated.ok)
+      return updated.failure
+
+    return updated.result.destination
+      ? { scope, saved: true, geocodeFailed: updated.result.geocodeFailed }
+      : notFound(locals.locale, scope)
+  },
+  delete: async ({ request, locals }) => {
+    const form = await request.formData()
+    if (!deleteDestination(db, Number(form.get('id'))))
+      return notFound(locals.locale, `destination-${form.get('id')}`)
+  },
+  plan: async ({ request, locals }) => {
+    const form = await request.formData()
+    const scope = `plan-${form.get('id')}`
+    const values = fields(form, PLAN_FIELDS)
+
+    // The existing-trip form sends a tripId, the new-trip form doesn't
+    const target: PlanTarget = form.has('tripId')
+      ? {
+          tripId: Number(values.tripId),
+        }
+      : {
+          trip: {
+            title: null,
+            startDate: values.startDate,
+            endDate: values.endDate,
+            visibility: values.visibility,
+          },
+        }
+
+    const planned = await attempt(locals.locale, scope, values, () => planDestinationCommand(db, Number(form.get('id')), target))
+    if (!planned.ok)
+      return planned.failure
+
+    return planned.result
+      ? { scope, saved: true, geocodeFailed: planned.result.geocodeFailed }
+      : notFound(locals.locale, scope)
+  },
+}

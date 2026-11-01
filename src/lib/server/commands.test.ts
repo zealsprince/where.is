@@ -1,7 +1,9 @@
+import type { Email } from './email.ts'
 import type { Place } from './geocode.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { asc, eq } from 'drizzle-orm'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -9,16 +11,21 @@ import {
   addJournalEntryCommand,
   addPhotosCommand,
   addStopCommand,
+  createDestinationCommand,
   createPingCommand,
   createTripCommand,
+  planDestinationCommand,
+  updateDestinationCommand,
   updateTripCommand,
 } from './commands.ts'
 import { addDayTrip } from './daytrips.ts'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
-import { notifications, users } from './db/schema.ts'
+import { notifications, stops, users } from './db/schema.ts'
+import { createDestination } from './destinations.ts'
+import { processOutbox } from './notifications.ts'
 import { createLocalStorage } from './storage/client.ts'
-import { follow } from './subscriptions.ts'
+import { follow, followDestination } from './subscriptions.ts'
 import { addStop, createTrip, ValidationError } from './trips.ts'
 
 vi.mock('$app/env/private', () => ({
@@ -239,5 +246,178 @@ describe('createPingCommand', () => {
   it('stays quiet when notify is off', async () => {
     await createPingCommand(db, { place: 'Porto', lat: '41.15', lng: '-8.61' }, { notify: false })
     expect(outbox()).toEqual([])
+  })
+})
+
+describe('createDestinationCommand', () => {
+  it('fills the coordinates and country from the geocoder', async () => {
+    const { queries, geocode } = geocoder({ lat: 60.17, lng: 24.94, country: 'Finland' })
+    const { destination, geocodeFailed } = await createDestinationCommand(db, { name: 'Helsinki', lat: '', lng: '' }, { geocode })
+
+    expect(queries).toEqual(['Helsinki'])
+    expect(destination).toMatchObject({
+      name: 'Helsinki',
+      country: 'Finland',
+      lat: 60.17,
+      lng: 24.94,
+      visibility: 'public',
+      tripId: null,
+    })
+    expect(geocodeFailed).toBe(false)
+  })
+
+  it('saves it without coordinates when the geocoder finds nothing', async () => {
+    const { geocode } = geocoder(null)
+    const { destination, geocodeFailed } = await createDestinationCommand(db, { name: 'Somewhere', country: 'Finland' }, { geocode })
+
+    expect(destination).toMatchObject({ lat: null, lng: null, country: 'Finland' })
+    expect(geocodeFailed).toBe(true)
+  })
+
+  it('refuses a missing name and half a coordinate', async () => {
+    const { geocode } = geocoder(null)
+
+    await expect(createDestinationCommand(db, { name: ' ' }, { geocode })).rejects.toMatchObject({ key: 'errors.nameRequired' })
+    await expect(createDestinationCommand(db, { name: 'Helsinki', lat: '60', lng: '' }, { geocode })).rejects.toMatchObject({ key: 'errors.invalidCoordinates' })
+    await expect(createDestinationCommand(db, { name: 'Helsinki', lat: '91', lng: '24' }, { geocode })).rejects.toMatchObject({ key: 'errors.invalidCoordinates' })
+  })
+})
+
+describe('updateDestinationCommand', () => {
+  it('looks the place up again only once the coordinates are cleared', async () => {
+    const helsinki = createDestination(db, { name: 'Helsinki', lat: 60.17, lng: 24.94 })
+    const { queries, geocode } = geocoder({ lat: 60.45, lng: 22.27, country: 'Finland' })
+
+    const kept = await updateDestinationCommand(db, helsinki.id, {
+      name: 'Helsinki',
+      lat: 60.17,
+      lng: 24.94,
+      note: 'Sauna',
+    }, { geocode })
+    expect(queries).toEqual([])
+    expect(kept.destination).toMatchObject({ note: 'Sauna', lat: 60.17 })
+
+    const moved = await updateDestinationCommand(db, helsinki.id, { name: 'Turku', lat: null, lng: null }, { geocode })
+    expect(queries).toEqual(['Turku'])
+    expect(moved.destination).toMatchObject({
+      name: 'Turku',
+      lat: 60.45,
+      lng: 22.27,
+      country: 'Finland',
+    })
+  })
+
+  it('comes back empty for an unknown destination', async () => {
+    const { geocode } = geocoder(null)
+    expect((await updateDestinationCommand(db, 999, { name: 'Nowhere', lat: 1, lng: 1 }, { geocode })).destination).toBeUndefined()
+  })
+})
+
+describe('planDestinationCommand', () => {
+  let followerId: number
+  let helsinki: ReturnType<typeof createDestination>
+
+  beforeEach(() => {
+    followerId = db.insert(users).values({ email: 'sam@example.com' }).returning().get().id
+    helsinki = createDestination(db, {
+      name: 'Helsinki',
+      country: 'Finland',
+      lat: 60.17,
+      lng: 24.94,
+    })
+    followDestination(db, followerId, helsinki.id)
+  })
+
+  const queued = () => db.select({
+    email: users.email,
+    kind: notifications.kind,
+    tripId: notifications.tripId,
+    refId: notifications.refId,
+  })
+    .from(notifications)
+    .innerJoin(users, eq(users.id, notifications.userId))
+    .orderBy(asc(notifications.id))
+    .all()
+
+  it('creates a trip with one stop there, then tells everyone once', async () => {
+    const { geocode, queries } = geocoder(null)
+    const planned = await planDestinationCommand(db, helsinki.id, {
+      trip: { title: '', startDate: '2027-06-01' },
+    }, { geocode })
+
+    expect(queries).toEqual([])
+    expect(planned?.trip).toMatchObject({ title: 'Helsinki', startDate: '2027-06-01', visibility: 'guests' })
+    expect(planned?.destination.tripId).toBe(planned?.trip.id)
+    expect(db.select().from(stops).all()).toEqual([
+      expect.objectContaining({
+        tripId: planned?.trip.id,
+        name: 'Helsinki',
+        country: 'Finland',
+        lat: 60.17,
+        lng: 24.94,
+      }),
+    ])
+
+    // The guest follows everything, so they get the trip and not the destination as well
+    expect(queued()).toEqual([
+      {
+        email: 'guest@example.com',
+        kind: 'trip',
+        tripId: planned?.trip.id,
+        refId: null,
+      },
+      {
+        email: 'sam@example.com',
+        kind: 'destination',
+        tripId: planned?.trip.id,
+        refId: helsinki.id,
+      },
+    ])
+  })
+
+  it('links a trip I already have and stays quiet when notify is off', async () => {
+    const trip = createTripCommand(db, { title: 'Baltics', startDate: '2027-06-01' }, { notify: false })
+
+    const quiet = await planDestinationCommand(db, helsinki.id, { tripId: trip.id }, { notify: false })
+    expect(quiet?.destination.tripId).toBe(trip.id)
+    expect(queued()).toEqual([])
+
+    await planDestinationCommand(db, helsinki.id, { tripId: trip.id })
+    expect(queued()).toEqual([
+      {
+        email: 'sam@example.com',
+        kind: 'destination',
+        tripId: trip.id,
+        refId: helsinki.id,
+      },
+    ])
+    expect(db.select().from(stops).all()).toEqual([])
+  })
+
+  it('tells nobody about a private trip', async () => {
+    const trip = createTripCommand(db, { title: 'Secret', startDate: '2027-06-01', visibility: 'private' })
+    await planDestinationCommand(db, helsinki.id, { tripId: trip.id })
+    expect(queued()).toEqual([])
+  })
+
+  it('refuses an unknown trip and passes over an unknown destination', async () => {
+    await expect(planDestinationCommand(db, helsinki.id, { tripId: 999 })).rejects.toMatchObject({ key: 'errors.tripNotFound' })
+    expect(await planDestinationCommand(db, 999, {
+      trip: { title: 'x', startDate: '2027-06-01' },
+    })).toBeUndefined()
+  })
+
+  it('leads the digest with where I\'m going', async () => {
+    const trip = createTripCommand(db, { title: 'Baltics', startDate: '2027-06-01' }, { notify: false })
+    await planDestinationCommand(db, helsinki.id, { tripId: trip.id })
+
+    const sent: Email[] = []
+    await processOutbox(db, async (email) => {
+      sent.push(email)
+      return { error: null }
+    }, { force: true })
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0].text).toContain('Baltics\n- I\'m going to Helsinki\nhttps://where.example/trips/baltics')
   })
 })

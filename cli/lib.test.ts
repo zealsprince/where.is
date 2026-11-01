@@ -153,6 +153,65 @@ describe('plan', () => {
     })
   })
 
+  it('tells the someday list apart from someday add', () => {
+    expect(planned(['someday'])).toEqual({ method: 'GET', path: '/someday' })
+    expect(planned([
+      'someday',
+      'add',
+      '--name',
+      'Helsinki',
+      '--lat',
+      '60.17',
+      '--lng',
+      '24.94',
+    ])).toEqual({
+      method: 'POST',
+      path: '/someday',
+      body: { name: 'Helsinki', lat: 60.17, lng: 24.94 },
+    })
+  })
+
+  it('plans a destination into a trip that\'s already there', () => {
+    expect(planned([
+      'someday',
+      'plan',
+      '4',
+      '--trip',
+      'baltics-2027',
+    ])).toEqual({
+      method: 'POST',
+      path: '/someday/4/plan',
+      body: { tripSlug: 'baltics-2027' },
+    })
+  })
+
+  it('plans a destination into a new trip, quietly', () => {
+    expect(planned([
+      'someday',
+      'plan',
+      '4',
+      '--start-date',
+      '2027-06-01',
+      '--end-date',
+      '2027-06-10',
+      '--title',
+      'Finland',
+      '--visibility',
+      'public',
+      '--quiet',
+    ])).toEqual({
+      method: 'POST',
+      path: '/someday/4/plan',
+      body: {
+        startDate: '2027-06-01',
+        endDate: '2027-06-10',
+        title: 'Finland',
+        visibility: 'public',
+        notify: false,
+      },
+    })
+  })
+
   it('plans a Flighty draft with its defaults', () => {
     expect(plan(['draft', 'flighty', 'export.csv'])).toEqual({
       kind: 'draft',
@@ -233,6 +292,22 @@ describe('plan', () => {
       ],
       ['import'],
       ['import', 'a.json', '--quiet'],
+      [
+        'someday',
+        'plan',
+        'helsinki',
+        '--trip',
+        'x',
+      ],
+      [
+        'someday',
+        'plan',
+        '4',
+        '--trip-slug',
+        'x',
+      ],
+      ['someday', 'add', '--quiet'],
+      ['someday', 'list'],
     ])
       expect(plan(argv).kind).toBe('usage')
   })

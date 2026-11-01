@@ -1,10 +1,14 @@
+import { eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { db } from '#lib/server/db/index.ts'
 import { runMigrations } from '#lib/server/db/migrate.ts'
-import { notifications, pings, trips, users } from '#lib/server/db/schema.ts'
+import { destinations, notifications, pings, stops as stopRows, trips, users } from '#lib/server/db/schema.ts'
 import { geocode } from '#lib/server/geocode.ts'
-import { follow } from '#lib/server/subscriptions.ts'
+import { follow, followDestination } from '#lib/server/subscriptions.ts'
+import * as somedayList from './someday/+server.ts'
+import * as someday from './someday/[id]/+server.ts'
+import * as somedayPlan from './someday/[id]/plan/+server.ts'
 import * as stop from './stops/[id]/+server.ts'
 import * as stopMove from './stops/[id]/move/+server.ts'
 import * as tripList from './trips/+server.ts'
@@ -27,6 +31,7 @@ vi.mock('#lib/server/geocode.ts', () => ({
 }))
 
 let owner: ReturnType<typeof ensureOwner>
+let follower: typeof users.$inferSelect
 
 beforeAll(() => {
   runMigrations(db)
@@ -35,12 +40,14 @@ beforeAll(() => {
   // Following everything puts the guest on the list, so anything that notifies shows up in the outbox
   const guest = db.insert(users).values({ email: 'guest@example.com' }).returning().get()
   follow(db, guest.id, null)
+  follower = db.insert(users).values({ email: 'sam@example.com' }).returning().get()
 })
 
 beforeEach(() => {
   db.delete(notifications).run()
   db.delete(pings).run()
   db.delete(trips).run()
+  db.delete(destinations).run()
   vi.mocked(geocode).mockClear()
 })
 
@@ -232,5 +239,130 @@ describe('stops', () => {
     expect((await call(stop.DELETE, {
       id: String(first.body.id),
     })).status).toBe(204)
+  })
+})
+
+describe('someday', () => {
+  const helsinki = {
+    name: 'Helsinki',
+    country: 'Finland',
+    lat: 60.17,
+    lng: 24.94,
+  }
+
+  const queued = () => db.select({ email: users.email, kind: notifications.kind })
+    .from(notifications)
+    .innerJoin(users, eq(users.id, notifications.userId))
+    .all()
+
+  it('creates a destination and lists it', async () => {
+    const created = await read(await call(somedayList.POST, {}, { ...helsinki, note: 'Sauna' }))
+    expect(created.status).toBe(201)
+    expect(created.body).toMatchObject({
+      ...helsinki,
+      note: 'Sauna',
+      visibility: 'public',
+      tripId: null,
+      geocodeFailed: false,
+    })
+    expect(geocode).not.toHaveBeenCalled()
+
+    const listed = await read(await call(somedayList.GET))
+    expect(listed.body).toEqual([
+      expect.objectContaining({ id: created.body.id, name: 'Helsinki', tripSlug: null }),
+    ])
+
+    const missing = await read(await call(somedayList.POST, {}, { country: 'Finland' }))
+    expect(missing.status).toBe(400)
+    expect(missing.body.error).toBe('errors.nameRequired')
+  })
+
+  it('patches only the fields sent and deletes', async () => {
+    const created = await read(await call(somedayList.POST, {}, helsinki))
+    const id = String(created.body.id)
+
+    const patched = await read(await call(someday.PATCH, { id }, { note: 'Midsummer', visibility: 'guests' }))
+    expect(patched.status).toBe(200)
+    expect(patched.body).toMatchObject({ ...helsinki, note: 'Midsummer', visibility: 'guests' })
+
+    expect((await call(someday.DELETE, { id })).status).toBe(204)
+    expect(db.select().from(destinations).all()).toEqual([])
+  })
+
+  it('plans a new trip with one stop there and tells the destination\'s followers', async () => {
+    const created = await read(await call(somedayList.POST, {}, helsinki))
+    followDestination(db, follower.id, created.body.id)
+
+    const planned = await read(await call(somedayPlan.POST, {
+      id: String(created.body.id),
+    }, { startDate: '2027-06-01' }))
+    expect(planned.status).toBe(200)
+    expect(planned.body).toMatchObject({
+      id: created.body.id,
+      tripId: planned.body.trip.id,
+      trip: {
+        title: 'Helsinki',
+        slug: 'helsinki',
+        startDate: '2027-06-01',
+        visibility: 'guests',
+      },
+      geocodeFailed: false,
+    })
+    expect(db.select().from(stopRows).all()).toEqual([
+      expect.objectContaining({
+        tripId: planned.body.trip.id,
+        name: 'Helsinki',
+        lat: 60.17,
+        lng: 24.94,
+        position: 1,
+      }),
+    ])
+
+    // The guest follows everything, so they hear about the trip and not the destination on top
+    expect(queued()).toEqual([
+      { email: 'guest@example.com', kind: 'trip' },
+      { email: 'sam@example.com', kind: 'destination' },
+    ])
+  })
+
+  it('plans with a trip that\'s already there', async () => {
+    await call(trip.PUT, { slug: 'baltics' }, { title: 'Baltics', startDate: '2027-06-01', notify: false })
+    const created = await read(await call(somedayList.POST, {}, helsinki))
+    followDestination(db, follower.id, created.body.id)
+
+    const planned = await read(await call(somedayPlan.POST, {
+      id: String(created.body.id),
+    }, { tripSlug: 'baltics' }))
+    expect(planned.status).toBe(200)
+    expect(planned.body).toMatchObject({
+      trip: { slug: 'baltics' },
+      geocodeFailed: false,
+    })
+    expect(planned.body.tripId).toBe(planned.body.trip.id)
+    expect(db.select().from(stopRows).all()).toEqual([])
+    expect(queued()).toEqual([
+      { email: 'sam@example.com', kind: 'destination' },
+    ])
+
+    const listed = await read(await call(somedayList.GET))
+    expect(listed.body).toEqual([
+      expect.objectContaining({ tripSlug: 'baltics', tripTitle: 'Baltics' }),
+    ])
+
+    const unknown = await read(await call(somedayPlan.POST, {
+      id: String(created.body.id),
+    }, { tripSlug: 'nowhere' }))
+    expect(unknown.status).toBe(400)
+    expect(unknown.body.error).toBe('errors.tripNotFound')
+    expect((await call(somedayPlan.POST, {
+      id: String(created.body.id),
+    }, { tripSlug: 'baltics', startDate: '2027-06-01' })).status).toBe(400)
+  })
+
+  it('answers 404 for an unknown destination', async () => {
+    expect((await call(someday.PATCH, { id: '999' }, { note: 'x' })).status).toBe(404)
+    expect((await call(someday.PATCH, { id: 'abc' }, { note: 'x' })).status).toBe(404)
+    expect((await call(someday.DELETE, { id: '999' })).status).toBe(404)
+    expect((await call(somedayPlan.POST, { id: '999' }, { startDate: '2027-06-01' })).status).toBe(404)
   })
 })

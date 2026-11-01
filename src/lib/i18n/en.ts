@@ -206,6 +206,7 @@ export const en = {
         journal: 'Journal',
         photos: 'Photos',
         ping: 'Ping',
+        destination: 'Someday',
       },
     },
     pings: {
@@ -222,6 +223,27 @@ export const en = {
         note: 'Note (optional)',
         pingedAt: 'When',
         trip: 'Trip (optional)',
+      },
+    },
+    someday: {
+      title: 'Someday',
+      new: 'Add a place',
+      create: 'Add',
+      all: 'All places',
+      empty: 'Nothing on the list yet.',
+      coordinatesHint: 'Leave the coordinates empty and I\'ll look the place up.',
+      planned: 'Planned:',
+      notPlanned: 'Not planned yet',
+      plan: 'Plan it',
+      existingTrip: 'With a trip I already have',
+      newTrip: 'With a new trip',
+      link: 'Link',
+      createTrip: 'Create trip',
+      fields: {
+        name: 'Place',
+        country: 'Country (optional)',
+        note: 'Note (optional)',
+        trip: 'Trip',
       },
     },
     requests: {
@@ -270,6 +292,7 @@ export const en = {
     pinNeedsCoordinates: 'A pin needs coordinates. I couldn\'t find that place, so add them by hand.',
     dayTripNotFound: 'I couldn\'t find that day trip.',
     pinNotFound: 'I couldn\'t find that pin.',
+    destinationNotFound: 'I couldn\'t find that place.',
   },
   email: {
     login: {
@@ -288,6 +311,7 @@ export const en = {
       photo: 'One new photo',
       photos: '{count} new photos',
       ping: 'Checked in at {place}',
+      destination: 'I\'m going to {name}',
       checkIns: 'Check-ins',
     },
   },

@@ -61,6 +61,8 @@ interface Command {
   args: Arg[]
   path: (args: string[]) => string
   fields?: readonly string[]
+  // A flag name that isn't the field in kebab-case
+  flags?: Record<string, string>
   notify?: boolean
   multipart?: boolean
 }
@@ -104,6 +106,21 @@ const PING_FIELDS = [
   'pingedAt',
   'tripId',
   'stopId',
+]
+const DESTINATION_FIELDS = [
+  'name',
+  'country',
+  'lat',
+  'lng',
+  'note',
+  'visibility',
+]
+const PLAN_FIELDS = [
+  'tripSlug',
+  'title',
+  'startDate',
+  'endDate',
+  'visibility',
 ]
 
 const PHOTO_TYPES: Record<string, string> = {
@@ -250,6 +267,26 @@ const COMMANDS: Record<string, Command> = {
   },
   'ping patch': update('ping', 'pings', PING_FIELDS),
   'ping delete': remove('ping', 'pings'),
+
+  'someday': get('someday', '/someday'),
+  'someday add': {
+    usage: 'someday add [flags]',
+    method: 'POST',
+    args: [],
+    path: () => '/someday',
+    fields: DESTINATION_FIELDS,
+  },
+  'someday patch': update('someday', 'someday', DESTINATION_FIELDS),
+  'someday delete': remove('someday', 'someday'),
+  'someday plan': {
+    usage: 'someday plan <id> --trip <slug> | --start-date <date> [flags]',
+    method: 'POST',
+    args: ['id'],
+    path: ([id]) => `/someday/${id}/plan`,
+    fields: PLAN_FIELDS,
+    flags: { tripSlug: 'trip' },
+    notify: true,
+  },
 }
 
 const API_USAGE = 'api <method> <path> [--json <object>]'
@@ -273,8 +310,12 @@ Flags are the API fields in kebab-case:
   daytrip  --title --date --note
   pin      --name --lat --lng --note
   ping     --place --country --lat --lng --note --visibility --pinged-at --trip-id --stop-id
+  someday  --name --country --lat --lng --note --visibility
+  plan     --trip <slug> for a trip that's already there, or --title --start-date --end-date --visibility
+           for a new one with a single stop at the place. The title defaults to the place's name.
 
-  --quiet          Don't tell followers. Works on trip put, trip patch, entry add, photo add and ping add.
+  --quiet          Don't tell followers. Works on trip put, trip patch, entry add, photo add, ping add
+                   and someday plan.
   --json <object>  Merges a raw JSON body into any add, put or patch. Flags win over it.
 
 An empty flag sends null, so a patch can clear a field with --note ''.
@@ -304,6 +345,10 @@ function usage(message: string, line?: string): Plan {
 
 function kebab(field: string) {
   return field.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)
+}
+
+function flagOf(command: Command, field: string) {
+  return command.flags?.[field] ?? kebab(field)
 }
 
 function numeric(field: string) {
@@ -336,7 +381,7 @@ function buildBody(command: Command, values: Record<string, string | boolean | u
   }
 
   for (const field of command.fields ?? []) {
-    const flag = kebab(field)
+    const flag = flagOf(command, field)
     const value = values[flag]
     if (typeof value !== 'string')
       continue
@@ -512,10 +557,10 @@ export function plan(argv: string[]): Plan {
   if (noun === 'import')
     return planImport(argv.slice(1))
 
-  // A one word command like `trips` takes no verb, so I look that up first.
-  const name = Object.hasOwn(COMMANDS, noun)
-    ? noun
-    : `${noun} ${verb}`
+  // Two words win, so `someday add` isn't read as the `someday` list with a stray word.
+  const name = Object.hasOwn(COMMANDS, `${noun} ${verb}`)
+    ? `${noun} ${verb}`
+    : noun
   if (!Object.hasOwn(COMMANDS, name))
     return usage(`Unknown command: ${argv.slice(0, 2).join(' ')}`)
 
@@ -525,7 +570,7 @@ export function plan(argv: string[]): Plan {
     help: { type: 'boolean' },
   }
   for (const field of command.fields ?? [])
-    options[kebab(field)] = { type: 'string' }
+    options[flagOf(command, field)] = { type: 'string' }
 
   if (command.fields)
     options.json = { type: 'string' }

@@ -1,11 +1,12 @@
 import type { Db } from './db/client.ts'
-import type { Notification, Ping, Trip, User } from './db/schema.ts'
+import type { Destination, Notification, Ping, Trip, User } from './db/schema.ts'
 import type { Email } from './email.ts'
 import { ORIGIN } from '$app/env/private'
 import { and, asc, eq, inArray, isNull, lt, ne, or } from 'drizzle-orm'
 import { createT, DEFAULT_LOCALE, formatDate } from '#lib/i18n/index.ts'
-import { journalEntries, notifications, pings, subscriptions, trips, users } from './db/schema.ts'
+import { destinations, journalEntries, notifications, pings, subscriptions, trips, users } from './db/schema.ts'
 import { sendEmail } from './email.ts'
+import { destinationFollowerIds } from './subscriptions.ts'
 import { pingVisibleTo, visibleVisibilities } from './visibility.ts'
 
 export const DEBOUNCE_MS = 5 * 60 * 1000
@@ -21,6 +22,8 @@ export interface EnqueueInput {
   count?: number
 }
 
+const everything = and(isNull(subscriptions.tripId), isNull(subscriptions.destinationId))
+
 // Without a trip only the everything-followers are asked, and a ping has to pass its own visibility too
 export function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId: number | null, pingVisibility?: Trip['visibility']): User[] {
   const trip = tripId === null
@@ -34,8 +37,8 @@ export function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId:
     .innerJoin(users, eq(users.id, subscriptions.userId))
     .where(and(
       tripId === null
-        ? isNull(subscriptions.tripId)
-        : or(eq(subscriptions.tripId, tripId), isNull(subscriptions.tripId)),
+        ? everything
+        : or(eq(subscriptions.tripId, tripId), everything),
       ne(users.role, 'owner'),
     ))
     .orderBy(asc(users.id))
@@ -49,6 +52,32 @@ export function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId:
 
 // Unsent rows that still get retried, the ones that gave up stay unsent for admin to see
 const pending = and(isNull(notifications.sentAt), lt(notifications.attempts, MAX_ATTEMPTS))
+
+// Everyone following everything hears about the trip itself, so a destination row would only say it twice
+export function destinationRecipientsFor(db: Pick<Db, 'select'>, destinationId: number, tripId: number): User[] {
+  const trip = db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId)).get()
+  if (!trip)
+    return []
+
+  const told = new Set([
+    ...db.select({ userId: subscriptions.userId }).from(subscriptions).where(everything).all(),
+    ...db.select({ userId: notifications.userId })
+      .from(notifications)
+      .where(and(pending, eq(notifications.tripId, tripId), eq(notifications.kind, 'trip')))
+      .all(),
+  ].map(row => row.userId))
+
+  const ids = destinationFollowerIds(db, destinationId).filter(id => !told.has(id))
+  if (!ids.length)
+    return []
+
+  return db.select()
+    .from(users)
+    .where(and(inArray(users.id, ids), ne(users.role, 'owner')))
+    .orderBy(asc(users.id))
+    .all()
+    .filter(user => visibleVisibilities(user).includes(trip.visibility))
+}
 
 export function enqueue(db: Db, { kind, tripId, refId = null, count = 1 }: EnqueueInput) {
   return db.transaction((tx) => {
@@ -99,6 +128,24 @@ export function enqueuePing(db: Db, ping: Pick<Ping, 'id' | 'tripId' | 'visibili
   })
 }
 
+export function enqueueDestination(db: Db, { id, tripId }: Pick<Destination, 'id' | 'tripId'>) {
+  if (tripId === null)
+    return 0
+
+  return db.transaction((tx) => {
+    const recipients = destinationRecipientsFor(tx, id, tripId)
+    for (const user of recipients) {
+      tx.insert(notifications).values({
+        userId: user.id,
+        kind: 'destination',
+        tripId,
+        refId: id,
+      }).run()
+    }
+    return recipients.length
+  })
+}
+
 export function notifyTripPublished(db: Db, trip: Pick<Trip, 'id' | 'visibility'>) {
   if (trip.visibility === 'private')
     return 0
@@ -111,13 +158,15 @@ interface Item {
   trip: Pick<Trip, 'id' | 'slug' | 'title' | 'visibility'> | null
   entry: { title: string | null, date: string } | null
   ping: Pick<Ping, 'place' | 'note'> | null
+  destination: Pick<Destination, 'name'> | null
 }
 
 const KIND_ORDER: Record<Notification['kind'], number> = {
-  trip: 0,
-  journal: 1,
-  photos: 2,
-  ping: 3,
+  destination: 0,
+  trip: 1,
+  journal: 2,
+  photos: 3,
+  ping: 4,
 }
 
 function digest(user: User, items: Item[]): Email {
@@ -139,13 +188,15 @@ function digest(user: User, items: Item[]): Email {
     const { trip } = group[0]
     const lines = group
       .toSorted((a, b) => KIND_ORDER[a.row.kind] - KIND_ORDER[b.row.kind] || a.row.id - b.row.id)
-      .map(({ row, entry, ping }) => {
+      .map(({ row, entry, ping, destination }) => {
         if (row.kind === 'ping') {
           const line = t('email.digest.ping', { place: ping!.place })
           return ping!.note
             ? `${line}\n${ping!.note.split('\n').map(part => `  ${part}`).join('\n')}`
             : line
         }
+        if (row.kind === 'destination')
+          return t('email.digest.destination', { name: destination!.name })
         if (row.kind === 'trip')
           return t('email.digest.trip', { title: trip!.title })
         if (row.kind === 'journal')
@@ -202,6 +253,14 @@ function itemsFor(db: Db, user: User, rows: Notification[]) {
         .all()
         .map(ping => [ping.id, ping])
     : [])
+  const destinationIds = refIds(rows, 'destination')
+  const destinationsById = new Map(destinationIds.length
+    ? db.select({ id: destinations.id, name: destinations.name })
+        .from(destinations)
+        .where(inArray(destinations.id, destinationIds))
+        .all()
+        .map(destination => [destination.id, destination])
+    : [])
 
   // A ping can have moved to another trip since, so its current trip is the one that counts
   const tripIds = new Set<number>()
@@ -235,10 +294,18 @@ function itemsFor(db: Db, user: User, rows: Notification[]) {
         ? tripsById.get(ping.tripId) ?? null
         : null
       // The ping got deleted or hidden since
-      if (!ping || !pingVisibleTo(user, { visibility: ping.visibility, tripVisibility: trip?.visibility ?? null }))
+      if (!ping || !pingVisibleTo(user, { visibility: ping.visibility, tripVisibility: trip?.visibility ?? null })) {
         stale.push(row.id)
-      else
-        items.push({ row, trip, entry: null, ping })
+      }
+      else {
+        items.push({
+          row,
+          trip,
+          entry: null,
+          ping,
+          destination: null,
+        })
+      }
       continue
     }
 
@@ -248,11 +315,22 @@ function itemsFor(db: Db, user: User, rows: Notification[]) {
     const entry = row.kind === 'journal'
       ? entries.get(row.refId ?? -1) ?? null
       : null
-    // The trip went private or the entry got deleted since
-    if (!trip || !visible.includes(trip.visibility) || (row.kind === 'journal' && !entry))
+    const destination = row.kind === 'destination'
+      ? destinationsById.get(row.refId ?? -1) ?? null
+      : null
+    // The trip went private or the entry or destination got deleted since
+    if (!trip || !visible.includes(trip.visibility) || (row.kind === 'journal' && !entry) || (row.kind === 'destination' && !destination)) {
       stale.push(row.id)
-    else
-      items.push({ row, trip, entry, ping: null })
+    }
+    else {
+      items.push({
+        row,
+        trip,
+        entry,
+        ping: null,
+        destination,
+      })
+    }
   }
   return { items, stale }
 }

@@ -101,6 +101,22 @@ export const pings = sqliteTable('pings', {
   index('pings_pinged_at_idx').on(table.pingedAt),
 ])
 
+export const destinations = sqliteTable('destinations', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  name: text().notNull(),
+  country: text(),
+  lat: real(),
+  lng: real(),
+  note: text(),
+  visibility: text({
+    enum: ['public', 'guests', 'private'],
+  }).notNull().default('public'),
+  // Set once I've planned a trip there
+  tripId: integer().references(() => trips.id, { onDelete: 'set null' }),
+  createdAt: text().notNull().default(now),
+  updatedAt: text().notNull().default(now),
+})
+
 export const users = sqliteTable('users', {
   id: integer().primaryKey({ autoIncrement: true }),
   email: text().notNull().unique(),
@@ -170,20 +186,29 @@ export const accessRequests = sqliteTable('access_requests', {
 export const subscriptions = sqliteTable('subscriptions', {
   id: integer().primaryKey({ autoIncrement: true }),
   userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
-  // Null follows every trip, SQLite lets more than one null through the unique index so the code keeps it to one
+  // Null here and on destinationId follows every trip. SQLite lets more than one null through the unique index so the code keeps it to one
   tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),
+  // Set on its own for a Someday place
+  destinationId: integer().references(() => destinations.id, { onDelete: 'cascade' }),
   createdAt: text().notNull().default(now),
 }, table => [
   uniqueIndex('subscriptions_user_trip_idx').on(table.userId, table.tripId),
+  uniqueIndex('subscriptions_user_destination_idx').on(table.userId, table.destinationId),
 ])
 
 export const notifications = sqliteTable('notifications', {
   id: integer().primaryKey({ autoIncrement: true }),
   userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
   kind: text({
-    enum: ['trip', 'journal', 'photos', 'ping'],
+    enum: [
+      'trip',
+      'journal',
+      'photos',
+      'ping',
+      'destination',
+    ],
   }).notNull(),
-  // Null for a ping without a trip
+  // Null for a ping without a trip. A destination row carries the planned trip here and the destination in refId
   tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),
   refId: integer(),
   count: integer().notNull().default(1),
@@ -207,6 +232,7 @@ export type JournalEntry = typeof journalEntries.$inferSelect
 export type NewJournalEntry = typeof journalEntries.$inferInsert
 export type Photo = typeof photos.$inferSelect
 export type Ping = typeof pings.$inferSelect
+export type Destination = typeof destinations.$inferSelect
 export type User = typeof users.$inferSelect
 export type Session = typeof sessions.$inferSelect
 export type Invite = typeof invites.$inferSelect

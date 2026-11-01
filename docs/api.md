@@ -26,11 +26,11 @@ Path ids are positive integers. Anything else is a 404.
 
 ## Notifications
 
-Creating a trip, a journal entry, photos or a ping tells followers, and so does a PUT or PATCH that takes a private trip visible. Send `"notify": false` in the body, or a `notify=false` field in a multipart upload, to stay quiet, which is what a backfill of old trips wants.
+Creating a trip, a journal entry, photos or a ping tells followers, and so does a PUT or PATCH that takes a private trip visible. Planning a Someday place tells the people following it. Send `"notify": false` in the body, or a `notify=false` field in a multipart upload, to stay quiet, which is what a backfill of old trips wants.
 
 ## Geocoding
 
-Creating a stop, pin or ping without `lat` and `lng` looks the place up by name, and the response carries `geocodeFailed`. A stop the lookup can't find is saved without coordinates and comes back with `geocodeFailed: true`. A pin or ping it can't find is refused with a 400.
+Creating a stop, pin or ping without `lat` and `lng` looks the place up by name, and the response carries `geocodeFailed`. A stop the lookup can't find is saved without coordinates and comes back with `geocodeFailed: true`. A pin or ping it can't find is refused with a 400. A Someday place works like a stop, on a create and on a PATCH that clears its coordinates.
 
 ## Responses
 
@@ -91,3 +91,15 @@ Errors are JSON:
 - `POST /api/pings`: `place`, `country`, `lat`, `lng`, `note`, `visibility`, `pingedAt`, `tripId`, `stopId`, `notify`. `pingedAt` is `YYYY-MM-DDTHH:MM` or a full ISO timestamp and defaults to now. Without a zone it's read in the server's time zone. `stopId` needs a `tripId` and has to be one of its stops. Answers with `geocodeFailed`.
 - `PATCH /api/pings/[id]`: the same fields except `notify`.
 - `DELETE /api/pings/[id]`
+
+### Someday
+
+Places I want to go without a date yet. `visibility` defaults to `public` here.
+
+- `GET /api/someday`: every place by name, with its `tripId`, `tripSlug` and `tripTitle` once it's planned.
+- `POST /api/someday`: `name`, `country`, `lat`, `lng`, `note`, `visibility`. Answers with `geocodeFailed`.
+- `PATCH /api/someday/[id]`: the same fields. Answers with `geocodeFailed`.
+- `DELETE /api/someday/[id]`
+- `POST /api/someday/[id]/plan`: either `tripSlug` for a trip that's already there, or `startDate`, `endDate`, `title` and `visibility` for a new one, plus `notify`. A new trip takes the place's name as its title unless `title` says otherwise, defaults to `guests`, and gets one stop at the place, looked up like any stop when the place has no coordinates. Answers 200 with the place, its `trip` and `geocodeFailed`. Sending `tripSlug` with new-trip fields is a 400, and so is a `tripSlug` that matches no trip.
+
+Planning tells the place's followers who can see the trip. A new trip also tells everyone following everything, the way creating one does, and they don't get the place on top of it. Linking a trip that's already there only tells the place's followers.

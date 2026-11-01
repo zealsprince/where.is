@@ -1,6 +1,7 @@
 import type { MessageKey } from '#lib/i18n/index.ts'
 import type { PinInput } from './daytrips.ts'
 import type { Db } from './db/client.ts'
+import type { DestinationInput } from './destinations.ts'
 import type { PhotoInput } from './photos.ts'
 import type { PingInput } from './pings.ts'
 import type { Storage } from './storage/client.ts'
@@ -9,11 +10,12 @@ import { Buffer } from 'node:buffer'
 import { eq } from 'drizzle-orm'
 import { addDayTripPin, dayTripBase } from './daytrips.ts'
 import { trips } from './db/schema.ts'
+import { createDestination, findDestination, planDestination, updateDestination } from './destinations.ts'
 import { geocode } from './geocode.ts'
-import { enqueue, enqueuePing, notifyTripPublished } from './notifications.ts'
+import { enqueue, enqueueDestination, enqueuePing, notifyTripPublished } from './notifications.ts'
 import { addPhoto } from './photos.ts'
 import { createPing } from './pings.ts'
-import { addJournalEntry, addStop, createTrip, updateTrip, ValidationError } from './trips.ts'
+import { addJournalEntry, addStop, createTrip, optional, updateTrip, ValidationError } from './trips.ts'
 
 export interface NotifyOptions {
   // Off for a scripted backfill, so old trips don't email followers
@@ -30,6 +32,9 @@ export interface PhotoFailure {
   name: string
   key: MessageKey
 }
+
+// Either a trip I already have, or a new one that gets a single stop at the destination
+export type PlanTarget = { tripId: number } | { trip: TripInput }
 
 function blank(value: Field | number) {
   return value === null || value === undefined || String(value).trim() === ''
@@ -133,4 +138,66 @@ export async function createPingCommand(db: Db, input: PingInput, { notify = tru
   if (notify)
     enqueuePing(db, ping)
   return { ping, geocodeFailed: place === null }
+}
+
+// Without coordinates a destination is saved anyway, like a stop, and geocodeFailed says so
+async function locateDestination(input: DestinationInput, find: typeof geocode) {
+  const place = await locate(input, input.name, input.country, find)
+  if (place && blank(input.country))
+    input.country = place.country ?? ''
+
+  return place
+}
+
+export async function createDestinationCommand(db: Db, input: DestinationInput, { geocode: find = geocode }: GeocodeOptions = {}) {
+  const place = await locateDestination(input, find)
+
+  return {
+    destination: createDestination(db, input),
+    geocodeFailed: place === null,
+  }
+}
+
+export async function updateDestinationCommand(db: Db, id: number, input: DestinationInput, { geocode: find = geocode }: GeocodeOptions = {}) {
+  const place = await locateDestination(input, find)
+
+  return {
+    destination: updateDestination(db, id, input),
+    geocodeFailed: place === null,
+  }
+}
+
+// The new trip is created quietly and announced only once its stop is in and the destination points at it,
+// so followers never get a link to an empty trip
+export async function planDestinationCommand(db: Db, id: number, target: PlanTarget, { notify = true, geocode: find = geocode }: NotifyOptions & GeocodeOptions = {}) {
+  const destination = findDestination(db, id)
+  if (!destination)
+    return undefined
+
+  if ('tripId' in target) {
+    const planned = planDestination(db, id, target.tripId)!
+    const trip = db.select().from(trips).where(eq(trips.id, target.tripId)).get()!
+
+    if (notify)
+      enqueueDestination(db, planned)
+    return { destination: planned, trip, geocodeFailed: false }
+  }
+
+  const trip = createTripCommand(db, {
+    ...target.trip,
+    title: optional(target.trip.title) ?? destination.name,
+  }, { notify: false })
+  const { geocodeFailed } = await addStopCommand(db, trip.id, {
+    name: destination.name,
+    country: destination.country,
+    lat: destination.lat,
+    lng: destination.lng,
+  }, { geocode: find })
+  const planned = planDestination(db, id, trip.id)!
+
+  if (notify) {
+    notifyTripPublished(db, trip)
+    enqueueDestination(db, planned)
+  }
+  return { destination: planned, trip, geocodeFailed }
 }
