@@ -2,6 +2,7 @@
   import type { LayoutProps } from './$types'
   import { resolve } from '$app/paths'
   import favicon from '#lib/assets/favicon.svg'
+  import Mark from '#lib/components/postal/Mark.svelte'
   import { setI18n } from '#lib/i18n/context.ts'
   import '../app.scss'
 
@@ -18,7 +19,9 @@
 
 <header class="site-header" bind:offsetHeight={headerHeight}>
   <div class="inner">
-    <a class="brand" href={resolve('/')}>where.is</a>
+    <a class="brand" href={resolve('/')} title="where.is">
+      <Mark label="where.is" class="mark" />
+    </a>
     <nav>
       <form class="locales" method="POST" action={resolve('/locale')} aria-label={t('nav.language')}>
         <button type="submit" name="locale" value="en" lang="en" disabled={data.locale === 'en'}>EN</button>
@@ -66,21 +69,21 @@
     padding: 0.6rem 1rem;
   }
 
+  // The mark leans like a stamp and straightens up under the pointer
   .brand {
     display: inline-block;
-    padding: 0.05rem 0.45rem;
-    border: 2px solid var(--stamp);
-    border-radius: 5px;
-    color: var(--stamp);
-    font-family: var(--font-type);
-    font-size: 1.35rem;
-    letter-spacing: 0.03em;
-    text-decoration: none;
-    rotate: -2deg;
+    color: var(--ink);
+    rotate: -6deg;
+    transition: rotate 160ms ease-out;
+
+    :global(.mark) {
+      display: block;
+      width: 2.1rem;
+      height: 2.1rem;
+    }
 
     &:hover {
-      background: var(--stamp);
-      color: var(--paper-light);
+      rotate: 0deg;
     }
   }
 
@@ -118,6 +121,12 @@
         color: var(--paper-light);
         opacity: 1;
       }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .brand {
+      transition: none;
     }
   }
 
