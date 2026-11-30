@@ -10,6 +10,7 @@
   import { MediaQuery } from 'svelte/reactivity'
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
+  import Passport from '#lib/components/Passport.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
@@ -113,6 +114,47 @@
     ? drawerWidth
     : 0)
 
+  // ── My passport ──
+
+  const countries = $derived(new Set(trips.flatMap(trip => trip.stops.flatMap(stop => stop.country ?? []))).size)
+
+  const passportFields = $derived([
+    {
+      label: t('passport.name'),
+      value: t('home.traveller'),
+      wide: true,
+    },
+    ...data.home
+      ? [
+          {
+            label: t('map.home'),
+            value: [data.home.name, data.home.country].filter(Boolean).join(', '),
+            country: data.home.country,
+            wide: true,
+          },
+        ]
+      : [],
+    {
+      label: t('passport.trips'),
+      value: String(trips.length),
+    },
+    {
+      label: t('passport.countries'),
+      value: String(countries),
+    },
+  ])
+
+  // With room beside the sidebar it lies tucked under the bottom edge of the map and slides out under the pointer.
+  // Without, it's the last thing in the list. Either way it steps aside while a trip is open
+  const roomy = new MediaQuery('min-width: 80rem')
+  // How much of it shows while tucked, which the map keeps its pins clear of. Matches --peek in the styles
+  const PEEK = 56
+  let pinned = $state(false)
+
+  const reserveBottom = $derived(roomy.current && !selected
+    ? PEEK
+    : 0)
+
   // A new trip starts at its top, wherever the list was scrolled to
   $effect(() => {
     void selected?.id
@@ -166,11 +208,37 @@
       someday={data.somedayPins}
       letPageScroll={!wide.current}
       {reserveLeft}
+      {reserveBottom}
       focus={selected?.id ?? null}
       {spot}
       onselect={pick}
     />
   </div>
+
+  {#snippet passport(compact: boolean)}
+    <Passport
+      {compact}
+      holder={t('home.traveller')}
+      fields={passportFields}
+      code={`${trips.length} trips ${countries} countries`}
+      {trips}
+      href={trip => tripHref(trip.slug)}
+      stay
+    />
+  {/snippet}
+
+  <!-- A pile of papers under the map's bottom edge. Hovering pulls it out, and the tab does the same for a
+       finger or a keyboard -->
+  <aside class="papers" class:pinned class:away={Boolean(selected)} inert={Boolean(selected)} style:--left="{reserveLeft}px" aria-label={t('passport.title')}>
+    <span class="sheet back torn" aria-hidden="true"></span>
+    <span class="sheet front torn" aria-hidden="true"></span>
+    <button type="button" class="pull" aria-expanded={pinned} onclick={() => pinned = !pinned}>
+      <span class="visually-hidden">{pinned
+        ? t('home.tuckPassport')
+        : t('home.pullPassport')}</span>
+    </button>
+    {@render passport(true)}
+  </aside>
 
   <aside class="drawer" bind:this={drawer} bind:offsetWidth={drawerWidth} aria-label={t('home.index')}>
     <button type="button" class="tab" aria-expanded={open} aria-controls="drawer-body" onclick={() => open = !open}>
@@ -355,7 +423,7 @@
           <ul class="trips plain-list">
             {#each group.trips as trip (trip.id)}
               <li>
-                <a class="trip" href={tripHref(trip.slug)} data-sveltekit-reset="false">
+                <a class="trip torn" href={tripHref(trip.slug)} data-sveltekit-reset="false">
                   <h3><span class="pin" style:--trip={trip.look.color} aria-hidden="true"></span>{trip.title}</h3>
                   {#if trip.summary}
                     <p class="summary">{trip.summary}</p>
@@ -419,6 +487,10 @@
             </ul>
           </section>
         {/if}
+
+        <section class="carried">
+          {@render passport(false)}
+        </section>
       {/if}
     </div>
   </aside>
@@ -476,12 +548,25 @@
       left: 0;
       z-index: 3;
       width: min(25rem, 44vw);
-      border-right: 1.5px dashed var(--line);
-      background-color: var(--paper);
-      background-image: linear-gradient(rgb(243 234 216 / 50%), rgb(243 234 216 / 50%)), var(--grain-paper);
-      background-size: auto, 512px;
-      box-shadow: 8px 0 24px -12px rgb(31 58 95 / 40%);
       transition: translate 260ms ease;
+
+      // The sidebar is a folded map laid over the real one. Its paper hangs past the top, bottom and left, so
+      // the only torn edge in view is the one that runs down the map, and two creases cross it where it was
+      // folded in three
+      &::before {
+        content: '';
+        position: absolute;
+        inset: -1rem 0 -1rem -1rem;
+        z-index: -1;
+        background-color: var(--paper);
+        background-image:
+          linear-gradient(to bottom, transparent calc(34% - 2px), rgb(107 79 58 / 13%) calc(34% - 1px), rgb(255 255 255 / 45%) 34%, transparent calc(34% + 2px)),
+          linear-gradient(to bottom, transparent calc(67% - 2px), rgb(107 79 58 / 13%) calc(67% - 1px), rgb(255 255 255 / 45%) 67%, transparent calc(67% + 2px)),
+          linear-gradient(rgb(243 234 216 / 50%), rgb(243 234 216 / 50%)),
+          var(--grain-paper);
+        background-size: auto, auto, auto, 512px;
+        filter: url('#deckle') drop-shadow(1px 0 0 rgb(107 79 58 / 22%)) drop-shadow(8px 0 12px rgb(31 58 95 / 22%));
+      }
     }
 
     .folded .drawer {
@@ -531,6 +616,108 @@
 
   @media (prefers-reduced-motion: reduce) {
     .drawer {
+      transition: none;
+    }
+  }
+
+  // ── My passport ──
+
+  .papers {
+    display: none;
+  }
+
+  .carried {
+    margin-top: 2.5rem;
+  }
+
+  // The same width roomy asks about in the script
+  @media (min-width: 80rem) {
+    .carried {
+      display: none;
+    }
+
+    // Centred in what the sidebar leaves of the map, and pushed down until only its top edge shows
+    .papers {
+      --peek: 3.5rem;
+
+      position: absolute;
+      bottom: 0;
+      left: calc(var(--left) + (100% - var(--left)) / 2);
+      z-index: 2;
+      display: block;
+      width: min(52rem, calc(100% - var(--left) - 9rem));
+      translate: -50% calc(100% - var(--peek));
+      transition: translate 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+      // Its bottom rim stays under the edge, so it never looks like it's floating
+      &:hover,
+      &:focus-within,
+      &.pinned {
+        translate: -50% 0.6rem;
+      }
+
+      &.away {
+        translate: -50% 115%;
+      }
+    }
+
+    // Loose sheets under the booklet, each at its own angle, so what slides out is a pile and not a panel
+    .sheet {
+      position: absolute;
+      z-index: -1;
+      width: 62%;
+      height: 94%;
+    }
+
+    .back {
+      top: -1.1rem;
+      left: -3.5%;
+      rotate: -3.5deg;
+    }
+
+    .front {
+      top: -0.5rem;
+      right: -4%;
+      rotate: 2.5deg;
+
+      --torn-paper: var(--paper-deep);
+    }
+
+    // A paper tab on the booklet's top edge, the same as the sidebar's
+    .pull {
+      position: absolute;
+      bottom: 100%;
+      left: 50%;
+      display: grid;
+      place-items: center;
+      width: 3.4rem;
+      height: 1.5rem;
+      padding: 0;
+      border: 1.5px dashed var(--line);
+      border-bottom: 0;
+      border-radius: 6px 6px 0 0;
+      background: var(--paper);
+      translate: -50% 0;
+
+      &::before {
+        content: '';
+        width: 0.5rem;
+        height: 0.5rem;
+        border: solid currentcolor;
+        border-width: 2px 0 0 2px;
+        translate: 0 0.15rem;
+        rotate: 45deg;
+      }
+    }
+
+    .pinned .pull::before {
+      translate: 0 -0.1rem;
+      rotate: 225deg;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .papers {
       transition: none;
     }
   }
@@ -702,19 +889,15 @@
     display: grid;
     gap: 0.5rem;
     padding: 0.9rem 1rem 0.85rem;
-    border: 1px solid var(--line);
-    border-radius: 2px;
-    background-color: var(--paper-light);
-    background-image: linear-gradient(rgb(251 246 236 / 60%), rgb(251 246 236 / 60%)), var(--grain-paper);
-    background-size: auto, 512px;
-    box-shadow: 0 1px 0 rgb(107 79 58 / 16%), var(--shadow);
     color: inherit;
     text-decoration: none;
-    transition: translate 160ms ease-out, box-shadow 160ms ease-out;
+    transition: translate 160ms ease-out;
 
+    // Lifts off the pile under the pointer: a little higher, with a longer shadow
     &:hover,
     &:focus-visible {
-      box-shadow: 0 1px 0 rgb(107 79 58 / 16%), 0 2px 4px rgb(31 58 95 / 14%), 0 14px 28px -8px rgb(31 58 95 / 26%);
+      --torn-lift: 0 12px 16px rgb(31 58 95 / 22%);
+
       color: inherit;
       translate: 0 -2px;
     }

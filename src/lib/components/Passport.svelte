@@ -1,0 +1,341 @@
+<script lang="ts">
+  import type { ResolvedPathname } from '$app/types'
+  import Flag from '#lib/components/Flag.svelte'
+  import Mark from '#lib/components/postal/Mark.svelte'
+  import Stamp from '#lib/components/Stamp.svelte'
+  import TripStamp from '#lib/components/TripStamp.svelte'
+  import { useI18n } from '#lib/i18n/context.ts'
+  import { tripLook } from '#lib/look.ts'
+
+  interface Field {
+    label: string
+    value: string
+    /** Takes the whole row, for a name or an address */
+    wide?: boolean
+    /** A country to fly the flag of after the value */
+    country?: string | null
+    /** Marks the value as a date or time for machines */
+    datetime?: string
+  }
+
+  interface Stamped {
+    id: number
+    slug: string
+    title: string
+    startDate: string
+    endDate: string | null
+    ink?: string | null
+    stamp?: string | null
+  }
+
+  interface Props {
+    /** Whose passport it is: the initial in the photo frame and the first line of the machine strip */
+    holder: string
+    fields: Field[]
+    /** What the second line of the machine strip spells out */
+    code: string
+    /** Struck across the corner of the photo */
+    role?: string
+    trips: Stamped[]
+    href: (trip: Stamped) => ResolvedPathname
+    /** The passport is the page's subject on /me and a side piece elsewhere */
+    level?: 1 | 2
+    /** Keeps the scroll and the map where they are when a stamp is followed */
+    stay?: boolean
+    /** Smaller stamps on a page that scrolls, for a booklet that has to fit where it's put */
+    compact?: boolean
+    class?: string
+  }
+
+  const { holder, fields, code, role, trips, href, level = 2, stay = false, compact = false, class: className = '' }: Props = $props()
+  const { t } = useI18n()
+
+  const tilts = [-6, 4, -2, 7, -4, 3]
+
+  // The two lines of chevrons at the foot of a passport's photo page. Decoration, so it only has to look the part
+  const MRZ_WIDTH = 36
+  const mrz = (text: string) => text
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[^A-Z0-9]+/g, '<')
+    .padEnd(MRZ_WIDTH, '<')
+    .slice(0, MRZ_WIDTH)
+
+  const machineLines = $derived([
+    mrz(`P<WIS<<${holder}`),
+    mrz(code),
+  ])
+</script>
+
+<div class="passport {className}" class:compact>
+  <div class="cover">
+  <section class="leaf identity">
+    <header>
+      <Mark class="crest" />
+      <svelte:element this={`h${level}`} class="title">{t('passport.title')}</svelte:element>
+      <p class="issuer">where.is</p>
+    </header>
+
+    <div class="holder">
+      <div class="portrait" aria-hidden="true">
+        <span>{holder.slice(0, 1)}</span>
+      </div>
+      <dl>
+        {#each fields as field (field.label)}
+          <div class:span={field.wide}>
+            <dt>{field.label}</dt>
+            <dd>
+              {#if field.datetime}
+                <time datetime={field.datetime}>{field.value}</time>
+              {:else}
+                {field.value}
+              {/if}
+              <Flag country={field.country} />
+            </dd>
+          </div>
+        {/each}
+      </dl>
+      {#if role}
+        <Stamp tone="stamp" tilt={-9} class="role">{role}</Stamp>
+      {/if}
+    </div>
+
+    <p class="machine" aria-hidden="true">
+      {#each machineLines as line, index (index)}
+        <span>{line}</span>
+      {/each}
+    </p>
+  </section>
+
+  <section class="leaf visas">
+    <svelte:element this={`h${level + 1}`} class="stamps">{t('passport.stamps')}</svelte:element>
+    {#if trips.length}
+      <ul class="plain-list">
+        {#each trips as trip, index (trip.id)}
+          {@const look = tripLook(trip)}
+          <li>
+            <a href={href(trip)} data-sveltekit-reset={stay
+              ? 'false'
+              : undefined}>
+              <TripStamp title={trip.title} startDate={trip.startDate} endDate={trip.endDate} shape={look.stamp} color={look.color} tilt={tilts[index % tilts.length]} />
+            </a>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p>{t('passport.noStamps')}</p>
+    {/if}
+  </section>
+  </div>
+</div>
+
+<style lang="scss">
+  // The pages sit side by side wherever the booklet itself has the room, whatever the window is doing. A
+  // container can't size itself by its own query, hence the wrapper around the cover
+  .passport {
+    container-type: inline-size;
+  }
+
+  // The navy cover shows as a rim around the two open pages
+  .cover {
+    display: grid;
+    padding: 0.7rem;
+    border-radius: 12px;
+    background: var(--ink);
+    box-shadow: var(--shadow), inset 0 0 0 1px rgb(255 255 255 / 12%);
+  }
+
+  .leaf {
+    position: relative;
+    min-width: 0;
+    padding: 1.6rem 1.6rem 1.4rem;
+  }
+
+  // Fine rings from both top corners cross into a guilloche, the pattern banknotes and passports are printed on
+  .identity {
+    display: grid;
+    gap: 1.4rem;
+    align-content: space-between;
+    border-radius: 6px 6px 0 0;
+    background-color: var(--paper-deep);
+    background-image:
+      repeating-radial-gradient(circle at 0 0, transparent 0 11px, rgb(107 79 58 / 7%) 11px 12px),
+      repeating-radial-gradient(circle at 100% 0, transparent 0 11px, rgb(31 58 95 / 6%) 11px 12px);
+  }
+
+  .visas {
+    border-radius: 0 0 6px 6px;
+    background-color: var(--paper-light);
+    background-image: radial-gradient(rgb(205 191 163 / 45%) 1px, transparent 1px);
+    background-size: 14px 14px;
+
+    ul {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.4rem 1.1rem;
+      align-items: center;
+      justify-content: space-around;
+      margin: 0;
+      padding: 0.5rem 0;
+    }
+
+    a {
+      display: block;
+      text-decoration: none;
+      transition: scale 160ms ease-out;
+
+      &:hover {
+        scale: 1.04;
+      }
+    }
+  }
+
+  @container (min-width: 34rem) {
+    .cover {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .identity {
+      border-radius: 6px 0 0 6px;
+      // The shadow the page throws into the fold
+      box-shadow: inset -18px 0 18px -18px rgb(31 58 95 / 35%);
+    }
+
+    .visas {
+      border-radius: 0 6px 6px 0;
+      box-shadow: inset 18px 0 18px -18px rgb(31 58 95 / 28%);
+    }
+  }
+
+  header {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0 0.8rem;
+    align-items: center;
+
+    :global(.crest) {
+      grid-row: span 2;
+      width: 2.6rem;
+      height: 2.6rem;
+    }
+  }
+
+  .title {
+    margin: 0;
+    font-size: 1.9rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .issuer {
+    margin: 0;
+    color: var(--sepia);
+    font-family: var(--font-type);
+    font-size: 0.8rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+  }
+
+  .holder {
+    position: relative;
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    gap: 1.2rem;
+    align-items: start;
+
+    // Struck across the corner of the photo, the way a border officer would
+    :global(.role) {
+      position: absolute;
+      top: 6.6rem;
+      left: 3.2rem;
+    }
+  }
+
+  // No photo to show, so the frame holds the holder's initial over a hatched ground
+  .portrait {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 4 / 5;
+    border: 1.5px solid var(--ink-soft);
+    border-radius: 3px;
+    background:
+      repeating-linear-gradient(135deg, rgb(31 58 95 / 7%) 0 2px, transparent 2px 7px),
+      var(--paper-light);
+    box-shadow: 0 0 0 4px var(--paper-light), 0 0 0 5px var(--line);
+
+    span {
+      color: var(--ink-soft);
+      font-family: var(--font-type);
+      font-size: 3.4rem;
+      line-height: 1;
+      text-transform: uppercase;
+    }
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.8rem 1rem;
+    margin: 0;
+  }
+
+  .span {
+    grid-column: 1 / -1;
+  }
+
+  dt {
+    color: var(--sepia);
+    font-family: var(--font-type);
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  dd {
+    margin: 0.05rem 0 0;
+    overflow-wrap: anywhere;
+    font-family: var(--font-type);
+    font-size: 1.05rem;
+    line-height: 1.3;
+  }
+
+  .machine {
+    display: grid;
+    margin: 0;
+    padding-top: 0.9rem;
+    border-top: 1.5px dashed var(--line);
+    overflow: hidden;
+    color: var(--ink-soft);
+    font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    font-size: clamp(0.62rem, 2.6vw, 0.82rem);
+    line-height: 1.5;
+    letter-spacing: 0.14em;
+    white-space: nowrap;
+  }
+
+  .stamps {
+    margin: 0 0 1rem;
+    font-size: 1.5rem;
+  }
+
+  // However many trips there are, the booklet keeps its height and the stamp page scrolls
+  .compact {
+    .visas {
+      max-height: 19rem;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    ul {
+      zoom: 0.78;
+    }
+  }
+
+  // Side by side, the identity page sets the height. contain keeps the stamps from having a say in it
+  @container (min-width: 34rem) {
+    .compact .visas {
+      max-height: none;
+      contain: size;
+    }
+  }
+</style>

@@ -81,6 +81,8 @@ export const load: PageServerLoad = ({ locals }) => {
   }))
   const phases = byPhase(listed, day, stopsOf)
 
+  const home = homeOn(db, day)
+
   // Trips this reader can't see still decide whether "at home" would be true
   const hiddenStops = db.select({ tripId: stops.tripId, arriveOn: stops.arriveOn, departOn: stops.departOn }).from(stops).all()
   const hiddenUnderway = db.select({ id: trips.id, startDate: trips.startDate, endDate: trips.endDate })
@@ -138,7 +140,7 @@ export const load: PageServerLoad = ({ locals }) => {
       ping: latestPing(db, locals.user),
       signedIn: Boolean(locals.user),
       hiddenUnderway,
-      home: homeOn(db, day),
+      home,
       day,
       now,
     }),
@@ -146,6 +148,10 @@ export const load: PageServerLoad = ({ locals }) => {
     someday,
     somedayPins,
     somedayFollow: follow,
+    // For the passport. The same people who may be told I'm at home may know where that is
+    home: locals.user && home
+      ? { name: home.name, country: home.country }
+      : null,
     now: now.toISOString(),
   }
 }
