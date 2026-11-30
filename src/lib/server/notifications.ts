@@ -1,12 +1,13 @@
 import type { Db } from './db/client.ts'
 import type { Destination, Notification, Ping, Trip, User } from './db/schema.ts'
 import type { Email } from './email.ts'
+import type { LetterSection } from './letter.ts'
 import { ORIGIN } from '$app/env/private'
 import { and, asc, eq, inArray, isNull, lt, ne, or } from 'drizzle-orm'
 import { createT, DEFAULT_LOCALE, formatDate } from '#lib/i18n/index.ts'
 import { destinations, journalEntries, notifications, pings, subscriptions, trips, users } from './db/schema.ts'
-import { sendEmail } from './email.ts'
-import { destinationFollowerIds } from './subscriptions.ts'
+import { letterEmail, sendEmail } from './email.ts'
+import { destinationFollowerIds, unsubscribeToken } from './subscriptions.ts'
 import { pingVisibleTo, visibleVisibilities } from './visibility.ts'
 
 export const DEBOUNCE_MS = 5 * 60 * 1000
@@ -169,7 +170,7 @@ const KIND_ORDER: Record<Notification['kind'], number> = {
   ping: 4,
 }
 
-function digest(user: User, items: Item[]): Email {
+function digest(user: User, items: Item[], unsubscribeUrl: string): Email {
   const locale = user.locale ?? DEFAULT_LOCALE
   const t = createT(locale)
   const byTrip = new Map<number | null, Item[]>()
@@ -184,44 +185,71 @@ function digest(user: User, items: Item[]): Email {
   // Check-ins without a trip go last
   const sections = [
     ...byTrip.values(),
-  ].toSorted((a, b) => Number(!a[0].trip) - Number(!b[0].trip)).map((group) => {
+  ].toSorted((a, b) => Number(!a[0].trip) - Number(!b[0].trip)).map((group): LetterSection => {
     const { trip } = group[0]
     const lines = group
       .toSorted((a, b) => KIND_ORDER[a.row.kind] - KIND_ORDER[b.row.kind] || a.row.id - b.row.id)
       .map(({ row, entry, ping, destination }) => {
         if (row.kind === 'ping') {
-          const line = t('email.digest.ping', { place: ping!.place })
-          return ping!.note
-            ? `${line}\n${ping!.note.split('\n').map(part => `  ${part}`).join('\n')}`
-            : line
+          return {
+            text: t('email.digest.ping', { place: ping!.place }),
+            detail: ping!.note,
+          }
         }
-        if (row.kind === 'destination')
-          return t('email.digest.destination', { name: destination!.name })
-        if (row.kind === 'trip')
-          return t('email.digest.trip', { title: trip!.title })
-        if (row.kind === 'journal')
-          return t('email.digest.journal', { title: entry!.title ?? formatDate(locale, entry!.date) })
-        return row.count === 1
-          ? t('email.digest.photo')
-          : t('email.digest.photos', { count: row.count })
+        if (row.kind === 'destination') {
+          return {
+            text: t('email.digest.destination', { name: destination!.name }),
+          }
+        }
+        if (row.kind === 'trip') {
+          return {
+            text: t('email.digest.trip', { title: trip!.title }),
+          }
+        }
+        if (row.kind === 'journal') {
+          return {
+            text: t('email.digest.journal', { title: entry!.title ?? formatDate(locale, entry!.date) }),
+          }
+        }
+
+        return {
+          text: row.count === 1
+            ? t('email.digest.photo')
+            : t('email.digest.photos', { count: row.count }),
+        }
       })
-    return [
-      trip?.title ?? t('email.digest.checkIns'),
-      ...lines.map(line => `- ${line}`),
-      trip
-        ? `${ORIGIN}/trips/${trip.slug}`
-        : `${ORIGIN}/`,
-    ].join('\n')
+
+    return {
+      title: trip?.title ?? t('email.digest.checkIns'),
+      lines,
+      link: {
+        label: t('email.digest.open'),
+        url: trip
+          ? `${ORIGIN}/trips/${trip.slug}`
+          : `${ORIGIN}/`,
+      },
+    }
   })
 
-  return {
-    to: user.email,
-    subject: t('email.digest.subject'),
-    text: t('email.digest.body', {
-      items: sections.join('\n\n'),
-      link: `${ORIGIN}/me`,
-    }),
-  }
+  return letterEmail(user.email, t('email.digest.subject'), {
+    locale,
+    name: user.name,
+    intro: t('email.digest.intro'),
+    sections,
+    footer: [
+      {
+        label: t('email.digest.manage'),
+        url: `${ORIGIN}/me`,
+      },
+      {
+        label: t('email.digest.unsubscribe'),
+        url: unsubscribeUrl,
+      },
+    ],
+  }, {
+    // Mail clients turn this into their own unsubscribe button. It opens the page, which asks before doing anything
+    'List-Unsubscribe': `<${unsubscribeUrl}>`,
+  })
 }
 
 function refIds(rows: Notification[], kind: Notification['kind']) {
@@ -372,7 +400,7 @@ export async function processOutbox(db: Db, send: Send, { now = new Date(), forc
         const ids = items.map(item => item.row.id)
         let error: { message: string } | null
         try {
-          ({ error } = await send(digest(user, items)))
+          ({ error } = await send(digest(user, items, `${ORIGIN}/unsubscribe/${unsubscribeToken(db, user.id)}`)))
         }
         catch (thrown) {
           error = {

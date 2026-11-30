@@ -1,6 +1,7 @@
 import type { Db } from './db/client.ts'
 import { and, eq, isNotNull, isNull } from 'drizzle-orm'
-import { subscriptions } from './db/schema.ts'
+import { generateToken } from './auth/tokens.ts'
+import { notifications, subscriptions, users } from './db/schema.ts'
 
 // A null trip id is the "every trip" subscription, as long as it isn't a destination one
 function matches(userId: number, tripId: number | null) {
@@ -63,4 +64,32 @@ export function destinationFollowerIds(db: Pick<Db, 'select'>, destinationId: nu
     .where(eq(subscriptions.destinationId, destinationId))
     .all()
     .map(row => row.userId)
+}
+
+// Made the first time a postcard goes out to someone, then reused in every one after it
+export function unsubscribeToken(db: Db, userId: number) {
+  const existing = db.select({ token: users.unsubscribeToken }).from(users).where(eq(users.id, userId)).get()?.token
+  if (existing)
+    return existing
+
+  const token = generateToken()
+  db.update(users).set({ unsubscribeToken: token }).where(eq(users.id, userId)).run()
+  return token
+}
+
+export function unsubscriber(db: Db, token: string) {
+  return db.select({ id: users.id }).from(users).where(eq(users.unsubscribeToken, token)).get()
+}
+
+// Every follow goes, trips and someday places alike, and so does whatever was still waiting to be sent
+export function unsubscribeAll(db: Db, token: string) {
+  return db.transaction((tx) => {
+    const user = tx.select({ id: users.id }).from(users).where(eq(users.unsubscribeToken, token)).get()
+    if (!user)
+      return false
+
+    tx.delete(subscriptions).where(eq(subscriptions.userId, user.id)).run()
+    tx.delete(notifications).where(and(eq(notifications.userId, user.id), isNull(notifications.sentAt))).run()
+    return true
+  })
 }

@@ -122,6 +122,14 @@ describe('processOutbox', () => {
     expect(sent[0].subject).toBe('News from the road')
     expect(sent[0].text).toContain('Trip portugal\n- New journal entry: Porto at night\n- 3 new photos\nhttps://where.example/trips/portugal')
     expect(sent[0].text).toContain('https://where.example/me')
+
+    // The same news as a postcard, with a way out that needs no sign-in
+    const token = db.select().from(users).get()!.unsubscribeToken
+    expect(token).toMatch(/^[\w-]{43}$/)
+    expect(sent[0].text).toContain(`Stop all postcards: https://where.example/unsubscribe/${token}`)
+    expect(sent[0].html).toContain('Porto at night')
+    expect(sent[0].html).toContain(`href="https://where.example/unsubscribe/${token}"`)
+    expect(sent[0].headers).toEqual({ 'List-Unsubscribe': `<https://where.example/unsubscribe/${token}>` })
     expect(outbox().every(row => row.sentAt)).toBe(true)
 
     expect(await processOutbox(db, send, {
