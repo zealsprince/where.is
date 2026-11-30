@@ -14,6 +14,9 @@ jobs:
   deploy:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
+    # A deploy takes about a minute. The push to Fly's registry can stall, and without a limit the job sits for
+    # GitHub's six hours and holds the deploy group the whole time
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
