@@ -90,10 +90,17 @@
     </p>
   </header>
 
+  <!-- Looks through someone else's eyes until I switch back from the strip that appears under the header -->
+  <form class="view-as" method="POST" action={resolve('/view-as')}>
+    <span>{t('preview.seeAs')}</span>
+    <button type="submit" name="as" value="guest">{t('preview.asGuest')}</button>
+    <button type="submit" name="as" value="public">{t('preview.asPublic')}</button>
+  </form>
+
   <ul class="holes plain-list">
     {#each holes as hole (hole.path)}
       <li>
-        <a class="hole" href={resolve(hole.path)}>
+        <a class="hole torn" href={resolve(hole.path)}>
           <span class="label">{hole.label}</span>
           <span class="figure">{hole.figure}</span>
           <span class="line">{hole.line}</span>
@@ -143,6 +150,22 @@
     }
   }
 
+  .view-as {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.6rem;
+    align-items: center;
+    margin: 0 0 1.5rem;
+    color: var(--sepia);
+    font-family: var(--font-type);
+    font-size: 0.9rem;
+
+    button {
+      padding: 0.3rem 0.75rem;
+      font-size: 0.85rem;
+    }
+  }
+
   .holes {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
@@ -157,19 +180,14 @@
     gap: 0.15rem;
     height: 100%;
     padding: 0 1rem 0.9rem;
-    border: 1px solid var(--line);
-    border-radius: 2px;
-    background-color: var(--paper-light);
-    background-image: linear-gradient(rgb(251 246 236 / 60%), rgb(251 246 236 / 60%)), var(--grain-paper);
-    background-size: auto, 512px;
-    box-shadow: 0 1px 0 rgb(107 79 58 / 16%), var(--shadow);
     color: inherit;
     text-decoration: none;
-    transition: translate 160ms ease-out, box-shadow 160ms ease-out;
+    transition: translate 160ms ease-out;
 
     &:hover,
     &:focus-visible {
-      box-shadow: 0 1px 0 rgb(107 79 58 / 16%), 0 2px 4px rgb(31 58 95 / 14%), 0 14px 28px -8px rgb(31 58 95 / 26%);
+      --torn-lift: 0 12px 16px rgb(31 58 95 / 22%);
+
       color: inherit;
       translate: 0 -2px;
     }

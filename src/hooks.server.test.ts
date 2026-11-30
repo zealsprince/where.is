@@ -2,8 +2,10 @@ import type { RequestEvent } from '@sveltejs/kit'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApiKey, revokeApiKey } from '#lib/server/auth/apikeys.ts'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
+import { createSession } from '#lib/server/auth/sessions.ts'
 import { db } from '#lib/server/db/index.ts'
 import { runMigrations } from '#lib/server/db/migrate.ts'
+import { users } from '#lib/server/db/schema.ts'
 import { handle } from './hooks.server.ts'
 
 vi.mock('$app/env/private', () => ({
@@ -66,5 +68,86 @@ describe('the API gate', () => {
 
     expect(response.status).toBe(401)
     expect(resolve).not.toHaveBeenCalled()
+  })
+})
+
+describe('looking at the site as someone else', () => {
+  function pageEvent(route: string, cookies: Record<string, string>, method = 'GET') {
+    return {
+      request: new Request(`http://where.example${route}`, { method }),
+      route: { id: route },
+      cookies: {
+        get: (name: string) => cookies[name],
+        set: vi.fn(),
+        delete: vi.fn(),
+      },
+      locals: {},
+    } as unknown as RequestEvent
+  }
+
+  const asOwner = (view: string) => ({
+    session: createSession(db, owner.id),
+    view_as: view,
+  })
+
+  it('turns me into a guest, or into nobody, for every page', async () => {
+    const guest = pageEvent('/', asOwner('guest'))
+    await call(guest)
+    expect(guest.locals).toMatchObject({
+      viewingAs: 'guest',
+      user: { id: owner.id, role: 'guest' },
+    })
+
+    const visitor = pageEvent('/', asOwner('public'))
+    await call(visitor)
+    expect(visitor.locals).toMatchObject({ viewingAs: 'public', user: null })
+  })
+
+  it('shuts admin the way it is shut for them', async () => {
+    await expect(call(pageEvent('/admin', asOwner('guest')))).rejects.toMatchObject({ status: 404 })
+    await expect(call(pageEvent('/admin', asOwner('public')))).rejects.toMatchObject({ status: 404 })
+  })
+
+  it('writes nothing, apart from the way back, signing out and the language', async () => {
+    await expect(call(pageEvent('/trips/[slug]', asOwner('guest'), 'POST'))).rejects.toMatchObject({ status: 403 })
+
+    for (const route of ['/view-as', '/logout', '/locale']) {
+      const { resolve } = await call(pageEvent(route, asOwner('guest'), 'POST'))
+      expect(resolve, route).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('hands the switch the real me, so I can get back', async () => {
+    const event = pageEvent('/view-as', asOwner('public'), 'POST')
+    await call(event)
+
+    expect(event.locals).toMatchObject({
+      viewingAs: null,
+      user: { role: 'owner' },
+    })
+  })
+
+  it('ignores the cookie on anyone else, and anything it does not know', async () => {
+    const sam = db.insert(users).values({ email: 'sam@example.com' }).returning().get()
+    const guest = pageEvent('/', {
+      session: createSession(db, sam.id),
+      view_as: 'public',
+    })
+    await call(guest)
+    expect(guest.locals).toMatchObject({
+      viewingAs: null,
+      user: { id: sam.id, role: 'guest' },
+    })
+
+    const odd = pageEvent('/', asOwner('owner'))
+    await call(odd)
+    expect(odd.locals).toMatchObject({
+      viewingAs: null,
+      user: { role: 'owner' },
+    })
+
+    const nobody = pageEvent('/', { view_as: 'guest' })
+    await call(nobody)
+    expect(nobody.locals).toMatchObject({ viewingAs: null, user: null })
   })
 })

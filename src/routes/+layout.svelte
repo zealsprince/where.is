@@ -17,6 +17,20 @@
   <link rel="icon" href={favicon} />
 </svelte:head>
 
+<!-- Noise that pushes a sheet's outline around by a few pixels, so paper has the edge of something cut by hand.
+     Two of them, so neighbouring sheets don't share a silhouette. Zero-sized and not hidden, because a filter
+     inside a display: none svg stops working in some browsers -->
+<svg class="filters" width="0" height="0" aria-hidden="true" focusable="false">
+  <filter id="deckle" x="-10%" y="-10%" width="120%" height="120%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.03 0.045" numOctaves="2" seed="4" result="noise" />
+    <feDisplacementMap in="SourceGraphic" in2="noise" scale="6" xChannelSelector="R" yChannelSelector="G" />
+  </filter>
+  <filter id="deckle-b" x="-10%" y="-10%" width="120%" height="120%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.045 0.03" numOctaves="2" seed="17" result="noise" />
+    <feDisplacementMap in="SourceGraphic" in2="noise" scale="6" xChannelSelector="G" yChannelSelector="R" />
+  </filter>
+</svg>
+
 <header class="site-header" bind:offsetHeight={headerHeight}>
   <div class="inner">
     <a class="brand" href={resolve('/')} title="where.is">
@@ -40,6 +54,13 @@
       {/if}
     </nav>
   </div>
+  {#if data.viewingAs}
+    <!-- Inside the header, so it stays in view and counts towards the height the map leaves free -->
+    <form class="preview" method="POST" action={resolve('/view-as')}>
+      <p>{t(`preview.${data.viewingAs}`)}</p>
+      <button type="submit">{t('preview.back')}</button>
+    </form>
+  {/if}
 </header>
 
 <div style:--header-height={headerHeight
@@ -49,6 +70,40 @@
 </div>
 
 <style lang="scss">
+  .filters {
+    position: absolute;
+  }
+
+  // A strip of airmail red, so there's no mistaking a borrowed pair of eyes for my own
+  .preview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+    align-items: center;
+    justify-content: center;
+    padding: 0.4rem 1rem;
+    background: var(--stamp);
+    color: var(--paper-light);
+    font-family: var(--font-type);
+    font-size: 0.9rem;
+
+    p {
+      margin: 0;
+    }
+
+    button {
+      padding: 0.2rem 0.7rem;
+      border-color: var(--paper-light);
+      color: var(--paper-light);
+      font-size: 0.85rem;
+
+      &:hover:not(:disabled) {
+        background: var(--paper-light);
+        color: var(--stamp);
+      }
+    }
+  }
+
   .site-header {
     position: sticky;
     top: 0;
