@@ -18,7 +18,7 @@
   <h1>{t('admin.trips.title')}</h1>
 
   {#if data.trips.length}
-    <ul>
+    <ul class="ledger">
       {#each data.trips as trip (trip.id)}
         <li>
           <a href={resolve('/admin/trips/[id]', {
@@ -37,20 +37,20 @@
   {/if}
 
   <h2>{t('admin.trips.new')}</h2>
-  <form method="POST" action="?/create" style="display: grid; gap: 0.75rem;">
-    <label style="display: grid; gap: 0.25rem;">
+  <form method="POST" action="?/create" class="form">
+    <label>
       {t('admin.trips.fields.title')}
       <input name="title" required value={form?.title ?? ''} />
     </label>
-    <label style="display: grid; gap: 0.25rem;">
+    <label>
       {t('admin.trips.fields.startDate')}
       <input name="startDate" type="date" required value={form?.startDate ?? ''} />
     </label>
-    <label style="display: grid; gap: 0.25rem;">
+    <label>
       {t('admin.trips.fields.endDate')}
       <input name="endDate" type="date" value={form?.endDate ?? ''} />
     </label>
-    <label style="display: grid; gap: 0.25rem;">
+    <label>
       {t('admin.trips.fields.visibility')}
       <select name="visibility">
         {#each visibilities as visibility (visibility)}
@@ -58,7 +58,7 @@
         {/each}
       </select>
     </label>
-    <label style="display: grid; gap: 0.25rem;">
+    <label>
       {t('admin.trips.fields.summary')}
       <textarea name="summary" rows="3">{form?.summary ?? ''}</textarea>
     </label>

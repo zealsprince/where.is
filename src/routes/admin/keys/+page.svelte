@@ -33,8 +33,8 @@
     <p><input readonly value={form.key} style="width: 100%;" onfocus={event => event.currentTarget.select()} /></p>
   {/if}
 
-  <form method="POST" action="?/create" style="display: grid; gap: 0.75rem;">
-    <label style="display: grid; gap: 0.25rem;">
+  <form method="POST" action="?/create" class="form">
+    <label>
       {t('admin.keys.name')}
       <input name="name" value={form?.name ?? ''} />
     </label>
@@ -46,14 +46,14 @@
 
   <h2>{t('admin.keys.all')}</h2>
   {#if data.keys.length}
-    <ul>
+    <ul class="ledger">
       {#each data.keys as key (key.id)}
         <li>
           <strong>{key.name}</strong>, {t('admin.keys.created', {
             date: day(key.createdAt),
           })}. {status(key)}
           {#if !key.revokedAt}
-            <form method="POST" action="?/revoke" style="display: inline;">
+            <form method="POST" action="?/revoke" class="inline">
               <input type="hidden" name="id" value={key.id} />
               <button type="submit">{t('admin.keys.revoke')}</button>
             </form>

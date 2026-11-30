@@ -1,23 +1,219 @@
 <script lang="ts">
+  import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import Stamp from '#lib/components/Stamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
-  const { t } = useI18n()
+  const { data }: PageProps = $props()
+  const { t, formatRelative } = useI18n()
+
+  // One pigeonhole per corner of the admin: how much is in it, and one line about what's on top
+  const holes = $derived([
+    {
+      path: '/admin/trips',
+      label: t('admin.trips.title'),
+      figure: data.trips.total,
+      line: data.trips.underway
+        ? t('admin.home.onTheRoad', { title: data.trips.underway })
+        : data.trips.next
+          ? t('admin.home.next', { title: data.trips.next })
+          : t('admin.home.nothingPlanned'),
+    },
+    {
+      path: '/admin/pings',
+      label: t('admin.pings.title'),
+      figure: data.pings.total,
+      line: data.pings.latest
+        ? t('admin.home.lastPing', {
+            place: data.pings.latest.place,
+            when: formatRelative(data.pings.latest.pingedAt, data.now),
+          })
+        : t('admin.home.noPings'),
+    },
+    {
+      path: '/admin/someday',
+      label: t('admin.someday.title'),
+      figure: data.someday.total,
+      line: t('admin.home.planned', { count: data.someday.planned }),
+    },
+    {
+      path: '/admin/guests',
+      label: t('admin.guests.title'),
+      figure: data.guests,
+      line: t('admin.home.withAccess'),
+    },
+    {
+      path: '/admin/invites',
+      label: t('admin.invites.title'),
+      figure: data.openInvites,
+      line: t('admin.home.openInvites'),
+    },
+    {
+      path: '/admin/requests',
+      label: t('admin.requests.title'),
+      figure: data.pendingRequests,
+      line: data.pendingRequests
+        ? t('admin.home.pending')
+        : t('admin.home.nothingWaiting'),
+      urgent: data.pendingRequests > 0,
+    },
+    {
+      path: '/admin/notifications',
+      label: t('admin.notifications.title'),
+      figure: data.notifications.waiting,
+      line: data.notifications.gaveUp
+        ? t('admin.home.gaveUp', { count: data.notifications.gaveUp })
+        : data.notifications.waiting
+          ? t('admin.home.queued')
+          : t('admin.home.outboxEmpty'),
+      urgent: data.notifications.gaveUp > 0,
+    },
+    {
+      path: '/admin/keys',
+      label: t('admin.keys.title'),
+      figure: data.activeKeys,
+      line: t('admin.home.activeKeys'),
+    },
+  ] as const)
 </script>
 
 <svelte:head>
   <title>{t('admin.title')}</title>
 </svelte:head>
 
-<main class="page">
-  <h1>{t('admin.title')}</h1>
-  <ul>
-    <li><a href={resolve('/admin/trips')}>{t('admin.trips.title')}</a></li>
-    <li><a href={resolve('/admin/pings')}>{t('admin.pings.title')}</a></li>
-    <li><a href={resolve('/admin/someday')}>{t('admin.someday.title')}</a></li>
-    <li><a href={resolve('/admin/invites')}>{t('admin.invites.title')}</a></li>
-    <li><a href={resolve('/admin/keys')}>{t('admin.keys.title')}</a></li>
-    <li><a href={resolve('/admin/requests')}>{t('admin.requests.title')}</a></li>
-    <li><a href={resolve('/admin/notifications')}>{t('admin.notifications.title')}</a></li>
+<main class="page wide">
+  <header>
+    <h1>{t('admin.title')}</h1>
+    <p class="actions">
+      <a class="action" href={resolve('/admin/pings')}>{t('admin.pings.new')}</a>
+      <a class="action" href={resolve('/admin/trips')}>{t('admin.trips.new')}</a>
+    </p>
+  </header>
+
+  <ul class="holes plain-list">
+    {#each holes as hole (hole.path)}
+      <li>
+        <a class="hole" href={resolve(hole.path)}>
+          <span class="label">{hole.label}</span>
+          <span class="figure">{hole.figure}</span>
+          <span class="line">{hole.line}</span>
+          {#if 'urgent' in hole && hole.urgent}
+            <Stamp size="small" tilt={6} class="flag">{t('admin.home.needsYou')}</Stamp>
+          {/if}
+        </a>
+      </li>
+    {/each}
   </ul>
 </main>
+
+<style lang="scss">
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0.5rem 0 1.5rem;
+  }
+
+  h1 {
+    margin: 0;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin: 0;
+  }
+
+  // A link dressed as a button, for the two things I come here to do most
+  .action {
+    padding: 0.5rem 1rem;
+    border: 1.5px solid var(--ink);
+    border-radius: var(--radius);
+    font-family: var(--font-type);
+    font-size: 0.95rem;
+    letter-spacing: 0.04em;
+    text-decoration: none;
+
+    &:hover {
+      background: var(--ink);
+      color: var(--paper);
+    }
+  }
+
+  .holes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+    gap: 1rem;
+    margin: 0;
+  }
+
+  // A pigeonhole in a sorting frame: a label on the rail, then what's inside
+  .hole {
+    position: relative;
+    display: grid;
+    gap: 0.15rem;
+    height: 100%;
+    padding: 0 1rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    background-color: var(--paper-light);
+    background-image: linear-gradient(rgb(251 246 236 / 60%), rgb(251 246 236 / 60%)), var(--grain-paper);
+    background-size: auto, 512px;
+    box-shadow: 0 1px 0 rgb(107 79 58 / 16%), var(--shadow);
+    color: inherit;
+    text-decoration: none;
+    transition: translate 160ms ease-out, box-shadow 160ms ease-out;
+
+    &:hover,
+    &:focus-visible {
+      box-shadow: 0 1px 0 rgb(107 79 58 / 16%), 0 2px 4px rgb(31 58 95 / 14%), 0 14px 28px -8px rgb(31 58 95 / 26%);
+      color: inherit;
+      translate: 0 -2px;
+    }
+
+    :global(.flag) {
+      position: absolute;
+      top: 2.6rem;
+      right: 0.9rem;
+    }
+  }
+
+  .label {
+    margin: 0 -1rem 0.5rem;
+    padding: 0.45rem 1rem 0.35rem;
+    border-bottom: 1.5px dashed var(--line);
+    background-image: linear-gradient(rgb(251 246 236 / 70%), rgb(251 246 236 / 70%)), var(--grain-kraft);
+    background-size: auto, 512px;
+    color: var(--sepia);
+    font-family: var(--font-type);
+    font-size: 0.82rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .figure {
+    font-family: var(--font-type);
+    font-size: 2.6rem;
+    line-height: 1.1;
+  }
+
+  .line {
+    color: var(--ink-soft);
+    font-size: 0.95rem;
+    line-height: 1.35;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hole {
+      transition: none;
+
+      &:hover,
+      &:focus-visible {
+        translate: none;
+      }
+    }
+  }
+</style>

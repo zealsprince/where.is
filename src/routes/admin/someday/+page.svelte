@@ -103,7 +103,6 @@
 {/snippet}
 
 <main class="page">
-  <p><a href={resolve('/admin')}>{t('admin.title')}</a></p>
   <h1>{t('admin.someday.title')}</h1>
 
   <section>
@@ -118,7 +117,7 @@
   <section>
     <h2>{t('admin.someday.all')}</h2>
     {#if data.destinations.length}
-      <ul class="destinations">
+      <ul class="ledger destinations">
         {#each data.destinations as destination (destination.id)}
           {@const scope = `destination-${destination.id}`}
           {@const planScope = `plan-${destination.id}`}

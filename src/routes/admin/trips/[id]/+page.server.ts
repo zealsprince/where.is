@@ -46,6 +46,8 @@ const TRIP_FIELDS = [
   'startDate',
   'endDate',
   'visibility',
+  'ink',
+  'stamp',
 ] as const
 const STOP_FIELDS = [
   'name',

@@ -39,12 +39,12 @@
     <p><input readonly value={form.inviteUrl} style="width: 100%;" onfocus={event => event.currentTarget.select()} /></p>
   {/if}
 
-  <form method="POST" action="?/create" style="display: grid; gap: 0.75rem;">
-    <label style="display: grid; gap: 0.25rem;">
+  <form method="POST" action="?/create" class="form">
+    <label>
       {t('admin.invites.note')}
       <input name="note" value={form?.note ?? ''} />
     </label>
-    <label style="display: grid; gap: 0.25rem;">
+    <label>
       {t('admin.invites.days')}
       <input name="days" type="number" min="1" step="1" value={form?.days ?? ''} />
     </label>
@@ -56,14 +56,14 @@
 
   <h2>{t('admin.invites.all')}</h2>
   {#if data.invites.length}
-    <ul>
+    <ul class="ledger">
       {#each data.invites as invite (invite.id)}
         <li>
           <strong>{invite.note ?? t('admin.invites.noNote')}</strong>, {t('admin.invites.created', {
             date: day(invite.createdAt),
           })}. {status(invite)}
           {#if !invite.usedAt && !(invite.expiresAt && invite.expiresAt <= data.now)}
-            <form method="POST" action="?/revoke" style="display: inline;">
+            <form method="POST" action="?/revoke" class="inline">
               <input type="hidden" name="id" value={invite.id} />
               <button type="submit">{t('admin.invites.revoke')}</button>
             </form>

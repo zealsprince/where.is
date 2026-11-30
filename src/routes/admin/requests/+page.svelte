@@ -41,7 +41,7 @@
   {#each groups as group (group.key)}
     <h2>{group.title}</h2>
     {#if group.requests.length}
-      <ul>
+      <ul class="ledger">
         {#each group.requests as request (request.id)}
           <li>
             <strong>{request.email}</strong>, {formatDate(request.createdAt.slice(0, 10))}
@@ -49,13 +49,13 @@
               <p style="white-space: pre-wrap;">{request.message}</p>
             {/if}
             {#if request.status !== 'approved'}
-              <form method="POST" action="?/approve" style="display: inline;">
+              <form method="POST" action="?/approve" class="inline">
                 <input type="hidden" name="id" value={request.id} />
                 <button type="submit">{t('admin.requests.approve')}</button>
               </form>
             {/if}
             {#if request.status === 'pending'}
-              <form method="POST" action="?/deny" style="display: inline;">
+              <form method="POST" action="?/deny" class="inline">
                 <input type="hidden" name="id" value={request.id} />
                 <button type="submit">{t('admin.requests.deny')}</button>
               </form>

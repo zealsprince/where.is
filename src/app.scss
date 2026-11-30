@@ -229,6 +229,71 @@ form > button {
   justify-self: start;
 }
 
+// A button that sits in a line of text, like the revoke next to a key
+form.inline {
+  display: inline;
+}
+
+// A list of things I manage in admin, one index card per row
+.ledger {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    min-width: 0;
+    padding: 0.8rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    background-color: var(--paper-light);
+    background-image: linear-gradient(rgb(251 246 236 / 60%), rgb(251 246 236 / 60%)), var(--grain-paper);
+    background-size: auto, 512px;
+    box-shadow: 0 1px 0 rgb(107 79 58 / 16%), 0 1px 2px rgb(31 58 95 / 8%);
+  }
+
+  // The order is the point of the list, so each card wears its number like a pin
+  &.numbered {
+    counter-reset: row;
+
+    > li {
+      position: relative;
+      padding-left: 3.1rem;
+      counter-increment: row;
+
+      &::before {
+        content: counter(row);
+        position: absolute;
+        top: 0.8rem;
+        left: 0.85rem;
+        display: grid;
+        place-items: center;
+        width: 1.5rem;
+        height: 1.5rem;
+        border: 1.5px solid var(--ink);
+        border-radius: 50%;
+        background: var(--stamp);
+        color: var(--paper-light);
+        font-family: var(--font-type);
+        font-size: 0.78rem;
+        line-height: 1;
+      }
+    }
+  }
+
+  // A list inside a card is the same idea one size down, without a second layer of paper
+  .ledger > li {
+    border-style: dashed;
+    background: none;
+    box-shadow: none;
+  }
+
+  details {
+    margin-top: 0.5rem;
+  }
+}
+
 // Matches the numbered map pins in lists of stops
 .pin-number {
   display: inline-grid;

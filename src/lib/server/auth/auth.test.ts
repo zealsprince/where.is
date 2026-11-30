@@ -2,7 +2,8 @@ import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createDb } from '../db/client.ts'
 import { runMigrations } from '../db/migrate.ts'
-import { accessRequests, invites, loginTokens, sessions, users } from '../db/schema.ts'
+import { accessRequests, destinations, invites, loginTokens, sessions, subscriptions, trips, users } from '../db/schema.ts'
+import { listGuests, removeGuest, renameGuest } from './guests.ts'
 import { createInvite, getInvite, redeemInvite } from './invites.ts'
 import { consumeLoginToken, issueLoginToken } from './login.ts'
 import { ensureOwner } from './owner.ts'
@@ -134,5 +135,69 @@ describe('access requests', () => {
     expect(user?.email).toBe('sam@example.com')
     expect(user?.role).toBe('guest')
     expect(db.select().from(accessRequests).where(eq(accessRequests.id, request.id)).get()?.status).toBe('approved')
+  })
+})
+
+describe('guests', () => {
+  function sam() {
+    const token = createInvite(db, owner.id, 'Sam from Glasgow')
+    return redeemInvite(db, token, 'sam@example.com')!
+  }
+
+  it('lists guests with what they follow, and leaves the owner out', () => {
+    const guest = sam()
+    const trip = db.insert(trips).values({ slug: 'porto', title: 'Porto', startDate: '2026-05-01' }).returning().get()
+    const place = db.insert(destinations).values({ name: 'Svalbard' }).returning().get()
+    db.insert(subscriptions).values([
+      { userId: guest.id, tripId: trip.id },
+      { userId: guest.id, destinationId: place.id },
+    ]).run()
+
+    expect(listGuests(db)).toMatchObject([
+      {
+        email: 'sam@example.com',
+        inviteNote: 'Sam from Glasgow',
+        followsEverything: false,
+        trips: ['Porto'],
+        places: ['Svalbard'],
+      },
+    ])
+
+    db.insert(subscriptions).values({ userId: guest.id }).run()
+    expect(listGuests(db)[0].followsEverything).toBe(true)
+  })
+
+  it('names a guest, clears the name again and never touches the owner', () => {
+    const guest = sam()
+
+    expect(renameGuest(db, guest.id, '  Sam  ')?.name).toBe('Sam')
+    expect(renameGuest(db, guest.id, ' ')?.name).toBeNull()
+    expect(renameGuest(db, owner.id, 'Me')).toBeUndefined()
+  })
+
+  it('removes a guest with their sessions, follows, request and unused links', () => {
+    upsertAccessRequest(db, 'sam@example.com', 'let me in')
+    const guest = sam()
+    const session = createSession(db, guest.id)
+    const link = issueLoginToken(db, guest.email)
+    db.insert(subscriptions).values({ userId: guest.id }).run()
+
+    expect(removeGuest(db, guest.id)).toMatchObject({ email: 'sam@example.com' })
+
+    expect(getSessionUser(db, session)).toBeNull()
+    expect(consumeLoginToken(db, link)).toBeNull()
+    expect(db.select().from(subscriptions).all()).toEqual([])
+    expect(db.select().from(accessRequests).all()).toEqual([])
+    expect(db.select().from(loginTokens).all()).toEqual([])
+
+    // The invite stays in the list without its guest
+    expect(db.select().from(invites).get()).toMatchObject({ note: 'Sam from Glasgow', usedBy: null })
+    expect(listGuests(db)).toEqual([])
+  })
+
+  it('refuses to remove the owner or someone who is not there', () => {
+    expect(removeGuest(db, owner.id)).toBeUndefined()
+    expect(removeGuest(db, 999)).toBeUndefined()
+    expect(db.select().from(users).all()).toHaveLength(1)
   })
 })
