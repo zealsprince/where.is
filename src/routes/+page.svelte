@@ -235,7 +235,7 @@
             <p>{t('home.invite')}</p>
             <p class="links">
               <a href={resolve('/login')}>{t('home.signIn')}</a>
-              <a href={resolve('/login')}>{t('home.requestAccess')}</a>
+              <a href={resolve('/login?request')}>{t('home.requestAccess')}</a>
             </p>
           </aside>
         {/if}

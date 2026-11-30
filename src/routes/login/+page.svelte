@@ -1,11 +1,17 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import { resolve } from '$app/paths'
+  import { page } from '$app/state'
   import Seal from '#lib/components/postal/Seal.svelte'
   import Postcard from '#lib/components/Postcard.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { form }: PageProps = $props()
   const { t } = useI18n()
+
+  // One page, two errands. Signing in takes an email. Asking to be let in has room for a note to me as well.
+  // The form posts back to the address it's on, so a failed try stays in the same mode
+  const requesting = $derived(page.url.searchParams.has('request'))
 
   let ownButton: HTMLButtonElement
   let ownNote: HTMLDialogElement
@@ -19,12 +25,16 @@
 </script>
 
 <svelte:head>
-  <title>{t('login.title')}</title>
+  <title>{requesting
+    ? t('login.requestTitle')
+    : t('login.title')}</title>
 </svelte:head>
 
 <main class="page solo">
   <Postcard tilt={false} airmail class="solo-card">
-    <h1>{t('login.title')}</h1>
+    <h1>{requesting
+      ? t('login.requestTitle')
+      : t('login.title')}</h1>
     <button
       bind:this={ownButton}
       type="button"
@@ -44,24 +54,37 @@
     {#if form?.sent}
       <p>{t('login.sent')}</p>
     {:else}
-      <p>{t('login.intro')}</p>
+      <p>{requesting
+        ? t('login.requestIntro')
+        : t('login.intro')}</p>
       <form class="form" method="POST">
         <label>
           {t('login.email')}
           <input type="email" name="email" required autocomplete="email" value={form?.email ?? ''} />
         </label>
-        <label>
-          {t('login.message')}
-          <textarea name="message" rows="3">{form?.message ?? ''}</textarea>
-        </label>
+        {#if requesting}
+          <label>
+            {t('login.message')}
+            <textarea name="message" rows="3">{form?.message ?? ''}</textarea>
+          </label>
+        {/if}
         {#if form?.error}
           <p role="alert">{form.error}</p>
         {/if}
         <button type="submit" class="seal">
           <Seal class="wax" />
-          {t('login.submit')}
+          {requesting
+            ? t('login.requestSubmit')
+            : t('login.submit')}
         </button>
       </form>
+      <p class="other">
+        {#if requesting}
+          <a href={resolve('/login')}>{t('login.toSignIn')}</a>
+        {:else}
+          <a href={resolve('/login?request')}>{t('login.toRequest')}</a>
+        {/if}
+      </p>
     {/if}
   <dialog bind:this={ownNote} class="own-note" aria-labelledby="own-title" onclick={closeOnBackdrop} onclose={() => ownButton.focus()}>
     <div class="note">
@@ -122,18 +145,19 @@
       flex: none;
       width: 2.4rem;
       color: var(--ink);
-      transition: transform 140ms ease-out;
     }
 
     &:hover:not(:disabled) {
       border-color: var(--stamp);
       background: transparent;
       color: var(--stamp);
-
-      :global(.wax) {
-        transform: scale(0.93) translateY(1px);
-      }
     }
+  }
+
+  .other {
+    margin: 1rem 0 0;
+    font-family: var(--font-type);
+    font-size: 0.9rem;
   }
 
   .own-note {
@@ -179,14 +203,6 @@
   @media (prefers-reduced-motion: reduce) {
     .own {
       transition: none;
-    }
-
-    .seal :global(.wax) {
-      transition: none;
-    }
-
-    .seal:hover:not(:disabled) :global(.wax) {
-      transform: none;
     }
 
     .own-note[open] {
