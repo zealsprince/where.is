@@ -1,13 +1,14 @@
 <script lang="ts">
   import type { Map as MapLibreMap } from 'maplibre-gl'
+  import type { Attachment } from 'svelte/attachments'
   import type { DayTripRoute, Marker, Pin, SomedayPin } from '#lib/map/bounds.ts'
   import type { ThreadOverlay } from '#lib/map/overlay.ts'
-  import type { PinKind } from '#lib/map/pins.ts'
+  import type { PinKind, PinTarget } from '#lib/map/pins.ts'
   import type { ScreenPoint } from '#lib/map/rope.ts'
   import type { Rect } from '#lib/map/sketch.ts'
   import type { ThreadPalette } from '#lib/map/threads.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
-  import { mount, unmount } from 'svelte'
+  import { mount, unmount, untrack } from 'svelte'
   import Compass from '#lib/components/postal/Compass.svelte'
   import PushPin from '#lib/components/PushPin.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
@@ -25,6 +26,14 @@
     interactive?: boolean
     letPageScroll?: boolean
     reserveBottom?: number
+    /** Room a panel takes from the left edge, kept clear when the map frames its pins */
+    reserveLeft?: number
+    /** The trip the map looks at: its pins are framed and the others fade. Null shows them all */
+    focus?: number | null
+    /** A point to go and look at. Hand over a new object each time, the same point twice in a row included */
+    spot?: { lat: number, lng: number } | null
+    /** Makes the pins clickable. They stay out of the tab order, so whatever lists the same places has to offer the same choice */
+    onselect?: (target: PinTarget) => void
     class?: string
     labelLocale?: string
   }
@@ -38,12 +47,17 @@
     lat: number
     lng: number
     tilt: number
+    target: PinTarget
+    color?: string
   }
 
-  const { stops, markers = [], dayTrips = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, class: className = '', labelLocale }: Props = $props()
+  const { stops, markers = [], dayTrips = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, spot = null, onselect, class: className = '', labelLocale }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
   const NOW = '★'
+
+  // A day trip pin belongs to the trip of the stop it sets out from, and wears its ink
+  const bases = $derived(new Map(stops.map(stop => [stop.id, stop])))
 
   // Someday pins first, then day trips, check-ins last, so the bigger pins sit on top where they crowd
   const pins = $derived([
@@ -55,6 +69,7 @@
       label: place.name,
       lat: place.lat,
       lng: place.lng,
+      target: { kind: 'someday' as const, id: place.id },
     })),
     ...dayTrips.flatMap((dayTrip, index) => dayTrip.pins.map(pin => ({
       key: `day-${index}-${pin.label}`,
@@ -64,6 +79,12 @@
       label: pin.name ?? '',
       lat: pin.lat,
       lng: pin.lng,
+      target: {
+        kind: 'minor' as const,
+        id: dayTrip.stopId,
+        tripId: bases.get(dayTrip.stopId)?.tripId,
+      },
+      color: bases.get(dayTrip.stopId)?.color,
     }))),
     ...groupByTrip(stops).flat().map(stop => ({
       key: `stop-${stop.id}`,
@@ -73,15 +94,18 @@
       label: stop.name,
       lat: stop.lat,
       lng: stop.lng,
+      target: { kind: 'main' as const, id: stop.id, tripId: stop.tripId },
+      color: stop.color,
     })),
     ...markers.map((marker, index) => ({
       key: `now-${index}`,
       kind: 'now' as const,
-      text: NOW,
-      title: `${t('map.now')}: ${marker.label}`,
+      text: marker.glyph ?? NOW,
+      title: `${marker.title ?? t('map.now')}: ${marker.label}`,
       label: marker.label,
       lat: marker.lat,
       lng: marker.lng,
+      target: { kind: 'now' as const },
     })),
   ].map((pin, index): MapPin => ({
     ...pin,
@@ -102,17 +126,38 @@
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
   let container = $state<HTMLDivElement>()
-  let refit: ((bottom: number) => void) | undefined
+
+  // What the live map hands back once it's built, for the effect that follows the focus and the reserves
+  interface Stage {
+    frame: (trip: number | null, bottom: number, left: number, animate: boolean) => void
+    highlight: (trip: number | null) => void
+    goTo: (point: { lat: number, lng: number }, bottom: number, left: number) => void
+  }
+  let stage = $state.raw<Stage>()
 
   // More room on top, where the pin heads stand above their points
-  function fitPadding(bottom: number) {
+  function fitPadding(bottom: number, left: number) {
     return {
       top: 64,
       right: 48,
       bottom: 32 + bottom,
-      left: 48,
+      left: 48 + left,
     }
   }
+
+  // Where a single point goes: the middle of what the reserves leave free. An offset and not padding, because
+  // padding handed to easeTo stays on the map and every fit after it would add its own on top
+  function centreOffset(bottom: number, left: number): [number, number] {
+    const { top, right, bottom: below, left: beside } = fitPadding(bottom, left)
+    return [(beside - right) / 2, (top - below) / 2]
+  }
+
+  // The check-in keeps its colour whatever is in focus, it's where I am and not part of any one trip's line
+  const faded = (pin: MapPin, trip: number | null) => trip !== null && pin.kind !== 'now' && pin.target.tripId !== trip
+
+  const inFocus = (trip: number | null) => trip === null
+    ? pins
+    : pins.filter(pin => pin.target.tripId === trip)
 
   // Runs only in the browser, so the server never loads MapLibre
   $effect(() => {
@@ -147,6 +192,7 @@
       maplibre.setWorkerUrl(worker.default)
       const bounds = boundsFor(points)!
       const single = points.length === 1
+      const padding = untrack(() => fitPadding(reserveBottom, reserveLeft))
       const instance = new maplibre.Map({
         container: element,
         style: parchmentStyle(key, lang, paletteFrom(element)),
@@ -163,19 +209,12 @@
           : {
               bounds,
               fitBoundsOptions: {
-                padding: fitPadding(reserveBottom),
+                padding,
                 maxZoom: 11,
               },
             }),
       })
       map = instance
-      if (!single) {
-        refit = bottom => instance.fitBounds(bounds, {
-          padding: fitPadding(bottom),
-          maxZoom: 11,
-          animate: false,
-        })
-      }
       if (interactive)
         instance.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right')
 
@@ -193,25 +232,76 @@
       instance.on('move', () => threadLayer.move())
       instance.on('moveend', () => threadLayer.moving(false))
 
-      for (const pin of points) {
+      // In step with points, so a pin finds its marker by index
+      const elements = points.map((pin) => {
         const marker = document.createElement('div')
         marker.className = 'trip-marker'
         marker.title = pin.title
         marker.setAttribute('aria-hidden', 'true')
+        if (onselect) {
+          marker.classList.add('clickable')
+          marker.addEventListener('click', () => onselect(pin.target))
+        }
         mounted.push(mount(PushPin, {
           target: marker,
-          props: { kind: pin.kind, text: pin.text, tilt: pin.tilt },
+          props: {
+            kind: pin.kind,
+            text: pin.text,
+            tilt: pin.tilt,
+            color: pin.color,
+          },
         }))
         // The marker is a zero-size box, so its top left corner is the needle tip
         new maplibre.Marker({ element: marker, anchor: 'top-left', subpixelPositioning: true })
           .setLngLat([pin.lng, pin.lat])
           .addTo(instance)
+
+        return marker
+      })
+
+      stage = {
+        // Close enough to see the streets around it, and no further out than the map already is
+        goTo({ lat, lng }, bottom, left) {
+          instance.easeTo({
+            center: [lng, lat],
+            zoom: Math.max(instance.getZoom(), 10),
+            offset: centreOffset(bottom, left),
+            animate: !reducedMotion(),
+          })
+        },
+        highlight(trip) {
+          threadLayer.focus(trip)
+          for (const [index, pin] of points.entries())
+            elements[index].classList.toggle('faded', faded(pin, trip))
+        },
+        frame(trip, bottom, left, animate) {
+          const shown = inFocus(trip)
+          if (!shown.length)
+            return
+
+          const glide = animate && !reducedMotion()
+          if (shown.length === 1) {
+            instance.easeTo({
+              center: [shown[0].lng, shown[0].lat],
+              zoom: Math.max(instance.getZoom(), 8),
+              offset: centreOffset(bottom, left),
+              animate: glide,
+            })
+          }
+          else {
+            instance.fitBounds(boundsFor(shown)!, {
+              maxZoom: 11,
+              padding: fitPadding(bottom, left),
+              animate: glide,
+            })
+          }
+        },
       }
     })()
 
     return () => {
       cancelled = true
-      refit = undefined
+      stage = undefined
       overlay?.destroy()
       map?.remove()
       for (const component of mounted)
@@ -219,11 +309,40 @@
     }
   })
 
-  // The reserve is often measured after the map has fitted itself, so fit again with it
+  // The reserves are often measured after the map has fitted itself, and the focus moves when a pin or a list entry is
+  // picked. Either way the map frames what's in focus again. The first pass after a build jumps, later ones glide
+  let framed: Stage | undefined
   $effect(() => {
+    const built = stage
+    const trip = focus
     const bottom = reserveBottom
-    refit?.(bottom)
+    const left = reserveLeft
+    if (!built)
+      return
+
+    built.highlight(trip)
+    built.frame(trip, bottom, left, framed === built)
+    framed = built
   })
+
+  // Declared after the framing above, so a spot asked for along with a new focus has the last word
+  $effect(() => {
+    const point = spot
+    if (stage && point)
+      stage.goTo(point, untrack(() => reserveBottom), untrack(() => reserveLeft))
+  })
+
+  // The sketch's pins get the same click as the live map's markers, added by hand so they stay out of the tab order too
+  function clickable(target: PinTarget): Attachment<HTMLElement> {
+    return (node) => {
+      if (!onselect)
+        return
+
+      const pick = () => onselect(target)
+      node.addEventListener('click', pick)
+      return () => node.removeEventListener('click', pick)
+    }
+  }
 
   // The sketch for when there are no tiles: the same pins and threads on a plain projection
   const PADDING = {
@@ -245,8 +364,16 @@
   const box = $derived(measured
     ? { width, height }
     : FALLBACK)
-  const padding = $derived({ ...PADDING, bottom: PADDING.bottom + reserveBottom })
-  const project = $derived(sketchProjection(pins, box.width, box.height, padding))
+  const padding = $derived({
+    ...PADDING,
+    bottom: PADDING.bottom + reserveBottom,
+    left: PADDING.left + reserveLeft,
+  })
+  // Like the live map, the sketch frames the trip in focus and lets the rest fall where they may, off the paper if need be
+  const inFrame = $derived(inFocus(focus).length
+    ? inFocus(focus)
+    : pins)
+  const project = $derived(sketchProjection(inFrame, box.width, box.height, padding))
   const anchors = $derived(pins.map(pin => project(pin)))
   const heads = $derived(pins.map((pin, index) => headRect(pin.kind, anchors[index], pin.tilt)))
 
@@ -264,6 +391,13 @@
       .map((pin, index) => ({ pin, index }))
       .filter(({ pin }) => pin.label)
       .toSorted((a, b) => RANKS[a.pin.kind] - RANKS[b.pin.kind])
+    // Whatever lies over the left edge, so no label slides under it
+    const panel = {
+      x: 0,
+      y: 0,
+      width: reserveLeft,
+      height: box.height,
+    }
     const compass = {
       x: box.width - 56,
       y: box.height - 52,
@@ -275,7 +409,7 @@
       head: heads[index],
       width: labelWidths[index] || pin.label.length * 10 + 12,
       height: labelHeights[index] || 26,
-    })), box, [...heads, compass])
+    })), box, [...heads, compass, panel])
     order.forEach(({ index }, at) => placed[index] = rects[at])
     return placed
   })
@@ -295,8 +429,9 @@
     const strings = threads
     if (live || !element || !strings.length)
       return
-    const points = pins
+    const points = inFrame
     const inset = padding
+    const trip = focus
     let cached = { width: -1, height: -1, project }
     const overlay = threadOverlay({
       target: element,
@@ -318,6 +453,7 @@
       palette: threadPalette(element),
       reducedMotion: reducedMotion(),
     })
+    overlay.focus(trip)
     return () => overlay.destroy()
   })
 </script>
@@ -332,9 +468,9 @@
         {#each pins as pin, index (pin.key)}
           {@const spot = at(anchors[index])}
           {@const label = labels[index]}
-          <li>
-            <span class="spot" style:left={spot.left} style:top={spot.top} title={pin.title}>
-              <PushPin kind={pin.kind} text={pin.text} tilt={pin.tilt} />
+          <li class:faded={faded(pin, focus)}>
+            <span class="spot" class:clickable={Boolean(onselect)} style:left={spot.left} style:top={spot.top} title={pin.title} {@attach clickable(pin.target)}>
+              <PushPin kind={pin.kind} text={pin.text} tilt={pin.tilt} color={pin.color} />
             </span>
             {#if pin.label}
               {@const place = label
@@ -404,6 +540,33 @@
 
   .spot {
     z-index: 1;
+  }
+
+  // Pins of the trips that aren't in focus step back, on the live map and on the sketch
+  .faded,
+  .map :global(.trip-marker.faded) {
+    opacity: 0.35;
+    filter: saturate(0.5);
+  }
+
+  .map :global(.trip-marker) {
+    transition: opacity 200ms ease-out;
+  }
+
+  .clickable,
+  .map :global(.trip-marker.clickable) {
+    cursor: pointer;
+  }
+
+  // The head swells a little under the pointer, so it reads as something to press
+  .clickable :global(.head),
+  .map :global(.trip-marker.clickable .head) {
+    transition: scale 120ms ease-out;
+  }
+
+  .clickable:hover :global(.head),
+  .map :global(.trip-marker.clickable:hover .head) {
+    scale: 1.15;
   }
 
   .label {

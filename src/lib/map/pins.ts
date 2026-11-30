@@ -2,6 +2,13 @@ import type { ScreenPoint } from './rope.ts'
 
 export type PinKind = 'main' | 'minor' | 'now' | 'someday'
 
+// What a clicked pin stands for: a stop or a someday place by id, and the trip a stop or day trip pin belongs to
+export interface PinTarget {
+  kind: PinKind
+  id?: number
+  tripId?: number
+}
+
 // head is the diameter, reach runs from the needle tip to the centre of the head, lean tilts the needle off vertical
 export interface PinShape {
   head: number

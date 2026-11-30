@@ -53,6 +53,8 @@ export function threadOverlay({ target, insert, threads, project, palette, reduc
   let carry = 0
   let moving = false
   let tailUntil = 0
+  // The trip the map is looking at, null for all of them
+  let focus: number | null = null
 
   function size() {
     dpr = window.devicePixelRatio || 1
@@ -79,9 +81,14 @@ export function threadOverlay({ target, insert, threads, project, palette, reduc
 
   function draw() {
     if (ctx) {
-      drawThreads(ctx, strands.flatMap(({ kind, rope }) => rope
+      drawThreads(ctx, strands.flatMap(({ kind, rope, thread }) => rope
         ? [
-            { kind, rope },
+            {
+              kind,
+              rope,
+              color: thread.color,
+              faded: focus !== null && thread.tripId !== focus,
+            },
           ]
         : []), palette, dpr)
     }
@@ -173,6 +180,13 @@ export function threadOverlay({ target, insert, threads, project, palette, reduc
       wake()
     },
     redraw: wake,
+    // Fades every thread that isn't part of this trip. Nothing moved, so one repaint does it
+    focus(tripId: number | null) {
+      if (focus === tripId)
+        return
+      focus = tripId
+      draw()
+    },
     destroy() {
       cancelAnimationFrame(frame)
       frame = 0

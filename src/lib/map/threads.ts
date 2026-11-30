@@ -8,6 +8,17 @@ export interface Thread {
   kind: ThreadKind
   from: { lat: number, lng: number }
   to: { lat: number, lng: number }
+  tripId?: number
+  // A route in its trip's ink, the palette's red when left out
+  color?: string
+}
+
+export interface DrawnThread {
+  kind: ThreadKind
+  rope: Rope
+  color?: string
+  // Another trip has the map's attention
+  faded?: boolean
 }
 
 export interface ThreadPalette {
@@ -19,7 +30,7 @@ export interface ThreadPalette {
 // One thread per leg between consecutive stops of a trip, and each day trip as a loop out from its base and back
 export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRoute[]): Thread[] {
   const threads: Thread[] = []
-  const add = (kind: ThreadKind, path: readonly { lat: number, lng: number }[]) => {
+  const add = (kind: ThreadKind, path: readonly { lat: number, lng: number }[], trip: Pick<Thread, 'tripId' | 'color'> = {}) => {
     for (let index = 1; index < path.length; index++) {
       const from = path[index - 1]
       const to = path[index]
@@ -28,17 +39,21 @@ export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRo
           kind,
           from: { lat: from.lat, lng: from.lng },
           to: { lat: to.lat, lng: to.lng },
+          ...trip,
         })
       }
     }
   }
 
   for (const group of groupByTrip(stops))
-    add('route', group)
+    add('route', group, { tripId: group[0].tripId, color: group[0].color })
 
+  // A day trip stays sepia and only borrows the trip of its base, so it fades along with it
   const bases = new Map(stops.map(stop => [stop.id, stop]))
-  for (const dayTrip of dayTrips)
-    add('daytrip', dayTripPath(bases.get(dayTrip.stopId), dayTrip.pins).map(([lng, lat]) => ({ lat, lng })))
+  for (const dayTrip of dayTrips) {
+    const base = bases.get(dayTrip.stopId)
+    add('daytrip', dayTripPath(base, dayTrip.pins).map(([lng, lat]) => ({ lat, lng })), { tripId: base?.tripId })
+  }
 
   return threads
 }
@@ -76,7 +91,10 @@ function trace(ctx: CanvasRenderingContext2D, points: readonly ScreenPoint[], dx
   ctx.lineTo(last.x + dx, last.y + dy)
 }
 
-export function drawThreads(ctx: CanvasRenderingContext2D, ropes: readonly { kind: ThreadKind, rope: Rope }[], palette: ThreadPalette, dpr: number) {
+// How much of a thread is left when another trip is in focus
+const FADED = 0.22
+
+export function drawThreads(ctx: CanvasRenderingContext2D, ropes: readonly DrawnThread[], palette: ThreadPalette, dpr: number) {
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
@@ -85,25 +103,31 @@ export function drawThreads(ctx: CanvasRenderingContext2D, ropes: readonly { kin
   ctx.lineJoin = 'round'
 
   ctx.strokeStyle = palette.daytrip
-  ctx.globalAlpha = 0.75
   ctx.lineWidth = 1.2
-  for (const { kind, rope } of ropes) {
+  for (const { kind, rope, faded } of ropes) {
     if (kind === 'daytrip') {
+      ctx.globalAlpha = faded
+        ? 0.75 * FADED
+        : 0.75
       trace(ctx, rope.points)
       ctx.stroke()
     }
   }
 
-  for (const { kind, rope } of ropes) {
+  for (const { kind, rope, color, faded } of ropes) {
     if (kind !== 'route')
       continue
+
+    const strength = faded
+      ? FADED
+      : 1
     ctx.strokeStyle = palette.shadow
-    ctx.globalAlpha = 0.2
+    ctx.globalAlpha = 0.2 * strength
     ctx.lineWidth = 2
     trace(ctx, rope.points, 1, 1)
     ctx.stroke()
-    ctx.strokeStyle = palette.route
-    ctx.globalAlpha = 1
+    ctx.strokeStyle = color ?? palette.route
+    ctx.globalAlpha = strength
     trace(ctx, rope.points)
     ctx.stroke()
   }

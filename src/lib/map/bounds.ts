@@ -5,13 +5,17 @@ export interface Pin {
   lat: number
   lng: number
   position: number
+  // The trip's ink as a CSS colour, the site's red when left out
+  color?: string
 }
 
-// A check-in, drawn in gold on top of the trip pins
+// Where I am, drawn in gold on top of the trip pins: a check-in by default, or home with its own glyph and title
 export interface Marker {
   lat: number
   lng: number
   label: string
+  glyph?: string
+  title?: string
 }
 
 // A place I want to go with no trip planned yet, drawn as an empty pin

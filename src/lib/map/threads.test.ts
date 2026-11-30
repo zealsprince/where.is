@@ -25,14 +25,33 @@ describe('buildThreads', () => {
     expect(threads).toEqual([
       {
         kind: 'route',
+        tripId: 1,
         from: { lat: 41, lng: -8 },
         to: { lat: 40, lng: -8 },
       },
       {
         kind: 'route',
+        tripId: 1,
         from: { lat: 40, lng: -8 },
         to: { lat: 39, lng: -9 },
       },
+    ])
+  })
+
+  it('hands a route its trip\'s ink', () => {
+    const threads = buildThreads([
+      {
+        ...stop(1, 1, 41, -8),
+        color: '#3f6b4a',
+      },
+      {
+        ...stop(2, 2, 40, -8),
+        color: '#3f6b4a',
+      },
+    ], [])
+
+    expect(threads).toMatchObject([
+      { kind: 'route', tripId: 1, color: '#3f6b4a' },
     ])
   })
 
@@ -51,16 +70,19 @@ describe('buildThreads', () => {
     expect(threads).toEqual([
       {
         kind: 'daytrip',
+        tripId: 1,
         from: { lat: 38.7, lng: -9.1 },
         to: { lat: 38.8, lng: -9.4 },
       },
       {
         kind: 'daytrip',
+        tripId: 1,
         from: { lat: 38.8, lng: -9.4 },
         to: { lat: 38.78, lng: -9.5 },
       },
       {
         kind: 'daytrip',
+        tripId: 1,
         from: { lat: 38.78, lng: -9.5 },
         to: { lat: 38.7, lng: -9.1 },
       },

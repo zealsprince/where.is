@@ -6,9 +6,11 @@
     kind?: PinKind
     text: string
     tilt?: number
+    /** The trip's ink, the site's red when left out */
+    color?: string
   }
 
-  const { kind = 'main', text, tilt = 0 }: Props = $props()
+  const { kind = 'main', text, tilt = 0, color }: Props = $props()
   const shape = $derived(PIN_SHAPES[kind])
   const lean = $derived(headLean(kind))
 </script>
@@ -22,6 +24,7 @@
   style:--head-x="{lean.x}px"
   style:--head-y="{lean.y}px"
   style:--tilt="{tilt}deg"
+  style:--pin={color}
 >
   <span class="body">
     <span class="shadow"></span>
@@ -33,7 +36,7 @@
 <style lang="scss">
   .push-pin {
     --pin: var(--stamp);
-    --rim: color-mix(in srgb, var(--stamp) 62%, #000);
+    --rim: color-mix(in srgb, var(--pin) 62%, #000);
 
     position: relative;
     display: block;
@@ -42,7 +45,7 @@
   }
 
   .minor {
-    --rim: color-mix(in srgb, var(--stamp) 72%, #fff);
+    --rim: color-mix(in srgb, var(--pin) 72%, #fff);
   }
 
   .now {
