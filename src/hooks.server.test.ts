@@ -71,20 +71,44 @@ describe('the API gate', () => {
   })
 })
 
-describe('looking at the site as someone else', () => {
-  function pageEvent(route: string, cookies: Record<string, string>, method = 'GET') {
-    return {
-      request: new Request(`http://where.example${route}`, { method }),
-      route: { id: route },
-      cookies: {
-        get: (name: string) => cookies[name],
-        set: vi.fn(),
-        delete: vi.fn(),
-      },
-      locals: {},
-    } as unknown as RequestEvent
+function pageEvent(route: string, cookies: Record<string, string>, method = 'GET') {
+  return {
+    request: new Request(`http://where.example${route}`, { method }),
+    route: { id: route },
+    cookies: {
+      get: (name: string) => cookies[name],
+      set: vi.fn(),
+      delete: vi.fn(),
+    },
+    locals: {},
+  } as unknown as RequestEvent
+}
+
+describe('the theme', () => {
+  const SHELL = '<html lang="%lang%" data-theme="%theme%">'
+
+  // What the hook does to the page shell on its way out
+  async function shell(cookies: Record<string, string>) {
+    const event = pageEvent('/', cookies)
+    const { resolve } = await call(event)
+    const [, options] = resolve.mock.calls[0] as unknown as Parameters<Parameters<typeof handle>[0]['resolve']>
+    const html = await options!.transformPageChunk!({ html: SHELL, done: true })
+
+    return { theme: event.locals.theme, html }
   }
 
+  it('writes the one from the cookie into the page', async () => {
+    expect(await shell({ theme: 'dark' })).toEqual({ theme: 'dark', html: '<html lang="en" data-theme="dark">' })
+    expect(await shell({ theme: 'light' })).toEqual({ theme: 'light', html: '<html lang="en" data-theme="light">' })
+  })
+
+  it('leaves it to the system without a cookie, or with one it does not know', async () => {
+    expect(await shell({})).toEqual({ theme: null, html: '<html lang="en" data-theme="">' })
+    expect(await shell({ theme: '"><script>' })).toEqual({ theme: null, html: '<html lang="en" data-theme="">' })
+  })
+})
+
+describe('looking at the site as someone else', () => {
   const asOwner = (view: string) => ({
     session: createSession(db, owner.id),
     view_as: view,
@@ -108,10 +132,15 @@ describe('looking at the site as someone else', () => {
     await expect(call(pageEvent('/admin', asOwner('public')))).rejects.toMatchObject({ status: 404 })
   })
 
-  it('writes nothing, apart from the way back, signing out and the language', async () => {
+  it('writes nothing, apart from the way back, signing out, the language and the theme', async () => {
     await expect(call(pageEvent('/trips/[slug]', asOwner('guest'), 'POST'))).rejects.toMatchObject({ status: 403 })
 
-    for (const route of ['/view-as', '/logout', '/locale']) {
+    for (const route of [
+      '/view-as',
+      '/logout',
+      '/locale',
+      '/theme',
+    ]) {
       const { resolve } = await call(pageEvent(route, asOwner('guest'), 'POST'))
       expect(resolve, route).toHaveBeenCalledOnce()
     }

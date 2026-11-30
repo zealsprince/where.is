@@ -15,12 +15,19 @@ import { runMigrations } from '#lib/server/db/migrate.ts'
 import { seed } from '#lib/server/db/seed.ts'
 import { LOCALE_COOKIE } from '#lib/server/locale.ts'
 import { startTicker } from '#lib/server/notifications.ts'
+import { THEME_COOKIE } from '#lib/server/theme.ts'
+import { isTheme } from '#lib/theme.ts'
 
 // A bare startsWith('/api') would also catch a route like /apiary
 const API_ROUTE = /^\/api(?:\/|$)/
 
-// What still works while I'm looking as someone else: getting back, signing out and switching language
-const PREVIEW_WRITES = new Set(['/view-as', '/logout', '/locale'])
+// What still works while I'm looking as someone else: getting back, signing out and switching language or theme
+const PREVIEW_WRITES = new Set([
+  '/view-as',
+  '/logout',
+  '/locale',
+  '/theme',
+])
 
 export const init: ServerInit = () => {
   runMigrations(db)
@@ -52,6 +59,7 @@ export const handle: Handle = ({ event, resolve }) => {
     event.locals.user = user
     event.locals.locale = 'en'
     event.locals.viewingAs = null
+    event.locals.theme = null
     return resolve(event)
   }
 
@@ -75,6 +83,12 @@ export const handle: Handle = ({ event, resolve }) => {
     : event.locals.user?.locale ?? pickLocale(event.request.headers.get('accept-language'))
   event.locals.locale = locale
 
+  const cookieTheme = event.cookies.get(THEME_COOKIE)
+  const theme = isTheme(cookieTheme)
+    ? cookieTheme
+    : null
+  event.locals.theme = theme
+
   // Matched on the route id, since the raw pathname can be percent-encoded past a string check
   if (event.route.id?.startsWith('/admin') && event.locals.user?.role !== 'owner')
     error(404, createT(locale)('errors.notFound'))
@@ -85,6 +99,7 @@ export const handle: Handle = ({ event, resolve }) => {
     error(403, createT(locale)('errors.previewOnly'))
 
   return resolve(event, {
-    transformPageChunk: ({ html }) => html.replace('%lang%', locale),
+    // An empty data-theme matches neither theme's selector, which leaves the choice to the system
+    transformPageChunk: ({ html }) => html.replace('%lang%', locale).replace('%theme%', theme ?? ''),
   })
 }

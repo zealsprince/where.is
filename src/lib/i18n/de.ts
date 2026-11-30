@@ -7,6 +7,9 @@ export const de: Messages = {
     signOut: 'Abmelden',
     passport: 'Reisepass',
     language: 'Sprache',
+    theme: 'Farbschema',
+    toDark: 'Dunkles Farbschema',
+    toLight: 'Helles Farbschema',
   },
   home: {
     heading: 'Reisen',
@@ -397,6 +400,7 @@ export const de: Messages = {
     notFound: 'Nicht gefunden',
     tripNotFound: 'Reise nicht gefunden',
     invalidLocale: 'Diese Sprache gibt es hier nicht.',
+    invalidTheme: 'Dieses Farbschema gibt es hier nicht.',
     invalidEmail: 'Das sieht nicht nach einer E-Mail-Adresse aus.',
     tooManyTries: 'Das waren ganz schön viele Versuche. Probier es in ein paar Minuten nochmal.',
     invalidDays: 'Die Gültigkeit muss eine ganze Zahl von Tagen sein.',

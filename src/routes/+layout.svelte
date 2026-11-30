@@ -1,9 +1,11 @@
 <script lang="ts">
   import type { LayoutProps } from './$types'
+  import { invalidate } from '$app/navigation'
   import { asset, resolve } from '$app/paths'
   import favicon from '#lib/assets/favicon.svg?no-inline'
   import Mark from '#lib/components/postal/Mark.svelte'
   import { setI18n } from '#lib/i18n/context.ts'
+  import { PAGE_COLORS, prefersDark } from '#lib/theme.ts'
   import '../app.scss'
 
   const { children, data }: LayoutProps = $props()
@@ -11,11 +13,38 @@
   const { t } = setI18n(() => data.locale)
 
   let headerHeight = $state(0)
+
+  // The server writes data-theme into the page it sends. From then on the switch changes it without a reload
+  $effect(() => {
+    document.documentElement.dataset.theme = data.theme ?? ''
+  })
+
+  // Without scripts the form posts and the page comes back in the other theme. With them the page stays where it is,
+  // map and all
+  async function switchTheme(event: SubmitEvent) {
+    event.preventDefault()
+
+    // Picking what the system shows anyway hands the choice back to it, so the site follows it again from then on
+    const choice = (event.submitter as HTMLButtonElement).value
+    const body = new FormData()
+    body.set('theme', (choice === 'dark') === prefersDark()
+      ? 'auto'
+      : choice)
+
+    await fetch(resolve('/theme'), { method: 'POST', body, redirect: 'manual' })
+    await invalidate('app:theme')
+  }
 </script>
 
 <svelte:head>
   <link rel="icon" href={favicon} />
   <link rel="apple-touch-icon" href={asset('apple-touch-icon.png')} />
+  {#if data.theme}
+    <meta name="theme-color" content={PAGE_COLORS[data.theme]} />
+  {:else}
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content={PAGE_COLORS.light} />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content={PAGE_COLORS.dark} />
+  {/if}
 </svelte:head>
 
 <!-- Noise that pushes a sheet's outline around by a few pixels, so paper has the edge of something cut by hand.
@@ -41,6 +70,21 @@
       <form class="locales" method="POST" action={resolve('/locale')} aria-label={t('nav.language')}>
         <button type="submit" name="locale" value="en" lang="en" disabled={data.locale === 'en'}>EN</button>
         <button type="submit" name="locale" value="de" lang="de" disabled={data.locale === 'de'}>DE</button>
+      </form>
+      <!-- Both ways are in the markup and the stylesheet shows the one that leads out of the current theme,
+           since with the choice left to the system the server can't know which that is -->
+      <form class="themes" method="POST" action={resolve('/theme')} aria-label={t('nav.theme')} onsubmit={switchTheme}>
+        <button class="to-dark" type="submit" name="theme" value="dark" title={t('nav.toDark')} aria-label={t('nav.toDark')}>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M13.6 9.8A6 6 0 0 1 6.2 2.4 6 6 0 1 0 13.6 9.8Z" />
+          </svg>
+        </button>
+        <button class="to-light" type="submit" name="theme" value="light" title={t('nav.toLight')} aria-label={t('nav.toLight')}>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="3" />
+            <path d="M8 .8v2.4M8 12.8v2.4M.8 8h2.4M12.8 8h2.4M2.9 2.9l1.7 1.7M11.4 11.4l1.7 1.7M2.9 13.1l1.7-1.7M11.4 4.6l1.7-1.7" />
+          </svg>
+        </button>
       </form>
       {#if data.user}
         {#if data.user.role === 'owner'}
@@ -178,6 +222,34 @@
         opacity: 1;
       }
     }
+  }
+
+  .themes button {
+    place-items: center;
+    width: 1.45rem;
+    height: 1.45rem;
+    padding: 0;
+    border-width: 1px;
+    border-style: dashed;
+    border-radius: 50%;
+    rotate: -4deg;
+
+    svg {
+      width: 0.85rem;
+      height: 0.85rem;
+      fill: currentColor;
+      stroke: currentColor;
+      stroke-width: 1.4;
+      stroke-linecap: round;
+    }
+  }
+
+  .to-dark {
+    display: var(--hide-by-night, inline-grid);
+  }
+
+  .to-light {
+    display: var(--hide-by-day, inline-grid);
   }
 
   @media (prefers-reduced-motion: reduce) {

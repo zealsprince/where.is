@@ -5,6 +5,9 @@ export const en = {
     signOut: 'Sign out',
     passport: 'Passport',
     language: 'Language',
+    theme: 'Theme',
+    toDark: 'Dark theme',
+    toLight: 'Light theme',
   },
   home: {
     heading: 'Trips',
@@ -395,6 +398,7 @@ export const en = {
     notFound: 'Not Found',
     tripNotFound: 'Trip not found',
     invalidLocale: 'That language isn\'t available.',
+    invalidTheme: 'That theme isn\'t available.',
     invalidEmail: 'That doesn\'t look like an email address.',
     tooManyTries: 'That\'s a lot of tries. Give it a few minutes.',
     invalidDays: 'Expiry needs to be a whole number of days.',
