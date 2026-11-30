@@ -172,6 +172,10 @@ export const de: Messages = {
     heading: 'Der Link hat nicht funktioniert',
     body: 'Entweder wurde er schon benutzt oder er ist abgelaufen.',
     retry: 'Hol dir einen neuen',
+    readyTitle: 'Anmelden',
+    ready: 'Komm rein',
+    readyBody: 'Ein Klick und du bist auf diesem Gerät angemeldet.',
+    confirm: 'Anmelden',
   },
   invite: {
     title: 'Du bist eingeladen',

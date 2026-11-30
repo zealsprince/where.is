@@ -24,17 +24,30 @@ export function issueLoginToken(db: Db, email: string) {
   return token
 }
 
+function unspent(rawToken: string, now: string) {
+  return and(
+    eq(loginTokens.tokenHash, hashToken(rawToken)),
+    isNull(loginTokens.usedAt),
+    gt(loginTokens.expiresAt, now),
+  )
+}
+
+// Whether the link would still sign someone in, without spending it
+export function loginTokenWorks(db: Db, rawToken: string) {
+  return Boolean(db.select({ id: users.id })
+    .from(loginTokens)
+    .innerJoin(users, eq(users.email, loginTokens.email))
+    .where(unspent(rawToken, new Date().toISOString()))
+    .get())
+}
+
 export function consumeLoginToken(db: Db, rawToken: string): User | null {
   return db.transaction((tx) => {
     const now = new Date().toISOString()
     // Claiming the token in the update itself keeps it single use
     const token = tx.update(loginTokens)
       .set({ usedAt: now })
-      .where(and(
-        eq(loginTokens.tokenHash, hashToken(rawToken)),
-        isNull(loginTokens.usedAt),
-        gt(loginTokens.expiresAt, now),
-      ))
+      .where(unspent(rawToken, now))
       .returning({ email: loginTokens.email })
       .get()
     if (!token)

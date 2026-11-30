@@ -170,6 +170,10 @@ export const en = {
     heading: 'That link didn\'t work',
     body: 'It\'s either been used already or it\'s expired.',
     retry: 'Grab a fresh one',
+    readyTitle: 'Sign in',
+    ready: 'Come on in',
+    readyBody: 'One press and you\'re signed in on this device.',
+    confirm: 'Sign me in',
   },
   invite: {
     title: 'You\'ve been invited',
