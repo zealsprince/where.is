@@ -82,6 +82,10 @@ export const photos = sqliteTable('photos', {
   width: integer().notNull(),
   height: integer().notNull(),
   takenAt: text(),
+  // Who the photo is held back to, on top of what its trip allows. Null shows it to everyone who can see the trip
+  visibility: text({
+    enum: ['guests', 'private'],
+  }),
   createdAt: text().notNull().default(now),
 }, table => [
   index('photos_trip_position_idx').on(table.tripId, table.position),

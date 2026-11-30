@@ -251,6 +251,8 @@ export const en = {
         photos: 'Photos',
         photoStop: 'Stop for all of them (optional)',
         caption: 'Caption (optional)',
+        photoVisibility: 'Who can see it',
+        photosVisibility: 'Who can see them',
         dayTripDate: 'Date (optional)',
         ink: 'Ink',
         stamp: 'Passport stamp',
@@ -259,6 +261,11 @@ export const en = {
         public: 'Public',
         guests: 'Guests',
         private: 'Private',
+      },
+      photoVisibility: {
+        all: 'Whoever can see the trip',
+        guests: 'Guests only',
+        private: 'Only me',
       },
     },
     homes: {

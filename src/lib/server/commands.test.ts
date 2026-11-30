@@ -228,6 +228,16 @@ describe('addPhotosCommand', () => {
     ])
   })
 
+  it('tells followers about photos held back to guests, and says nothing of private ones', async () => {
+    await addPhotosCommand(db, createLocalStorage(root), tripId, [await photo('mine.jpg')], { visibility: 'private' })
+    expect(outbox()).toEqual([])
+
+    await addPhotosCommand(db, createLocalStorage(root), tripId, [await photo('ours.jpg')], { visibility: 'guests' })
+    expect(outbox()).toEqual([
+      { kind: 'photos', refId: null, count: 1 },
+    ])
+  })
+
   it('stays quiet when notify is off', async () => {
     const { added } = await addPhotosCommand(db, createLocalStorage(root), tripId, [await photo('one.jpg')], {}, { notify: false })
 

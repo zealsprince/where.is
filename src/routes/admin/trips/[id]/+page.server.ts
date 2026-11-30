@@ -59,7 +59,7 @@ const STOP_FIELDS = [
   'note',
 ] as const
 const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body'] as const
-const PHOTO_FIELDS = ['caption', 'stopId'] as const
+const PHOTO_FIELDS = ['caption', 'stopId', 'visibility'] as const
 const DAY_TRIP_FIELDS = ['title', 'date', 'note'] as const
 const PIN_FIELDS = ['name', 'lat', 'lng', 'note'] as const
 
@@ -92,7 +92,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
       .where(eq(journalEntries.tripId, id))
       .orderBy(asc(journalEntries.date), asc(journalEntries.id))
       .all(),
-    photos: photosForTrip(db, id),
+    photos: photosForTrip(db, id, locals.user),
     dayTrips: dayTripsForTrip(db, id),
   }
 }
@@ -176,6 +176,7 @@ export const actions: Actions = {
     const t = createT(locals.locale)
     const form = await request.formData()
     const stopId = String(form.get('stopId') ?? '')
+    const visibility = String(form.get('visibility') ?? '')
     const files = form.getAll('photos').filter((file): file is File => file instanceof File && file.size > 0)
     if (!files.length) {
       return fail(400, {
@@ -184,7 +185,7 @@ export const actions: Actions = {
       })
     }
 
-    const { added, failures } = await addPhotosCommand(db, storage, id, files, { stopId })
+    const { added, failures } = await addPhotosCommand(db, storage, id, files, { stopId, visibility })
     const result = {
       scope: 'newPhotos',
       added,

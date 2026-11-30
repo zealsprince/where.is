@@ -69,8 +69,8 @@ export function date(value: Field) {
   return text
 }
 
-// Empty means I haven't picked one, and the look falls back to the trip's id
-function choice<Option extends string>(value: Field, options: readonly Option[], key: MessageKey) {
+// Empty means I haven't picked one. A trip's look then falls back to its id, a photo shows to whoever sees its trip
+export function choice<Option extends string>(value: Field, options: readonly Option[], key: MessageKey) {
   const text = optional(value)
   if (text === null)
     return null

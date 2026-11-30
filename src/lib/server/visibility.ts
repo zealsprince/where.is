@@ -1,8 +1,8 @@
-import type { Trip, User } from './db/schema.ts'
+import type { Photo, Trip, User } from './db/schema.ts'
 import { and, inArray, isNull, or } from 'drizzle-orm'
-import { destinations, pings, trips } from './db/schema.ts'
+import { destinations, photos, pings, trips } from './db/schema.ts'
 
-type Viewer = Pick<User, 'role'> | null
+export type Viewer = Pick<User, 'role'> | null
 
 export function visibleVisibilities(user: Viewer): Trip['visibility'][] {
   if (!user)
@@ -18,6 +18,17 @@ export function tripVisibleTo(user: Viewer) {
 
 export function destinationVisibleTo(user: Viewer) {
   return inArray(destinations.visibility, visibleVisibilities(user))
+}
+
+// A photo can be held back further than its trip, never shown wider. This goes next to the trip's own check in a
+// query, not in its place
+export function photoVisibleTo(user: Viewer) {
+  const open = isNull(photos.visibility)
+  const held = visibleVisibilities(user).filter((visibility): visibility is NonNullable<Photo['visibility']> => visibility !== 'public')
+
+  return held.length
+    ? or(open, inArray(photos.visibility, held))
+    : open
 }
 
 // A ping shows only when the viewer may see both the ping and its trip, if it has one

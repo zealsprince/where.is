@@ -71,10 +71,12 @@ Errors are JSON:
 
 ### Photos
 
-- `POST /api/trips/[slug]/photos`: multipart with one or more `photos` files (JPEG, PNG or WebP, 25 MB each), plus `caption`, `stopId` and `notify`. The caption and stop go on every photo in the upload. Answers 201 with `{ added, failures }`, where each failure is `{ name, error, message }`. When no photo made it, it answers 400 with the first failure's `error` and `message` alongside the same fields.
-- `PATCH /api/photos/[id]`: `caption`, `stopId`.
+- `POST /api/trips/[slug]/photos`: multipart with one or more `photos` files (JPEG, PNG or WebP, 25 MB each), plus `caption`, `stopId`, `visibility` and `notify`. The caption, stop and visibility go on every photo in the upload. Answers 201 with `{ added, failures }`, where each failure is `{ name, error, message }`. When no photo made it, it answers 400 with the first failure's `error` and `message` alongside the same fields.
+- `PATCH /api/photos/[id]`: `caption`, `stopId`, `visibility`.
 - `DELETE /api/photos/[id]`: the row and its files.
 - `POST /api/photos/[id]/move`: `direction`.
+
+A photo's `visibility` holds it back further than its trip: `guests` shows it to signed-in guests only, `private` to me only, and `null` leaves it to whoever can see the trip. It can't show a photo wider than its trip, so there is no `public`. Private photos don't count towards what followers are told.
 
 ### Day trips and pins
 

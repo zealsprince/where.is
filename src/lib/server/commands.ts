@@ -127,8 +127,10 @@ export async function addPhotosCommand(db: Db, storage: Storage, tripId: number,
 
   orderByTakenAt(db, added)
 
-  if (notify && added.length)
-    enqueue(db, { kind: 'photos', tripId, count: added.length })
+  // Followers hear about the photos they can go and look at. One kept private isn't news to anyone but me
+  const shown = added.filter(photo => photo.visibility !== 'private').length
+  if (notify && shown)
+    enqueue(db, { kind: 'photos', tripId, count: shown })
   return { added: added.length, failures }
 }
 

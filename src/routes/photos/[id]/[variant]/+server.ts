@@ -6,7 +6,7 @@ import { db } from '#lib/server/db/index.ts'
 import { photos, trips } from '#lib/server/db/schema.ts'
 import { isVariant, photoKey } from '#lib/server/photos.ts'
 import { storage, usesS3 } from '#lib/server/storage/index.ts'
-import { tripVisibleTo } from '#lib/server/visibility.ts'
+import { photoVisibleTo, tripVisibleTo } from '#lib/server/visibility.ts'
 
 export const GET: RequestHandler = async ({ params, locals }) => {
   function notFound(): never {
@@ -20,7 +20,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   const photo = db.select({ id: photos.id, tripId: photos.tripId })
     .from(photos)
     .innerJoin(trips, eq(trips.id, photos.tripId))
-    .where(and(eq(photos.id, id), tripVisibleTo(locals.user)))
+    .where(and(eq(photos.id, id), tripVisibleTo(locals.user), photoVisibleTo(locals.user)))
     .get()
   if (!photo)
     notFound()

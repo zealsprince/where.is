@@ -117,6 +117,9 @@ describe('processImage', () => {
   })
 })
 
+const OWNER = { role: 'owner' } as const
+const GUEST = { role: 'guest' } as const
+
 describe('photos', () => {
   const storage = () => createLocalStorage(root)
 
@@ -171,7 +174,7 @@ describe('photos', () => {
     db.update(trips).set({ updatedAt: '2000-01-01T00:00:00.000Z' }).run()
 
     expect(movePhoto(db, second.id, 'up')).toBe(true)
-    expect(photosForTrip(db, tripId).map(photo => photo.id)).toEqual([second.id, first.id])
+    expect(photosForTrip(db, tripId, OWNER).map(photo => photo.id)).toEqual([second.id, first.id])
     expect(movePhoto(db, second.id, 'up')).toBe(false)
     expect(db.select().from(trips).get()!.updatedAt).not.toBe('2000-01-01T00:00:00.000Z')
   })
@@ -187,13 +190,34 @@ describe('photos', () => {
       stopId: String(stop.id),
     })
     expect(updated?.caption).toBe('Tram 28')
-    expect(photosForTrip(db, tripId)[0].stopName).toBe('Lisbon')
+    expect(photosForTrip(db, tripId, OWNER)[0].stopName).toBe('Lisbon')
 
     await expectInvalid(async () => updatePhoto(db, photo.id, {
       caption: '',
       stopId: String(foreign.id),
     }), 'errors.invalidStop')
     expect(updatePhoto(db, 999, { caption: 'x' })).toBeUndefined()
+  })
+
+  it('holds a photo back to guests or to me alone', async () => {
+    const open = await add()
+    const guests = await add({ visibility: 'guests' })
+    const mine = await add({ visibility: 'private' })
+    const seenBy = (viewer: typeof OWNER | typeof GUEST | null) => photosForTrip(db, tripId, viewer).map(photo => photo.id)
+
+    expect(seenBy(null)).toEqual([open.id])
+    expect(seenBy(GUEST)).toEqual([open.id, guests.id])
+    expect(seenBy(OWNER)).toEqual([open.id, guests.id, mine.id])
+  })
+
+  it('takes guests, private or nothing as a visibility, and never public', async () => {
+    const photo = await add({ visibility: 'guests' })
+    expect(photo.visibility).toBe('guests')
+    expect(updatePhoto(db, photo.id, { visibility: 'private' })?.visibility).toBe('private')
+    expect(updatePhoto(db, photo.id, { visibility: '' })?.visibility).toBeNull()
+
+    await expectInvalid(async () => updatePhoto(db, photo.id, { visibility: 'public' }), 'errors.invalidVisibility')
+    await expectInvalid(() => add({ visibility: 'everyone' }), 'errors.invalidVisibility')
   })
 
   it('removes the files of a whole trip', async () => {

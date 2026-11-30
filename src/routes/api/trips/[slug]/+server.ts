@@ -12,7 +12,7 @@ import { slugify } from '#lib/server/slug.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { deleteTrip } from '#lib/server/trips.ts'
 
-function details(trip: Trip) {
+function details(trip: Trip, viewer: App.Locals['user']) {
   const dayTrips = dayTripsForTrip(db, trip.id)
   const tripStops = db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position)).all()
 
@@ -24,12 +24,12 @@ function details(trip: Trip) {
       .where(eq(journalEntries.tripId, trip.id))
       .orderBy(asc(journalEntries.date), asc(journalEntries.id))
       .all(),
-    photos: photosForTrip(db, trip.id),
+    photos: photosForTrip(db, trip.id, viewer),
   }
 }
 
-export const GET: RequestHandler = endpoint(({ params }) => {
-  return json(details(tripBySlug(params.slug)))
+export const GET: RequestHandler = endpoint(({ params, locals }) => {
+  return json(details(tripBySlug(params.slug), locals.user))
 })
 
 export const PUT: RequestHandler = endpoint(async ({ params, request }) => {

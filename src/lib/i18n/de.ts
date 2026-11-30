@@ -253,6 +253,8 @@ export const de: Messages = {
         photos: 'Fotos',
         photoStop: 'Station für alle (optional)',
         caption: 'Bildunterschrift (optional)',
+        photoVisibility: 'Wer es sehen darf',
+        photosVisibility: 'Wer sie sehen darf',
         dayTripDate: 'Datum (optional)',
         ink: 'Tinte',
         stamp: 'Passstempel',
@@ -261,6 +263,11 @@ export const de: Messages = {
         public: 'Öffentlich',
         guests: 'Gäste',
         private: 'Privat',
+      },
+      photoVisibility: {
+        all: 'Alle, die die Reise sehen',
+        guests: 'Nur Gäste',
+        private: 'Nur ich',
       },
     },
     homes: {

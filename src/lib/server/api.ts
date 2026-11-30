@@ -36,7 +36,7 @@ export const STOP_FIELDS = [
   'note',
 ] as const satisfies readonly (keyof StopInput)[]
 export const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body'] as const satisfies readonly (keyof JournalInput)[]
-export const PHOTO_FIELDS = ['caption', 'stopId'] as const satisfies readonly (keyof PhotoInput)[]
+export const PHOTO_FIELDS = ['caption', 'stopId', 'visibility'] as const satisfies readonly (keyof PhotoInput)[]
 export const DAY_TRIP_FIELDS = ['title', 'date', 'note'] as const satisfies readonly (keyof DayTripInput)[]
 export const PIN_FIELDS = ['name', 'lat', 'lng', 'note'] as const satisfies readonly (keyof PinInput)[]
 export const PING_FIELDS = [

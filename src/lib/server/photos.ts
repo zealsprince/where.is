@@ -4,15 +4,19 @@ import type { Db } from './db/client.ts'
 import type { Photo } from './db/schema.ts'
 import type { Storage } from './storage/client.ts'
 import type { Field } from './trips.ts'
+import type { Viewer } from './visibility.ts'
 import { and, asc, desc, eq, gt, lt, max } from 'drizzle-orm'
 import exifReader from 'exif-reader'
 import sharp from 'sharp'
 import { photos, stops } from './db/schema.ts'
-import { touch, tripStopId, ValidationError } from './trips.ts'
+import { choice, touch, tripStopId, ValidationError } from './trips.ts'
+import { photoVisibleTo } from './visibility.ts'
 
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024
 export const VARIANTS = ['large', 'thumb'] as const
+// What a photo can be held back to. There's no public here: a photo is never shown wider than its trip
+export const PHOTO_VISIBILITIES = ['guests', 'private'] as const
 
 export type Variant = typeof VARIANTS[number]
 
@@ -25,6 +29,8 @@ export interface PhotoFile {
 export interface PhotoInput {
   caption?: Field
   stopId?: Field | number
+  /** Empty leaves the photo to its trip's visibility */
+  visibility?: Field
 }
 
 const FORMATS = new Set(['jpeg', 'png', 'webp'])
@@ -92,6 +98,7 @@ function photoValues(db: Db, tripId: number, input: PhotoInput) {
   return {
     caption: input.caption?.trim() || null,
     stopId: tripStopId(db, tripId, input.stopId),
+    visibility: choice(input.visibility, PHOTO_VISIBILITIES, 'errors.invalidVisibility'),
   }
 }
 
@@ -202,7 +209,9 @@ export function movePhoto(db: Db, id: number, direction: 'up' | 'down') {
   })
 }
 
-export function photosForTrip(db: Db, tripId: number) {
+// The viewer isn't optional, so no page can list a trip's photos without saying who is looking. Whether they may see
+// the trip at all is for the caller to have checked
+export function photosForTrip(db: Db, tripId: number, viewer: Viewer) {
   return db.select({
     id: photos.id,
     stopId: photos.stopId,
@@ -212,10 +221,11 @@ export function photosForTrip(db: Db, tripId: number) {
     width: photos.width,
     height: photos.height,
     takenAt: photos.takenAt,
+    visibility: photos.visibility,
   })
     .from(photos)
     .leftJoin(stops, eq(stops.id, photos.stopId))
-    .where(eq(photos.tripId, tripId))
+    .where(and(eq(photos.tripId, tripId), photoVisibleTo(viewer)))
     .orderBy(asc(photos.position))
     .all()
 }

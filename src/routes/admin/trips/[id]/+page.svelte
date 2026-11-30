@@ -11,6 +11,8 @@
   const { t, formatDate, formatDateRange } = useI18n()
 
   const visibilities = ['public', 'guests', 'private'] as const
+  // A photo is only ever held back further than its trip, so there's no public among these
+  const photoVisibilities = ['guests', 'private'] as const
 
   // Submitted values come back only when that form failed, otherwise the fields show what's stored
   const failed = (scope: string) => form?.scope === scope && form.error
@@ -233,12 +235,25 @@
   </label>
 {/snippet}
 
-{#snippet photoFields(values: { caption?: string | null, stopId?: string | number | null })}
+{#snippet photoVisibility(selected: string | null | undefined, label: string)}
+  <label>
+    {label}
+    <select name="visibility">
+      <option value="" selected={!selected}>{t('admin.trips.photoVisibility.all')}</option>
+      {#each photoVisibilities as visibility (visibility)}
+        <option value={visibility} selected={visibility === selected}>{t(`admin.trips.photoVisibility.${visibility}`)}</option>
+      {/each}
+    </select>
+  </label>
+{/snippet}
+
+{#snippet photoFields(values: { caption?: string | null, stopId?: string | number | null, visibility?: string | null })}
   <label>
     {t('admin.trips.fields.caption')}
     <input name="caption" value={values.caption ?? ''} />
   </label>
   {@render stopSelect(values.stopId, t('admin.trips.fields.stop'))}
+  {@render photoVisibility(values.visibility, t('admin.trips.fields.photoVisibility'))}
 {/snippet}
 
 {#snippet entryFields(values: { date?: string | null, title?: string | null, stopId?: string | number | null, body?: string | null })}
@@ -442,6 +457,9 @@
             {#if photo.stopName}
               <p>({photo.stopName})</p>
             {/if}
+            {#if photo.visibility}
+              <p class="held">{t(`admin.trips.photoVisibility.${photo.visibility}`)}</p>
+            {/if}
             {@render status(scope)}
             <form method="POST" action="?/movePhoto" class="inline">
               <input type="hidden" name="id" value={photo.id} />
@@ -475,6 +493,7 @@
         <small>{t('admin.trips.photosHint')}</small>
       </label>
       {@render stopSelect(null, t('admin.trips.fields.photoStop'))}
+      {@render photoVisibility(null, t('admin.trips.fields.photosVisibility'))}
       {@render status('newPhotos')}
       <button type="submit">{t('admin.trips.addPhotos')}</button>
     </form>
@@ -482,6 +501,16 @@
 </main>
 
 <style lang="scss">
+  // Marks a photo that not everyone who sees the trip gets to see
+  .held {
+    margin: 0;
+    color: var(--stamp);
+    font-family: var(--font-type);
+    font-size: 0.8rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
   .look {
     display: flex;
     flex-wrap: wrap;

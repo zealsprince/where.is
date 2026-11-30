@@ -68,7 +68,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
       ...entry,
       html: renderMarkdown(body),
     })),
-    photos: photosForTrip(db, trip.id),
+    photos: photosForTrip(db, trip.id, locals.user),
     checkIns: visiblePings(db, locals.user, { tripId: trip.id }),
     now: now.toISOString(),
     follow: followFor(locals.user, trip.id),

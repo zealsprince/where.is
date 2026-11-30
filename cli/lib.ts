@@ -96,7 +96,7 @@ const STOP_FIELDS = [
   'note',
 ]
 const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body']
-const PHOTO_FIELDS = ['caption', 'stopId']
+const PHOTO_FIELDS = ['caption', 'stopId', 'visibility']
 const DAY_TRIP_FIELDS = ['title', 'date', 'note']
 const PIN_FIELDS = ['name', 'lat', 'lng', 'note']
 const PING_FIELDS = [
@@ -311,7 +311,7 @@ Flags are the API fields in kebab-case:
   trip     --title --slug --summary --start-date --end-date --visibility --ink --stamp
   stop     --name --country --lat --lng --arrive-on --depart-on --note
   entry    --date --title --stop-id --body
-  photo    --caption --stop-id
+  photo    --caption --stop-id --visibility
   daytrip  --title --date --note
   pin      --name --lat --lng --note
   ping     --place --country --lat --lng --note --visibility --pinged-at --trip-id --stop-id
@@ -324,6 +324,7 @@ Flags are the API fields in kebab-case:
   --json <object>  Merges a raw JSON body into any add, put or patch. Flags win over it.
 
 photo add takes HEIC files too and sends them as JPEG.
+A photo's --visibility is guests or private and holds it back further than its trip. Empty leaves it to the trip.
 An empty flag sends null, so a patch can clear a field with --note ''.
 A value starting with a dash goes after an equals sign, like --lng=-8.61.
 The api path is relative to /api, like: where api GET /trips
