@@ -102,9 +102,9 @@ describe('the theme', () => {
     expect(await shell({ theme: 'light' })).toEqual({ theme: 'light', html: '<html lang="en" data-theme="light">' })
   })
 
-  it('leaves it to the system without a cookie, or with one it does not know', async () => {
-    expect(await shell({})).toEqual({ theme: null, html: '<html lang="en" data-theme="">' })
-    expect(await shell({ theme: '"><script>' })).toEqual({ theme: null, html: '<html lang="en" data-theme="">' })
+  it('is light without a cookie, or with one it does not know', async () => {
+    expect(await shell({})).toEqual({ theme: 'light', html: '<html lang="en" data-theme="light">' })
+    expect(await shell({ theme: '"><script>' })).toEqual({ theme: 'light', html: '<html lang="en" data-theme="light">' })
   })
 })
 

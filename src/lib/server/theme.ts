@@ -1,8 +1,7 @@
 import type { Cookies } from '@sveltejs/kit'
 import type { Theme } from '#lib/theme.ts'
 import { dev } from '$app/env'
-
-export const THEME_COOKIE = 'theme'
+import { THEME_COOKIE, THEME_MAX_AGE } from '#lib/theme.ts'
 
 const options = {
   path: '/',
@@ -11,11 +10,10 @@ const options = {
   secure: !dev,
 } as const
 
+// Light is the site as it's meant to look and needs no cookie, so choosing it clears the one that says dark
 export function setThemeCookie(cookies: Cookies, theme: Theme) {
-  cookies.set(THEME_COOKIE, theme, { ...options, maxAge: 365 * 24 * 60 * 60 })
-}
-
-// No cookie means the site follows whatever the reader's system is set to
-export function clearThemeCookie(cookies: Cookies) {
-  cookies.delete(THEME_COOKIE, options)
+  if (theme === 'dark')
+    cookies.set(THEME_COOKIE, theme, { ...options, maxAge: THEME_MAX_AGE })
+  else
+    cookies.delete(THEME_COOKIE, options)
 }

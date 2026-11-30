@@ -15,8 +15,7 @@ import { runMigrations } from '#lib/server/db/migrate.ts'
 import { seed } from '#lib/server/db/seed.ts'
 import { LOCALE_COOKIE } from '#lib/server/locale.ts'
 import { startTicker } from '#lib/server/notifications.ts'
-import { THEME_COOKIE } from '#lib/server/theme.ts'
-import { isTheme } from '#lib/theme.ts'
+import { THEME_COOKIE } from '#lib/theme.ts'
 
 // A bare startsWith('/api') would also catch a route like /apiary
 const API_ROUTE = /^\/api(?:\/|$)/
@@ -59,7 +58,7 @@ export const handle: Handle = ({ event, resolve }) => {
     event.locals.user = user
     event.locals.locale = 'en'
     event.locals.viewingAs = null
-    event.locals.theme = null
+    event.locals.theme = 'light'
     return resolve(event)
   }
 
@@ -83,10 +82,10 @@ export const handle: Handle = ({ event, resolve }) => {
     : event.locals.user?.locale ?? pickLocale(event.request.headers.get('accept-language'))
   event.locals.locale = locale
 
-  const cookieTheme = event.cookies.get(THEME_COOKIE)
-  const theme = isTheme(cookieTheme)
-    ? cookieTheme
-    : null
+  // Light is the site as it's meant to look, whatever the reader's system is set to. Dark is for whoever asks
+  const theme = event.cookies.get(THEME_COOKIE) === 'dark'
+    ? 'dark'
+    : 'light'
   event.locals.theme = theme
 
   // Matched on the route id, since the raw pathname can be percent-encoded past a string check
@@ -99,7 +98,6 @@ export const handle: Handle = ({ event, resolve }) => {
     error(403, createT(locale)('errors.previewOnly'))
 
   return resolve(event, {
-    // An empty data-theme matches neither theme's selector, which leaves the choice to the system
-    transformPageChunk: ({ html }) => html.replace('%lang%', locale).replace('%theme%', theme ?? ''),
+    transformPageChunk: ({ html }) => html.replace('%lang%', locale).replace('%theme%', theme),
   })
 }

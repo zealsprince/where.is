@@ -196,9 +196,13 @@
       const bounds = boundsFor(points)!
       const single = points.length === 1
       const padding = untrack(() => fitPadding(reserveBottom, reserveLeft))
+      const first = paletteFrom(element)
+      const icons = first.dark
+        ? 'dark'
+        : 'light'
       const instance = new maplibre.Map({
         container: element,
-        style: parchmentStyle(key, lang, paletteFrom(element)),
+        style: parchmentStyle(key, lang, first),
         interactive,
         // The page keeps the wheel and one finger drags. The map wants Ctrl or Cmd with the wheel, or two fingers
         cooperativeGestures: letPageScroll,
@@ -238,7 +242,7 @@
       // The tiles and the threads are painted with colours read once, so a change of theme hands them new ones.
       // The pins are plain CSS and follow on their own
       unwatch = watchTheme(() => {
-        instance.setStyle(parchmentStyle(key, lang, paletteFrom(element)))
+        instance.setStyle(parchmentStyle(key, lang, paletteFrom(element), icons))
         threadLayer.repaint(threadPalette(element))
       })
 

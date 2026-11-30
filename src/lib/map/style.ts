@@ -131,13 +131,16 @@ export function parchmentFlavor(palette: Palette): Flavor {
 
 const ASSETS = 'https://protomaps.github.io/basemaps-assets'
 
-export function parchmentStyle(key: string, lang: string, palette: Palette): StyleSpecification {
+// The icons are a separate choice from the palette. A map that changes theme keeps the set it was built with, so
+// the new style differs from the old one in colours alone and MapLibre repaints the tiles it has without
+// laying them out or fetching them again
+export function parchmentStyle(key: string, lang: string, palette: Palette, icons: 'light' | 'dark' = palette.dark
+  ? 'dark'
+  : 'light'): StyleSpecification {
   return {
     version: 8,
     glyphs: `${ASSETS}/fonts/{fontstack}/{range}.pbf`,
-    sprite: `${ASSETS}/sprites/v4/${palette.dark
-      ? 'dark'
-      : 'light'}`,
+    sprite: `${ASSETS}/sprites/v4/${icons}`,
     sources: {
       protomaps: {
         type: 'vector',

@@ -13,8 +13,8 @@ declare global {
       locale: Locale
       // Set while I'm looking at the site as a guest or a visitor. user is then who I'm standing in for
       viewingAs: View | null
-      // Null leaves light or dark to the reader's system
-      theme: Theme | null
+      // Light unless the reader has asked for dark
+      theme: Theme
     }
     // interface PageData {}
     // interface PageState {}
