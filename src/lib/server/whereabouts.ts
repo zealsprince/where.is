@@ -27,6 +27,14 @@ export interface WhereaboutsInput {
   now: Date
 }
 
+// Guests are told the town I live in. Two decimals put its pin within a kilometre of whatever I typed for home and
+// no closer, so a street address entered there never reaches the map
+function coarse(value: number | null) {
+  return value === null
+    ? null
+    : Math.round(value * 100) / 100
+}
+
 // A check-in outside a trip says where I am for two days. After that I've most likely gone home, and it stops speaking for me
 export const FRESH_PING_MS = 2 * 24 * 60 * 60 * 1000
 
@@ -96,8 +104,8 @@ export function whereabouts({ phases, stopsOf, ping, signedIn, hiddenUnderway, h
       home: home && {
         name: home.name,
         country: home.country,
-        lat: home.lat,
-        lng: home.lng,
+        lat: coarse(home.lat),
+        lng: coarse(home.lng),
         since: home.since,
       },
     }

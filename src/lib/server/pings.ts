@@ -137,10 +137,11 @@ export function visiblePings(db: Db, user: User | null, { limit = 100, tripId }:
     .limit(limit)
     .all()
 
-  // Anyone signed out gets the country and the time, nothing that pins me down
+  // Anyone signed out gets the country and the time, nothing that pins me down. The id is the row's place in this
+  // list and not its own, since a gap between two real ids counts the check-ins they weren't shown
   if (!user) {
-    return rows.map(row => ({
-      id: row.id,
+    return rows.map((row, index) => ({
+      id: index + 1,
       place: null,
       country: row.country,
       lat: null,

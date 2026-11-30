@@ -4,7 +4,7 @@ import type { User } from '#lib/server/db/schema.ts'
 import type { Actions, PageServerLoad } from './$types'
 import { resolve } from '$app/paths'
 import { error, redirect } from '@sveltejs/kit'
-import { asc, desc, eq, notInArray } from 'drizzle-orm'
+import { and, asc, desc, eq, notInArray } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { byPhase, currentStop, PHASES, today, tripPhase } from '#lib/itinerary.ts'
 import { dayTripRoutes } from '#lib/map/bounds.ts'
@@ -97,28 +97,31 @@ export const load: PageServerLoad = ({ locals }) => {
     : null
   const destinations = visibleDestinations(db, locals.user)
 
-  // A planned place links to its trip, unless that trip is hidden from this reader
+  // A planned place links to its trip. Planned into a trip this reader can't see, it has to look exactly as it did
+  // before: saying it's planned, or taking its pin and its follow button away, would give the trip away
+  const tripOf = (tripId: number | null) => tripId === null
+    ? undefined
+    : tripsById.get(tripId)
+
   const someday = destinations.map(({ id, name, country, note, tripId }) => {
-    const trip = tripId === null
-      ? undefined
-      : tripsById.get(tripId)
+    const trip = tripOf(tripId)
 
     return {
       id,
       name,
       country,
       note,
-      planned: tripId !== null,
+      planned: Boolean(trip),
       trip: trip
         ? { slug: trip.slug, title: trip.title }
         : null,
-      following: Boolean(reader && tripId === null && isFollowingDestination(db, reader.id, id)),
+      following: Boolean(reader && !trip && isFollowingDestination(db, reader.id, id)),
     }
   })
 
   // Planned places are on the map already through their trip's stops
   const somedayPins = destinations.flatMap(({ id, name, lat, lng, tripId }): SomedayPin[] =>
-    tripId === null && lat !== null && lng !== null
+    !tripOf(tripId) && lat !== null && lng !== null
       ? [
           { id, name, lat, lng },
         ]
@@ -177,8 +180,11 @@ export const actions: Actions = {
     const user = guest(locals)
     const destination = await visibleDestination(request, user, locals.locale)
 
-    // Once it's planned the trip carries the news, so there's nothing left to wait for
-    if (user.role !== 'owner' && destination.tripId === null)
+    // Once it's planned the trip carries the news, so there's nothing left to wait for. A trip this reader can't see
+    // carries nothing to them, and a follow button that quietly did nothing would say why
+    const planned = destination.tripId !== null
+      && Boolean(db.select({ id: trips.id }).from(trips).where(and(eq(trips.id, destination.tripId), tripVisibleTo(user))).get())
+    if (user.role !== 'owner' && !planned)
       followDestination(db, user.id, destination.id)
   },
   unfollow: async ({ request, locals }) => {
