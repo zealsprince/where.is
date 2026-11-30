@@ -229,6 +229,34 @@ form > button {
   justify-self: start;
 }
 
+// A sheet of paper with an edge that isn't ruler-straight. The paper is drawn behind the element and run through
+// the deckle filter in the layout, so the outline wanders while the text on top stays crisp. Whatever wears this
+// brings no background, border or shadow of its own. --torn-paper picks the stock, --torn-lift the shadow
+.torn {
+  position: relative;
+  isolation: isolate;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: 1px solid var(--line);
+    background-color: var(--torn-paper, var(--paper-light));
+    background-image: linear-gradient(rgb(251 246 236 / 60%), rgb(251 246 236 / 60%)), var(--grain-paper);
+    background-size: auto, 512px;
+    filter: url('#deckle') drop-shadow(0 1px 0 rgb(107 79 58 / 20%)) drop-shadow(var(--torn-lift, 0 5px 9px rgb(31 58 95 / 16%)));
+    transition: filter 160ms ease-out;
+    pointer-events: none;
+  }
+
+  // Every other sheet in a row is cut differently
+  &:nth-child(even)::before,
+  li:nth-child(even) > &::before {
+    filter: url('#deckle-b') drop-shadow(0 1px 0 rgb(107 79 58 / 20%)) drop-shadow(var(--torn-lift, 0 5px 9px rgb(31 58 95 / 16%)));
+  }
+}
+
 // A button that sits in a line of text, like the revoke next to a key
 form.inline {
   display: inline;
@@ -242,15 +270,14 @@ form.inline {
   padding: 0;
   list-style: none;
 
+  // Each card is a torn sheet, the same as class="torn" gives, set here so no list has to ask for it row by row
   > li {
+    --torn-lift: 0 1px 2px rgb(31 58 95 / 10%);
+
+    @extend .torn;
+
     min-width: 0;
     padding: 0.8rem 1rem;
-    border: 1px solid var(--line);
-    border-radius: 2px;
-    background-color: var(--paper-light);
-    background-image: linear-gradient(rgb(251 246 236 / 60%), rgb(251 246 236 / 60%)), var(--grain-paper);
-    background-size: auto, 512px;
-    box-shadow: 0 1px 0 rgb(107 79 58 / 16%), 0 1px 2px rgb(31 58 95 / 8%);
   }
 
   // The order is the point of the list, so each card wears its number like a pin
@@ -262,7 +289,8 @@ form.inline {
       padding-left: 3.1rem;
       counter-increment: row;
 
-      &::before {
+      // After, because before is the sheet of paper
+      &::after {
         content: counter(row);
         position: absolute;
         top: 0.8rem;
@@ -284,9 +312,11 @@ form.inline {
 
   // A list inside a card is the same idea one size down, without a second layer of paper
   .ledger > li {
-    border-style: dashed;
-    background: none;
-    box-shadow: none;
+    border: 1px dashed var(--line);
+
+    &::before {
+      content: none;
+    }
   }
 
   details {

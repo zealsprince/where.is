@@ -19,7 +19,7 @@
   const { children, address, tag = 'article', tilt = true, lift = false, airmail = false, class: className = '' }: Props = $props()
 </script>
 
-<svelte:element this={tag} class="postcard {className}" class:tilt class:lift class:split={Boolean(address)} class:airmail>
+<svelte:element this={tag} class="postcard {className}" class:tilt class:lift class:split={Boolean(address)} class:airmail class:torn={!airmail}>
   {#if airmail}
     <Airmail class="edge" />
   {/if}
@@ -34,7 +34,7 @@
 </svelte:element>
 
 <style lang="scss">
-  // The bottom edge line is the thickness of the card, so it lifts off the paper under it
+  // The paper comes from the torn sheet behind the card. An airmail card is the exception below
   .postcard {
     --tilt: 0deg;
     --lift: 0;
@@ -45,20 +45,22 @@
     display: grid;
     gap: 1rem;
     padding: var(--top) 1.25rem 1rem;
+    rotate: var(--tilt);
+    translate: 0 var(--lift);
+    transition: translate 160ms ease-out, box-shadow 160ms ease-out;
+  }
+
+  // The printed band runs dead straight along the top, and a wandering edge under it would show. So this card
+  // keeps a cut edge and its own paper. The band is 10px tall, which --top makes room for
+  .airmail {
+    --top: calc(1.25rem + 10px);
+
     border: 1px solid var(--line);
     border-radius: 2px;
     background-color: var(--paper-light);
     background-image: linear-gradient(rgb(251 246 236 / 60%), rgb(251 246 236 / 60%)), var(--grain-paper);
     background-size: auto, 512px;
     box-shadow: var(--edge), var(--shadow);
-    rotate: var(--tilt);
-    translate: 0 var(--lift);
-    transition: translate 160ms ease-out, box-shadow 160ms ease-out;
-  }
-
-  // Matches the 10px band in Airmail
-  .airmail {
-    --top: calc(1.25rem + 10px);
 
     :global(.edge) {
       position: absolute;
@@ -78,7 +80,11 @@
   .lift:hover,
   .lift:focus-within {
     --lift: -3px;
+    --torn-lift: 0 12px 16px rgb(31 58 95 / 22%);
+  }
 
+  .airmail.lift:hover,
+  .airmail.lift:focus-within {
     box-shadow: var(--edge), 0 2px 4px rgb(31 58 95 / 14%), 0 14px 28px -8px rgb(31 58 95 / 26%);
   }
 
@@ -97,8 +103,10 @@
     }
   }
 
-  // Kraft out to the card's edges, like the plainer side of a postcard
+  // Kraft out to the card's edges, like the plainer side of a postcard. On a torn card the kraft is cut by the
+  // same hand, so it gets its own wandering edge and never shows a straight one past the paper's
   .address {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     gap: 0.75rem;
@@ -106,8 +114,22 @@
     margin: 0 -1.25rem -1rem;
     padding: 0.75rem 1.25rem 1rem;
     border-top: 1px dashed var(--line);
-    background-image: linear-gradient(rgb(251 246 236 / 80%), rgb(251 246 236 / 80%)), var(--grain-kraft);
-    background-size: auto, 512px;
+    isolation: isolate;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background-image: linear-gradient(rgb(251 246 236 / 80%), rgb(251 246 236 / 80%)), var(--grain-kraft);
+      background-size: auto, 512px;
+    }
+  }
+
+  .torn .address::before {
+    // A hair inside the card, whichever of its sides the kraft reaches
+    inset: 2px;
+    filter: url('#deckle-b');
   }
 
   @media (min-width: 40rem) {
