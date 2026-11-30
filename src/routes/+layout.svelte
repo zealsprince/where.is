@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { LayoutProps } from './$types'
-  import { resolve } from '$app/paths'
-  import favicon from '#lib/assets/favicon.svg'
+  import { asset, resolve } from '$app/paths'
+  import favicon from '#lib/assets/favicon.svg?no-inline'
   import Mark from '#lib/components/postal/Mark.svelte'
   import { setI18n } from '#lib/i18n/context.ts'
   import '../app.scss'
@@ -15,6 +15,7 @@
 
 <svelte:head>
   <link rel="icon" href={favicon} />
+  <link rel="apple-touch-icon" href={asset('apple-touch-icon.png')} />
 </svelte:head>
 
 <!-- Noise that pushes a sheet's outline around by a few pixels, so paper has the edge of something cut by hand.
