@@ -71,20 +71,20 @@
         {#if form?.error}
           <p role="alert">{form.error}</p>
         {/if}
-        <button type="submit" class="seal">
-          <Seal class="wax" />
-          {requesting
-            ? t('login.requestSubmit')
-            : t('login.submit')}
-        </button>
+        <div class="send">
+          <button type="submit" class="seal">
+            <Seal class="wax" />
+            {requesting
+              ? t('login.requestSubmit')
+              : t('login.submit')}
+          </button>
+          <a class="other" href={requesting
+            ? resolve('/login')
+            : resolve('/login?request')}>{requesting
+              ? t('login.toSignIn')
+              : t('login.toRequest')}</a>
+        </div>
       </form>
-      <p class="other">
-        {#if requesting}
-          <a href={resolve('/login')}>{t('login.toSignIn')}</a>
-        {:else}
-          <a href={resolve('/login?request')}>{t('login.toRequest')}</a>
-        {/if}
-      </p>
     {/if}
   <dialog bind:this={ownNote} class="own-note" aria-labelledby="own-title" onclick={closeOnBackdrop} onclose={() => ownButton.focus()}>
     <div class="note">
@@ -135,11 +135,22 @@
     }
   }
 
+  // The seal and its words on the left, the way to the other errand on the right
+  .send {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  // The wax is the button. No box around it, the words just turn red with it under the pointer
   .seal {
     display: inline-flex;
     gap: 0.6rem;
     align-items: center;
-    padding: 0.3rem 1rem 0.3rem 0.35rem;
+    padding: 0.3rem 0.4rem 0.3rem 0;
+    border: 0;
 
     :global(.wax) {
       flex: none;
@@ -148,16 +159,15 @@
     }
 
     &:hover:not(:disabled) {
-      border-color: var(--stamp);
       background: transparent;
       color: var(--stamp);
     }
   }
 
   .other {
-    margin: 1rem 0 0;
     font-family: var(--font-type);
     font-size: 0.9rem;
+    text-align: right;
   }
 
   .own-note {
