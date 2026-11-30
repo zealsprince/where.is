@@ -9,6 +9,8 @@
     /** rubber is an inked impression, postage a perforated paper stamp */
     variant?: 'rubber' | 'postage'
     tone?: 'stamp' | 'ink' | 'sepia'
+    /** Any CSS colour, for a stamp struck in a trip's own ink. Wins over tone */
+    color?: string
     size?: 'small' | 'medium' | 'large'
     tilt?: number
     /** Cancels the stamp with a postmark struck across its left edge */
@@ -16,10 +18,11 @@
     class?: string
   }
 
-  const { children, variant = 'rubber', tone = 'stamp', size = 'medium', tilt = -3, postmark = false, class: className = '' }: Props = $props()
+  const { children, variant = 'rubber', tone = 'stamp', color, size = 'medium', tilt = -3, postmark = false, class: className = '' }: Props = $props()
 </script>
 
-<span class="stamp {variant} {tone} {size} {className}" class:cancelled={postmark} style:--tilt="{tilt}deg" {@attach inked()}>
+<!-- The postage frame is drawn in --stamp, so a custom ink has to set that too -->
+<span class="stamp {variant} {tone} {size} {className}" class:cancelled={postmark} style:--tilt="{tilt}deg" style:--tone={color} style:--stamp={color} {@attach inked()}>
   <span class="impression" class:inked={variant === 'rubber'}>
     {#if variant === 'postage'}
       <StampFrame class="frame" />
