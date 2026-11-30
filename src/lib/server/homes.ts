@@ -1,0 +1,55 @@
+import type { Db } from './db/client.ts'
+import type { Home } from './db/schema.ts'
+import type { Field } from './trips.ts'
+import { desc, eq, lte } from 'drizzle-orm'
+import { homes } from './db/schema.ts'
+import { coordinate, date, optional, required, ValidationError } from './trips.ts'
+
+export interface HomeInput {
+  name: Field
+  country?: Field
+  lat?: Field | number
+  lng?: Field | number
+  since: Field
+}
+
+function homeValues(input: HomeInput) {
+  const lat = coordinate(input.lat, 90)
+  const lng = coordinate(input.lng, 180)
+  if ((lat === null) !== (lng === null))
+    throw new ValidationError('errors.invalidCoordinates')
+
+  const since = date(input.since)
+  if (!since)
+    throw new ValidationError('errors.dateRequired')
+
+  return {
+    name: required(input.name, 'errors.placeRequired'),
+    country: optional(input.country),
+    lat,
+    lng,
+    since,
+  }
+}
+
+export function createHome(db: Db, input: HomeInput): Home {
+  return db.insert(homes).values(homeValues(input)).returning().get()
+}
+
+export function updateHome(db: Db, id: number, input: HomeInput): Home | undefined {
+  return db.update(homes).set(homeValues(input)).where(eq(homes.id, id)).returning().get()
+}
+
+export function deleteHome(db: Db, id: number) {
+  return db.delete(homes).where(eq(homes.id, id)).returning({ id: homes.id }).all().length > 0
+}
+
+// Newest move first
+export function listHomes(db: Db) {
+  return db.select().from(homes).orderBy(desc(homes.since), desc(homes.id)).all()
+}
+
+// Where I lived on a given day: the last place I'd moved to by then. A move I've only planned doesn't count until its day comes
+export function homeOn(db: Db, day: string): Home | undefined {
+  return db.select().from(homes).where(lte(homes.since, day)).orderBy(desc(homes.since), desc(homes.id)).limit(1).get()
+}

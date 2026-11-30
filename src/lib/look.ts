@@ -1,0 +1,49 @@
+// What a trip looks like wherever it shows up: the ink its stamps are struck in and the shape of its passport stamp.
+// The first three inks are the site's own colours, the rest are picked to sit next to them on the same paper
+export const INKS = {
+  red: '#b5402f',
+  navy: '#1f3a5f',
+  green: '#3f6b4a',
+  plum: '#7b3b5c',
+  teal: '#2c6e73',
+  ochre: '#a66a12',
+  sepia: '#6b4f3a',
+} as const
+
+export type Ink = keyof typeof INKS
+
+export const INK_NAMES = Object.keys(INKS) as [Ink, ...Ink[]]
+
+export const STAMP_SHAPES = ['entry', 'round', 'oval', 'box', 'hex'] as const
+
+export type StampShape = typeof STAMP_SHAPES[number]
+
+export interface Look {
+  ink: Ink
+  color: string
+  stamp: StampShape
+}
+
+interface Styled {
+  id: number
+  ink?: string | null
+  stamp?: string | null
+}
+
+const isInk = (value: unknown): value is Ink => INK_NAMES.includes(value as Ink)
+const isStamp = (value: unknown): value is StampShape => STAMP_SHAPES.includes(value as StampShape)
+
+// A trip I haven't styled takes its look from its id. Seven inks against five shapes means 35 trips go by before a pair repeats
+export function tripLook({ id, ink, stamp }: Styled): Look {
+  const chosen = isInk(ink)
+    ? ink
+    : INK_NAMES[id % INK_NAMES.length]
+
+  return {
+    ink: chosen,
+    color: INKS[chosen],
+    stamp: isStamp(stamp)
+      ? stamp
+      : STAMP_SHAPES[id % STAMP_SHAPES.length],
+  }
+}

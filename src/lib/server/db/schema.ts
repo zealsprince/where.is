@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { INK_NAMES, STAMP_SHAPES } from '../../look.ts'
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
 
@@ -13,6 +14,9 @@ export const trips = sqliteTable('trips', {
   visibility: text({
     enum: ['public', 'guests', 'private'],
   }).notNull().default('guests'),
+  // Both null until I pick them, and tripLook fills the gap from the id
+  ink: text({ enum: INK_NAMES }),
+  stamp: text({ enum: STAMP_SHAPES }),
   createdAt: text().notNull().default(now),
   updatedAt: text().notNull().default(now),
 })
@@ -117,6 +121,19 @@ export const destinations = sqliteTable('destinations', {
   updatedAt: text().notNull().default(now),
 })
 
+// Where I live, one row per move. The one with the latest since that isn't in the future is home
+export const homes = sqliteTable('homes', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  name: text().notNull(),
+  country: text(),
+  lat: real(),
+  lng: real(),
+  since: text().notNull(),
+  createdAt: text().notNull().default(now),
+}, table => [
+  index('homes_since_idx').on(table.since),
+])
+
 export const users = sqliteTable('users', {
   id: integer().primaryKey({ autoIncrement: true }),
   email: text().notNull().unique(),
@@ -129,7 +146,12 @@ export const users = sqliteTable('users', {
   locale: text({
     enum: ['en', 'de'],
   }),
-})
+  // Kept readable, unlike the other tokens: it goes into every postcard, and all it can do is stop them
+  unsubscribeToken: text(),
+}, table => [
+  // An index and not a column constraint. SQLite can only add that by rebuilding the table, and dropping users cascades into everything that points at it
+  uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
+])
 
 export const sessions = sqliteTable('sessions', {
   id: integer().primaryKey({ autoIncrement: true }),
@@ -233,6 +255,7 @@ export type NewJournalEntry = typeof journalEntries.$inferInsert
 export type Photo = typeof photos.$inferSelect
 export type Ping = typeof pings.$inferSelect
 export type Destination = typeof destinations.$inferSelect
+export type Home = typeof homes.$inferSelect
 export type User = typeof users.$inferSelect
 export type Session = typeof sessions.$inferSelect
 export type Invite = typeof invites.$inferSelect
