@@ -61,25 +61,25 @@
   --invert: 0;
 }
 
-// The same site read at night, for whoever asks for it with the switch in the header: a dark desk, slate sheets
-// and cream ink. Day is the real thing and what everyone gets first. The names stay what
+// The same site read at night, for whoever asks for it with the switch in the header: a dark wooden desk, sheets
+// the brown of old leather and cream ink. Day is the real thing and what everyone gets first. The names stay what
 // they are by day, so --paper is whatever the page is made of and --ink whatever is written on it
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --paper: #171c26;
-  --paper-deep: #11151d;
-  --paper-light: #222a38;
-  --ink: #ebe2cf;
-  --ink-soft: #c2bcab;
-  --sepia: #b89d7e;
+  --paper: #1b1511;
+  --paper-deep: #130f0c;
+  --paper-light: #2a2019;
+  --ink: #eee3cd;
+  --ink-soft: #cbbfa8;
+  --sepia: #bfa283;
   --stamp: #e2705b;
   --gold: #e0b052;
-  --line: #3b4557;
+  --line: #4d3e31;
   --shade: #000;
   --edge: #000;
   --gloss: rgb(255 255 255 / 6%);
-  --scrim: rgb(8 10 14 / 90%);
+  --scrim: rgb(12 9 7 / 90%);
   --shadow: 0 1px 2px rgb(0 0 0 / 35%), 0 8px 20px -6px rgb(0 0 0 / 55%);
 
   --trip-red: #e2705b;
@@ -90,13 +90,13 @@
   --trip-ochre: #dba13f;
   --trip-sepia: #c2a688;
 
-  --map-water: #10151e;
-  --map-land: #1c2330;
-  --map-deep: #252e3e;
-  --map-road: #333d4f;
-  --map-label: #ebe2cf;
-  --map-park: #1d2b2c;
-  --map-boundary: #8b7459;
+  --map-water: #110e0c;
+  --map-land: #261d17;
+  --map-deep: #31261d;
+  --map-road: #45382c;
+  --map-label: #eee3cd;
+  --map-park: #2a2a1c;
+  --map-boundary: #94795a;
 
   --grain-blend: multiply;
   --ink-blend: screen;
