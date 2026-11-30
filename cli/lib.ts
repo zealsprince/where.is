@@ -1,4 +1,5 @@
 import { openAsBlob } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { parseArgs } from 'node:util'
 
@@ -82,6 +83,8 @@ const TRIP_FIELDS = [
   'startDate',
   'endDate',
   'visibility',
+  'ink',
+  'stamp',
 ]
 const STOP_FIELDS = [
   'name',
@@ -122,6 +125,8 @@ const PLAN_FIELDS = [
   'endDate',
   'visibility',
 ]
+
+const HEIC_EXTENSIONS = new Set(['.heic', '.heif'])
 
 const PHOTO_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -303,7 +308,7 @@ ${Object.values(COMMANDS).map(({ usage }) => `  ${usage}`).join('\n')}
   help
 
 Flags are the API fields in kebab-case:
-  trip     --title --slug --summary --start-date --end-date --visibility
+  trip     --title --slug --summary --start-date --end-date --visibility --ink --stamp
   stop     --name --country --lat --lng --arrive-on --depart-on --note
   entry    --date --title --stop-id --body
   photo    --caption --stop-id
@@ -318,6 +323,7 @@ Flags are the API fields in kebab-case:
                    and someday plan.
   --json <object>  Merges a raw JSON body into any add, put or patch. Flags win over it.
 
+photo add takes HEIC files too and sends them as JPEG.
 An empty flag sends null, so a patch can clear a field with --note ''.
 A value starting with a dash goes after an equals sign, like --lng=-8.61.
 The api path is relative to /api, like: where api GET /trips
@@ -652,7 +658,20 @@ async function formData({ fields, files }: Form) {
 
   // The server checks the file type, so it has to come from the extension.
   for (const file of files) {
-    const type = PHOTO_TYPES[extname(file).toLowerCase()] ?? ''
+    const extension = extname(file).toLowerCase()
+
+    // The server can't afford to decode HEIC, so it goes up as a JPEG. Loaded only when one turns up, the decoder is a slow import
+    if (HEIC_EXTENSIONS.has(extension)) {
+      const { heicToJpeg } = await import('./heic.ts')
+      const jpeg = await heicToJpeg(await readFile(file))
+
+      form.append('photos', new Blob([
+        new Uint8Array(jpeg),
+      ], { type: 'image/jpeg' }), `${basename(file, extname(file))}.jpg`)
+      continue
+    }
+
+    const type = PHOTO_TYPES[extension] ?? ''
     form.append('photos', await openAsBlob(file, { type }), basename(file))
   }
 
