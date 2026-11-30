@@ -10,6 +10,7 @@ import { clearSessionCookie, SESSION_COOKIE } from '#lib/server/auth/cookies.ts'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { VIEW_AS_COOKIE, viewAs } from '#lib/server/auth/preview.ts'
 import { deleteExpiredSessions, getSessionUser } from '#lib/server/auth/sessions.ts'
+import { capBody } from '#lib/server/body.ts'
 import { db } from '#lib/server/db/index.ts'
 import { runMigrations } from '#lib/server/db/migrate.ts'
 import { seed } from '#lib/server/db/seed.ts'
@@ -41,7 +42,7 @@ export const init: ServerInit = () => {
     startTicker(db)
 }
 
-export const handle: Handle = ({ event, resolve }) => {
+export const handle: Handle = async ({ event, resolve }) => {
   // The API takes a bearer key and never the session cookie, so another site can't ride a signed-in browser into it
   if (API_ROUTE.test(event.route.id ?? '')) {
     const key = event.request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1]
@@ -97,7 +98,21 @@ export const handle: Handle = ({ event, resolve }) => {
   if (event.locals.viewingAs && !reading && !PREVIEW_WRITES.has(event.route.id ?? ''))
     error(403, createT(locale)('errors.previewOnly'))
 
-  return resolve(event, {
+  // Photo uploads are why the site takes large bodies at all, and those come through admin or the API. Both gates
+  // have turned everyone but me away by now, so whatever else carries a body is a short form
+  const capped = !reading && !event.route.id?.startsWith('/admin')
+    ? {
+        ...event,
+        request: capBody(event.request),
+      }
+    : event
+
+  const response = await resolve(capped, {
     transformPageChunk: ({ html }) => html.replace('%lang%', locale).replace('%theme%', theme),
   })
+
+  // No page of mine belongs inside someone else's frame, where a click on it could be steered
+  response.headers.set('x-frame-options', 'DENY')
+  response.headers.set('x-content-type-options', 'nosniff')
+  return response
 }

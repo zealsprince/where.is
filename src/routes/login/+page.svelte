@@ -65,7 +65,7 @@
         {#if requesting}
           <label>
             {t('login.message')}
-            <textarea name="message" rows="3">{form?.message ?? ''}</textarea>
+            <textarea name="message" rows="3" maxlength="1000">{form?.message ?? ''}</textarea>
           </label>
         {/if}
         {#if form?.error}

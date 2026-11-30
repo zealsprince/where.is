@@ -9,12 +9,15 @@ import { users } from '#lib/server/db/schema.ts'
 import { sendLoginLink } from '#lib/server/email.ts'
 import { allowSubmission } from '#lib/server/ratelimit.ts'
 
+// A few lines to say who's asking. The form holds people to it, and a script that doesn't use the form gets cut off here
+const MAX_MESSAGE = 1000
+
 export const actions: Actions = {
   default: async ({ request, locals, getClientAddress }) => {
     const t = createT(locals.locale)
     const form = await request.formData()
     const email = normalizeEmail(String(form.get('email') ?? ''))
-    const message = String(form.get('message') ?? '').trim() || null
+    const message = String(form.get('message') ?? '').trim().slice(0, MAX_MESSAGE) || null
 
     if (!isEmail(email)) {
       return fail(400, {

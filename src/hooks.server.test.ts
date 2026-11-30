@@ -84,6 +84,47 @@ function pageEvent(route: string, cookies: Record<string, string>, method = 'GET
   } as unknown as RequestEvent
 }
 
+describe('the size of a form', () => {
+  function post(route: string, cookies: Record<string, string>, length: number) {
+    const event = pageEvent(route, cookies, 'POST')
+    return {
+      ...event,
+      request: new Request(`http://where.example${route}`, {
+        method: 'POST',
+        headers: {
+          'content-length': String(length),
+        },
+      }),
+    } as RequestEvent
+  }
+
+  it('turns a stranger\'s oversized form away before anything reads it', async () => {
+    await expect(call(post('/login', {}, 10 * 1024 * 1024))).rejects.toMatchObject({ status: 413 })
+    await expect(call(post('/theme', {}, 10 * 1024 * 1024))).rejects.toMatchObject({ status: 413 })
+  })
+
+  it('lets a form of ordinary size through', async () => {
+    const { resolve } = await call(post('/login', {}, 200))
+    expect(resolve).toHaveBeenCalledOnce()
+  })
+
+  it('leaves my own uploads in admin alone', async () => {
+    const mine = {
+      session: createSession(db, owner.id),
+    }
+    const { resolve } = await call(post('/admin/trips/[id]', mine, 10 * 1024 * 1024))
+
+    expect(resolve).toHaveBeenCalledOnce()
+  })
+
+  it('sends every page out with framing switched off', async () => {
+    const { response } = await call(pageEvent('/', {}))
+
+    expect(response.headers.get('x-frame-options')).toBe('DENY')
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+  })
+})
+
 describe('the theme', () => {
   const SHELL = '<html lang="%lang%" data-theme="%theme%">'
 
