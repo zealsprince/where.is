@@ -186,7 +186,7 @@
 
     &:hover,
     &:focus-visible {
-      --torn-lift: 0 12px 16px rgb(31 58 95 / 22%);
+      --torn-lift: 0 12px 16px color-mix(in srgb, var(--shade) 22%, transparent);
 
       color: inherit;
       translate: 0 -2px;
@@ -203,8 +203,10 @@
     margin: 0 -1rem 0.5rem;
     padding: 0.45rem 1rem 0.35rem;
     border-bottom: 1.5px dashed var(--line);
-    background-image: linear-gradient(rgb(251 246 236 / 70%), rgb(251 246 236 / 70%)), var(--grain-kraft);
+    background-color: var(--paper-light);
+    background-image: linear-gradient(color-mix(in srgb, var(--paper-light) 70%, transparent), color-mix(in srgb, var(--paper-light) 70%, transparent)), var(--grain-kraft);
     background-size: auto, 512px;
+    background-blend-mode: normal, var(--grain-blend);
     color: var(--sepia);
     font-family: var(--font-type);
     font-size: 0.82rem;

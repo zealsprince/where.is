@@ -1,5 +1,6 @@
 // What a trip looks like wherever it shows up: the ink its stamps are struck in and the shape of its passport stamp.
-// The first three inks are the site's own colours, the rest are picked to sit next to them on the same paper
+// The first three inks are the site's own colours, the rest are picked to sit next to them on the same paper.
+// These are the inks by day. app.scss holds the same values as --trip-* and swaps in lighter ones at night
 export const INKS = {
   red: '#b5402f',
   navy: '#1f3a5f',
@@ -20,9 +21,12 @@ export type StampShape = typeof STAMP_SHAPES[number]
 
 export interface Look {
   ink: Ink
+  // A reference to the ink's custom property, so it follows the theme. Anything that can't read one, a canvas say, runs it through cssColor first
   color: string
   stamp: StampShape
 }
+
+export const inkColor = (ink: Ink) => `var(--trip-${ink}, ${INKS[ink]})`
 
 interface Styled {
   id: number
@@ -41,7 +45,7 @@ export function tripLook({ id, ink, stamp }: Styled): Look {
 
   return {
     ink: chosen,
-    color: INKS[chosen],
+    color: inkColor(chosen),
     stamp: isStamp(stamp)
       ? stamp
       : STAMP_SHAPES[id % STAMP_SHAPES.length],

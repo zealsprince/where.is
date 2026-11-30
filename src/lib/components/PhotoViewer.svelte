@@ -105,7 +105,7 @@
     }
 
     &::backdrop {
-      background: rgb(31 58 95 / 88%);
+      background: var(--scrim);
     }
   }
 
@@ -157,7 +157,7 @@
     gap: 0.5rem 0.75rem;
     align-items: center;
     justify-content: center;
-    color: var(--paper);
+    color: var(--cream);
     font-family: var(--font-type);
     font-size: 0.9rem;
   }

@@ -141,7 +141,7 @@
     display: grid;
     padding: 0.7rem;
     border-radius: 12px;
-    background: var(--ink);
+    background: var(--navy);
     box-shadow: var(--shadow), inset 0 0 0 1px rgb(255 255 255 / 12%);
   }
 
@@ -159,14 +159,14 @@
     border-radius: 6px 6px 0 0;
     background-color: var(--paper-deep);
     background-image:
-      repeating-radial-gradient(circle at 0 0, transparent 0 11px, rgb(107 79 58 / 7%) 11px 12px),
-      repeating-radial-gradient(circle at 100% 0, transparent 0 11px, rgb(31 58 95 / 6%) 11px 12px);
+      repeating-radial-gradient(circle at 0 0, transparent 0 11px, color-mix(in srgb, var(--sepia) 7%, transparent) 11px 12px),
+      repeating-radial-gradient(circle at 100% 0, transparent 0 11px, color-mix(in srgb, var(--ink) 6%, transparent) 11px 12px);
   }
 
   .visas {
     border-radius: 0 0 6px 6px;
     background-color: var(--paper-light);
-    background-image: radial-gradient(rgb(205 191 163 / 45%) 1px, transparent 1px);
+    background-image: radial-gradient(color-mix(in srgb, var(--line) 45%, transparent) 1px, transparent 1px);
     background-size: 14px 14px;
 
     ul {
@@ -198,12 +198,12 @@
     .identity {
       border-radius: 6px 0 0 6px;
       // The shadow the page throws into the fold
-      box-shadow: inset -18px 0 18px -18px rgb(31 58 95 / 35%);
+      box-shadow: inset -18px 0 18px -18px color-mix(in srgb, var(--shade) 35%, transparent);
     }
 
     .visas {
       border-radius: 0 6px 6px 0;
-      box-shadow: inset 18px 0 18px -18px rgb(31 58 95 / 28%);
+      box-shadow: inset 18px 0 18px -18px color-mix(in srgb, var(--shade) 28%, transparent);
     }
   }
 
@@ -259,7 +259,7 @@
     border: 1.5px solid var(--ink-soft);
     border-radius: 3px;
     background:
-      repeating-linear-gradient(135deg, rgb(31 58 95 / 7%) 0 2px, transparent 2px 7px),
+      repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink) 7%, transparent) 0 2px, transparent 2px 7px),
       var(--paper-light);
     box-shadow: 0 0 0 4px var(--paper-light), 0 0 0 5px var(--line);
 

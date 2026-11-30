@@ -141,7 +141,7 @@
     height: 1.2rem;
     border: 1.5px solid var(--ink);
     border-radius: 2px;
-    background: rgb(255 255 255 / 45%);
+    background: var(--gloss);
   }
 
   [aria-pressed='true'] .box::after {

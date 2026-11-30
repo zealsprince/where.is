@@ -560,12 +560,13 @@
         z-index: -1;
         background-color: var(--paper);
         background-image:
-          linear-gradient(to bottom, transparent calc(34% - 2px), rgb(107 79 58 / 13%) calc(34% - 1px), rgb(255 255 255 / 45%) 34%, transparent calc(34% + 2px)),
-          linear-gradient(to bottom, transparent calc(67% - 2px), rgb(107 79 58 / 13%) calc(67% - 1px), rgb(255 255 255 / 45%) 67%, transparent calc(67% + 2px)),
-          linear-gradient(rgb(243 234 216 / 50%), rgb(243 234 216 / 50%)),
+          linear-gradient(to bottom, transparent calc(34% - 2px), color-mix(in srgb, var(--edge) 13%, transparent) calc(34% - 1px), var(--gloss) 34%, transparent calc(34% + 2px)),
+          linear-gradient(to bottom, transparent calc(67% - 2px), color-mix(in srgb, var(--edge) 13%, transparent) calc(67% - 1px), var(--gloss) 67%, transparent calc(67% + 2px)),
+          linear-gradient(color-mix(in srgb, var(--paper) 50%, transparent), color-mix(in srgb, var(--paper) 50%, transparent)),
           var(--grain-paper);
         background-size: auto, auto, auto, 512px;
-        filter: url('#deckle') drop-shadow(1px 0 0 rgb(107 79 58 / 22%)) drop-shadow(8px 0 12px rgb(31 58 95 / 22%));
+        background-blend-mode: normal, normal, normal, var(--grain-blend);
+        filter: url('#deckle') drop-shadow(1px 0 0 color-mix(in srgb, var(--edge) 22%, transparent)) drop-shadow(8px 0 12px color-mix(in srgb, var(--shade) 22%, transparent));
       }
     }
 
@@ -594,7 +595,7 @@
       border-left: 0;
       border-radius: 0 6px 6px 0;
       background: var(--paper);
-      box-shadow: 6px 2px 12px -8px rgb(31 58 95 / 45%);
+      box-shadow: 6px 2px 12px -8px color-mix(in srgb, var(--shade) 45%, transparent);
 
       // A chevron from two borders, pointing the way the sidebar will go
       &::before {
@@ -896,7 +897,7 @@
     // Lifts off the pile under the pointer: a little higher, with a longer shadow
     &:hover,
     &:focus-visible {
-      --torn-lift: 0 12px 16px rgb(31 58 95 / 22%);
+      --torn-lift: 0 12px 16px color-mix(in srgb, var(--shade) 22%, transparent);
 
       color: inherit;
       translate: 0 -2px;
@@ -1049,7 +1050,7 @@
     display: flex;
     padding: 6px;
     background: radial-gradient(circle, transparent 2.6px, var(--paper-light) 3.1px) -5px -5px / 10px 10px;
-    filter: drop-shadow(0 1px 2px rgb(31 58 95 / 22%));
+    filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--shade) 22%, transparent));
     rotate: var(--tilt);
 
     &:nth-child(even) {

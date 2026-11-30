@@ -36,13 +36,14 @@
 {/if}
 
 <style lang="scss">
-  // Printed on the same paper as everything else: a hairline around it and the white fields taking the paper's tone
+  // Printed on the same paper as everything else: a hairline around it and the white fields taking the paper's tone.
+  // At night it's the other way round and the black fields take it
   .flag {
     aspect-ratio: 4 / 3;
     border-radius: 1.5px;
-    box-shadow: 0 0 0 1px rgb(31 58 95 / 28%);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--shade) 28%, transparent);
     filter: saturate(0.9);
-    mix-blend-mode: multiply;
+    mix-blend-mode: var(--ink-blend);
   }
 
   .inline {

@@ -125,7 +125,7 @@
   }
 
   .now .head {
-    color: var(--ink);
+    color: var(--navy);
     text-shadow: 0 1px 0 rgb(255 255 255 / 40%);
   }
 
@@ -133,7 +133,7 @@
   .someday {
     .head {
       border: 1.5px dashed var(--rim);
-      background: rgb(251 246 236 / 70%);
+      background: color-mix(in srgb, var(--paper-light) 70%, transparent);
       box-shadow: none;
     }
 

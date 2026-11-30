@@ -4,7 +4,7 @@
   import Stamp from '#lib/components/Stamp.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { INK_NAMES, INKS, STAMP_SHAPES, tripLook } from '#lib/look.ts'
+  import { INK_NAMES, STAMP_SHAPES, tripLook } from '#lib/look.ts'
   import { photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data, form }: PageProps = $props()
@@ -307,7 +307,7 @@
         {#each INK_NAMES as name (name)}
           <label class="swatch" title={t(`look.inks.${name}`)}>
             <input type="radio" name="ink" value={name} bind:group={ink} />
-            <span class="dot" style:--ink={INKS[name]}></span>
+            <span class="dot" style:--ink="var(--trip-{name})"></span>
             <span class="visually-hidden">{t(`look.inks.${name}`)}</span>
           </label>
         {/each}

@@ -17,6 +17,7 @@
   import { tiltFor } from '#lib/map/pins.ts'
   import { headRect, placeLabels, sketchProjection } from '#lib/map/sketch.ts'
   import { buildThreads } from '#lib/map/threads.ts'
+  import { cssColor, watchTheme } from '#lib/theme.ts'
 
   interface Props {
     stops: Pin[]
@@ -118,8 +119,9 @@
     const styles = getComputedStyle(element)
     return {
       route: styles.getPropertyValue('--stamp').trim() || '#b5402f',
-      shadow: styles.getPropertyValue('--ink').trim() || '#1f3a5f',
+      shadow: styles.getPropertyValue('--shade').trim() || '#1f3a5f',
       daytrip: styles.getPropertyValue('--sepia').trim() || '#6b4f3a',
+      ink: color => cssColor(styles, color),
     }
   }
 
@@ -176,6 +178,7 @@
     const strings = threads
     let map: MapLibreMap | undefined
     let overlay: ThreadOverlay | undefined
+    let unwatch: (() => void) | undefined
     const mounted: ReturnType<typeof mount>[] = []
     let cancelled = false
 
@@ -231,6 +234,13 @@
       instance.on('movestart', () => threadLayer.moving(true))
       instance.on('move', () => threadLayer.move())
       instance.on('moveend', () => threadLayer.moving(false))
+
+      // The tiles and the threads are painted with colours read once, so a change of theme hands them new ones.
+      // The pins are plain CSS and follow on their own
+      unwatch = watchTheme(() => {
+        instance.setStyle(parchmentStyle(key, lang, paletteFrom(element)))
+        threadLayer.repaint(threadPalette(element))
+      })
 
       // In step with points, so a pin finds its marker by index
       const elements = points.map((pin) => {
@@ -302,6 +312,7 @@
     return () => {
       cancelled = true
       stage = undefined
+      unwatch?.()
       overlay?.destroy()
       map?.remove()
       for (const component of mounted)
@@ -454,7 +465,12 @@
       reducedMotion: reducedMotion(),
     })
     overlay.focus(trip)
-    return () => overlay.destroy()
+    const unwatch = watchTheme(() => overlay.repaint(threadPalette(element)))
+
+    return () => {
+      unwatch()
+      overlay.destroy()
+    }
   })
 </script>
 
@@ -516,11 +532,11 @@
   .sketch {
     background-color: var(--map-land);
     background-image:
-      linear-gradient(rgb(61 83 119 / 9%) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(61 83 119 / 9%) 1px, transparent 1px),
-      linear-gradient(rgb(61 83 119 / 4%) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(61 83 119 / 4%) 1px, transparent 1px),
-      radial-gradient(ellipse at 85% 110%, rgb(185 196 201 / 55%), transparent 55%);
+      linear-gradient(color-mix(in srgb, var(--ink-soft) 9%, transparent) 1px, transparent 1px),
+      linear-gradient(90deg, color-mix(in srgb, var(--ink-soft) 9%, transparent) 1px, transparent 1px),
+      linear-gradient(color-mix(in srgb, var(--ink-soft) 4%, transparent) 1px, transparent 1px),
+      linear-gradient(90deg, color-mix(in srgb, var(--ink-soft) 4%, transparent) 1px, transparent 1px),
+      radial-gradient(ellipse at 85% 110%, color-mix(in srgb, var(--map-water) 55%, transparent), transparent 55%);
     background-size: 6rem 6rem, 6rem 6rem, 1.5rem 1.5rem, 1.5rem 1.5rem, 100% 100%;
   }
 
@@ -572,7 +588,7 @@
   .label {
     z-index: 2;
     padding: 0.1rem 0.35rem;
-    background: rgb(243 234 216 / 82%);
+    background: color-mix(in srgb, var(--paper) 82%, transparent);
     font-family: var(--font-type);
     font-size: 1rem;
     line-height: 1.3;
@@ -604,6 +620,26 @@
     height: 2.75rem;
     color: var(--sepia);
     pointer-events: none;
+  }
+
+  // MapLibre's own controls come white with dark icons, whatever the page looks like
+  .map :global(.maplibregl-ctrl-group),
+  .map :global(.maplibregl-ctrl-attrib) {
+    background-color: var(--paper-light);
+    color: var(--ink);
+  }
+
+  .map :global(.maplibregl-ctrl-group button + button) {
+    border-top-color: var(--line);
+  }
+
+  .map :global(.maplibregl-ctrl-icon),
+  .map :global(.maplibregl-ctrl-attrib-button) {
+    filter: invert(var(--invert));
+  }
+
+  .map :global(.maplibregl-ctrl-attrib a) {
+    color: inherit;
   }
 
   // Above MapLibre's attribution button, which holds the bottom right corner

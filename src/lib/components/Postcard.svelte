@@ -39,7 +39,7 @@
     --tilt: 0deg;
     --lift: 0;
     --top: 1.25rem;
-    --edge: 0 1px 0 rgb(107 79 58 / 16%);
+    --edge: 0 1px 0 color-mix(in srgb, var(--edge) 16%, transparent);
 
     position: relative;
     display: grid;
@@ -58,8 +58,9 @@
     border: 1px solid var(--line);
     border-radius: 2px;
     background-color: var(--paper-light);
-    background-image: linear-gradient(rgb(251 246 236 / 60%), rgb(251 246 236 / 60%)), var(--grain-paper);
+    background-image: linear-gradient(color-mix(in srgb, var(--paper-light) 60%, transparent), color-mix(in srgb, var(--paper-light) 60%, transparent)), var(--grain-paper);
     background-size: auto, 512px;
+    background-blend-mode: normal, var(--grain-blend);
     box-shadow: var(--edge), var(--shadow);
 
     :global(.edge) {
@@ -80,18 +81,18 @@
   .lift:hover,
   .lift:focus-within {
     --lift: -3px;
-    --torn-lift: 0 12px 16px rgb(31 58 95 / 22%);
+    --torn-lift: 0 12px 16px color-mix(in srgb, var(--shade) 22%, transparent);
   }
 
   .airmail.lift:hover,
   .airmail.lift:focus-within {
-    box-shadow: var(--edge), 0 2px 4px rgb(31 58 95 / 14%), 0 14px 28px -8px rgb(31 58 95 / 26%);
+    box-shadow: var(--edge), 0 2px 4px color-mix(in srgb, var(--shade) 14%, transparent), 0 14px 28px -8px color-mix(in srgb, var(--shade) 26%, transparent);
   }
 
   // Faint ruled lines, like the writing side of a card
   .message {
     min-width: 0;
-    background-image: repeating-linear-gradient(to bottom, transparent 0 calc(1.6em - 1px), rgb(205 191 163 / 22%) calc(1.6em - 1px) 1.6em);
+    background-image: repeating-linear-gradient(to bottom, transparent 0 calc(1.6em - 1px), color-mix(in srgb, var(--line) 22%, transparent) calc(1.6em - 1px) 1.6em);
     background-position: 0 0.35em;
 
     > :global(:first-child) {
@@ -121,8 +122,10 @@
       position: absolute;
       inset: 0;
       z-index: -1;
-      background-image: linear-gradient(rgb(251 246 236 / 80%), rgb(251 246 236 / 80%)), var(--grain-kraft);
+      background-color: var(--paper-light);
+      background-image: linear-gradient(color-mix(in srgb, var(--paper-light) 80%, transparent), color-mix(in srgb, var(--paper-light) 80%, transparent)), var(--grain-kraft);
       background-size: auto, 512px;
+      background-blend-mode: normal, var(--grain-blend);
     }
   }
 

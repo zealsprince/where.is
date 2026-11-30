@@ -25,6 +25,8 @@ export interface ThreadPalette {
   route: string
   shadow: string
   daytrip: string
+  // Turns a thread's own colour into one a canvas can paint with. A trip's ink arrives as a custom property
+  ink?: (color: string) => string
 }
 
 // One thread per leg between consecutive stops of a trip, and each day trip as a loop out from its base and back

@@ -3,6 +3,8 @@ import type { StyleSpecification } from 'maplibre-gl'
 import { layers, namedFlavor } from '@protomaps/basemaps'
 
 export interface Palette {
+  // Which of Protomaps' own flavours fills in whatever the tokens don't cover
+  dark: boolean
   land: string
   landDeep: string
   water: string
@@ -15,6 +17,7 @@ export interface Palette {
 
 // Same values as the --map-* and paper tokens in app.scss, used when a token can't be read
 export const DEFAULT_PALETTE: Palette = {
+  dark: false,
   land: '#f3ead8',
   landDeep: '#e8dcc3',
   water: '#b9c4c9',
@@ -25,9 +28,9 @@ export const DEFAULT_PALETTE: Palette = {
   labelSoft: '#6b4f3a',
 }
 
-const TOKENS: Record<keyof Palette, string> = {
+const TOKENS: Record<Exclude<keyof Palette, 'dark'>, string> = {
   land: '--map-land',
-  landDeep: '--paper-deep',
+  landDeep: '--map-deep',
   water: '--map-water',
   road: '--map-road',
   park: '--map-park',
@@ -38,8 +41,9 @@ const TOKENS: Record<keyof Palette, string> = {
 
 export function paletteFrom(element: Element): Palette {
   const style = getComputedStyle(element)
-  const palette = { ...DEFAULT_PALETTE }
-  for (const key of Object.keys(TOKENS) as (keyof Palette)[]) {
+  // color-scheme is set along with the night tokens, so it says which theme the element is in
+  const palette = { ...DEFAULT_PALETTE, dark: style.colorScheme === 'dark' }
+  for (const key of Object.keys(TOKENS) as (keyof typeof TOKENS)[]) {
     const value = style.getPropertyValue(TOKENS[key]).trim()
     if (value)
       palette[key] = value
@@ -50,7 +54,9 @@ export function paletteFrom(element: Element): Palette {
 const ROAD = /^(?:tunnel_|bridges_)?(?:other|minor|minor_service|minor_a|minor_b|link|major|highway)$/
 
 export function parchmentFlavor(palette: Palette): Flavor {
-  const base = namedFlavor('light')
+  const base = namedFlavor(palette.dark
+    ? 'dark'
+    : 'light')
   const flavor: Flavor = { ...base }
   const colors = flavor as unknown as Record<string, unknown>
 
@@ -129,7 +135,9 @@ export function parchmentStyle(key: string, lang: string, palette: Palette): Sty
   return {
     version: 8,
     glyphs: `${ASSETS}/fonts/{fontstack}/{range}.pbf`,
-    sprite: `${ASSETS}/sprites/v4/light`,
+    sprite: `${ASSETS}/sprites/v4/${palette.dark
+      ? 'dark'
+      : 'light'}`,
     sources: {
       protomaps: {
         type: 'vector',

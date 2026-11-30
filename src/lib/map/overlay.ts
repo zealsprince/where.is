@@ -26,7 +26,7 @@ const TAIL = 250
 // The settling run uses heavy damping: it only needs the resting shape, not the swing on the way there
 const SETTLE = { damping: 0.8, iterations: ITERATIONS, dt: STEP_DT }
 
-export function threadOverlay({ target, insert, threads, project, palette, reducedMotion }: OverlayOptions) {
+export function threadOverlay({ target, insert, threads, project, palette: firstPalette, reducedMotion }: OverlayOptions) {
   const canvas = document.createElement('canvas')
   canvas.className = 'threads'
   canvas.setAttribute('aria-hidden', 'true')
@@ -45,6 +45,13 @@ export function threadOverlay({ target, insert, threads, project, palette, reduc
     thread,
     physics: threadPhysics(0),
   }))
+
+  // Looked up once per palette and not once per frame. In step with strands
+  let palette = firstPalette
+  const inkOf = ({ color }: Thread) => color && palette.ink
+    ? palette.ink(color)
+    : color
+  let inks = threads.map(inkOf)
   let width = target.clientWidth
   let height = target.clientHeight
   let dpr = 1
@@ -81,12 +88,12 @@ export function threadOverlay({ target, insert, threads, project, palette, reduc
 
   function draw() {
     if (ctx) {
-      drawThreads(ctx, strands.flatMap(({ kind, rope, thread }) => rope
+      drawThreads(ctx, strands.flatMap(({ kind, rope, thread }, index) => rope
         ? [
             {
               kind,
               rope,
-              color: thread.color,
+              color: inks[index],
               faded: focus !== null && thread.tripId !== focus,
             },
           ]
@@ -185,6 +192,12 @@ export function threadOverlay({ target, insert, threads, project, palette, reduc
       if (focus === tripId)
         return
       focus = tripId
+      draw()
+    },
+    // The theme changed under the canvas. Nothing moved, so one repaint in the new colours does it
+    repaint(next: ThreadPalette) {
+      palette = next
+      inks = threads.map(inkOf)
       draw()
     },
     destroy() {

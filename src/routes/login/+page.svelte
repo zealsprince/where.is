@@ -185,7 +185,7 @@
     }
 
     &::backdrop {
-      background: rgb(31 58 95 / 28%);
+      background: color-mix(in srgb, var(--shade) 28%, transparent);
     }
 
     h2 {

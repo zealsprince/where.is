@@ -82,7 +82,7 @@
 
   // The frame stretches behind the face, and the padding keeps the name inside its inner border
   .postage {
-    filter: drop-shadow(0 1px 1px rgb(31 58 95 / 20%));
+    filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--shade) 20%, transparent));
 
     .impression {
       position: relative;
@@ -123,7 +123,7 @@
       height: 3.2em;
       color: var(--ink);
       opacity: 0.8;
-      mix-blend-mode: multiply;
+      mix-blend-mode: var(--ink-blend);
       pointer-events: none;
       translate: 0 -50%;
       rotate: -12deg;

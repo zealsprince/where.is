@@ -110,7 +110,7 @@
     top: 0;
     z-index: 10;
     border-bottom: 1.5px dashed var(--line);
-    background: rgb(243 234 216 / 92%);
+    background: color-mix(in srgb, var(--paper) 92%, transparent);
     backdrop-filter: blur(4px);
   }
 
