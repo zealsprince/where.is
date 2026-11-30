@@ -5,6 +5,7 @@ import { resolve } from '$app/paths'
 import { error, redirect } from '@sveltejs/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
+import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
 import { dayTripsForTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
@@ -49,9 +50,19 @@ export const load: PageServerLoad = ({ params, locals }) => {
     .orderBy(asc(journalEntries.date), asc(journalEntries.id))
     .all()
 
+  const itinerary = db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position)).all()
+  const now = new Date()
+  const day = today(now)
+  const phase = tripPhase(trip, day, itinerary)
+
   return {
     trip,
-    stops: db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position)).all(),
+    phase,
+    stops: itinerary,
+    // Only while the trip is underway, a stop with no departure would otherwise hold me there for good
+    hereId: phase === 'now'
+      ? currentStop(itinerary, day)?.id ?? null
+      : null,
     dayTrips: dayTripsForTrip(db, trip.id),
     entries: entries.map(({ body, ...entry }) => ({
       ...entry,
@@ -59,7 +70,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
     })),
     photos: photosForTrip(db, trip.id),
     checkIns: visiblePings(db, locals.user, { tripId: trip.id }),
-    now: new Date().toISOString(),
+    now: now.toISOString(),
     follow: followFor(locals.user, trip.id),
   }
 }

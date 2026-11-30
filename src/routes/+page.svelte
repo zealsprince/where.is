@@ -1,52 +1,237 @@
 <script lang="ts">
+  import type { ResolvedPathname } from '$app/types'
+  import type { Marker, Pin } from '#lib/map/bounds.ts'
+  import type { PinTarget } from '#lib/map/pins.ts'
   import type { PageProps } from './$types'
+  import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
-  import Postcard from '#lib/components/Postcard.svelte'
+  import { page } from '$app/state'
+  import { onMount, tick } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
+  import Flag from '#lib/components/Flag.svelte'
+  import LinkPreview from '#lib/components/LinkPreview.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
+  import TripStamp from '#lib/components/TripStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { PHASES } from '#lib/itinerary.ts'
+  import { tripLook } from '#lib/look.ts'
 
   const { data }: PageProps = $props()
-  const { t, formatDateRange, formatRelative } = useI18n()
+  const { t, formatDate, formatDateRange, formatRelative } = useI18n()
 
-  const mapped = $derived(data.trips
-    .map(trip => ({
-      trip,
-      pins: data.pins.filter(pin => pin.tripId === trip.id),
+  const trips = $derived(data.trips.map(trip => ({
+    ...trip,
+    look: tripLook(trip),
+  })))
+
+  const groups = $derived(PHASES
+    .map(phase => ({
+      phase,
+      trips: trips.filter(trip => trip.phase === phase),
     }))
-    .filter(({ pins }) => pins.length))
+    .filter(group => group.trips.length))
 
-  const markers = $derived(data.ping && data.ping.lat !== null && data.ping.lng !== null
-    ? [
-        { lat: data.ping.lat, lng: data.ping.lng, label: data.ping.place ?? '' },
+  // Every stop with coordinates, in its trip's ink
+  const pins = $derived(trips.flatMap(trip => trip.stops.flatMap(({ id, name, lat, lng, position }): Pin[] =>
+    lat !== null && lng !== null
+      ? [
+          {
+            id,
+            tripId: trip.id,
+            name,
+            lat,
+            lng,
+            position,
+            color: trip.look.color,
+          },
+        ]
+      : [])))
+
+  const where = $derived(data.whereabouts)
+
+  const HOME = '⌂'
+
+  // The gold pin is where I am: the check-in while it still says so, home when I'm there and it's on file
+  const markers = $derived.by((): Marker[] => {
+    if (where?.seen && where.seen.lat !== null && where.seen.lng !== null) {
+      return [
+        { lat: where.seen.lat, lng: where.seen.lng, label: where.seen.place ?? '' },
       ]
-    : [])
+    }
 
-  const charted = $derived(Boolean(data.pins.length || markers.length || data.dayTrips.length || data.somedayPins.length))
+    if (where?.home && where.home.lat !== null && where.home.lng !== null) {
+      return [
+        {
+          lat: where.home.lat,
+          lng: where.home.lng,
+          label: where.home.name,
+          glyph: HOME,
+          title: t('map.home'),
+        },
+      ]
+    }
 
-  // The tag sits 1rem up from the bottom, matching .invite in the styles below
-  const TAG_GAP = 16
-  let inviteHeight = $state(0)
-  const reserve = $derived(data.user
-    ? 0
-    : inviteHeight + TAG_GAP)
+    return []
+  })
+
+  const inkOf = (slug: string) => trips.find(trip => trip.slug === slug)?.look.color
+
+  // ── The sidebar ──
+
+  // The trip in the address is the one the sidebar opens on, so a trip is a link like any other and works without scripts
+  const tripHref = (slug: string) => resolve(`/?trip=${encodeURIComponent(slug)}`)
+  const selected = $derived(trips.find(trip => trip.slug === page.url.searchParams.get('trip')) ?? null)
+
+  // Beside the map from 48rem up, under it on anything narrower, where there's nothing to fold
+  const wide = new MediaQuery('min-width: 48rem')
+  let open = $state(true)
+  let drawer = $state<HTMLElement>()
+  let body = $state<HTMLElement>()
+  let drawerWidth = $state(0)
+  // The card a pin pointed at, lit up for a moment
+  let lit = $state<string>()
+  // Where the map should go and look, a new object for every ask
+  let spot = $state.raw<{ lat: number, lng: number }>()
+  let hydrated = $state(false)
+
+  onMount(() => {
+    hydrated = true
+  })
+
+  function look({ lat, lng }: { lat: number | null, lng: number | null }) {
+    if (lat === null || lng === null)
+      return
+
+    spot = { lat, lng }
+    // Under the map on a narrow screen, so the map has to come back into view
+    if (!wide.current)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const reserveLeft = $derived(wide.current && open
+    ? drawerWidth
+    : 0)
+
+  // A new trip starts at its top, wherever the list was scrolled to
+  $effect(() => {
+    void selected?.id
+    body?.scrollTo({ top: 0 })
+  })
+
+  // The links in the sidebar say the same with data-sveltekit-reset: the map and the scroll stay where they are
+  async function show(href: ResolvedPathname) {
+    open = true
+    await goto(href, { reset: false })
+
+    // Under the map the sidebar may be off screen, so bring it up
+    if (!wide.current)
+      drawer?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  // A pin for a stop or a day trip opens its trip. A someday pin and the check-in point at their card in the list
+  async function pick(target: PinTarget) {
+    if (target.tripId !== undefined) {
+      const trip = trips.find(({ id }) => id === target.tripId)
+      if (trip)
+        await show(tripHref(trip.slug))
+      return
+    }
+
+    const card = target.kind === 'someday'
+      ? `place-${target.id}`
+      : 'last-seen'
+    await show(resolve('/'))
+    lit = card
+    await tick()
+    document.getElementById(card)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
 </script>
 
 <svelte:head>
   <title>where.is.zealsprince.com</title>
-  <meta name="description" content={t('home.tagline')} />
 </svelte:head>
 
-<main>
+<LinkPreview title="where.is.zealsprince.com" description={t('home.tagline')} />
+
+<main class="atlas" class:folded={!open}>
   <h1 class="visually-hidden">{t('home.tagline')}</h1>
 
-  <!-- Signed out readers get the chart even when it's empty, so the invite always has somewhere to sit -->
-  {#if charted || !data.user}
-    <section class="atlas">
-      <div class="view">
-        <TripMap class="spread" stops={data.pins} {markers} dayTrips={data.dayTrips} someday={data.somedayPins} letPageScroll reserveBottom={reserve} />
+  <div class="chart">
+    <TripMap
+      class="spread"
+      stops={pins}
+      {markers}
+      dayTrips={data.dayTrips}
+      someday={data.somedayPins}
+      letPageScroll={!wide.current}
+      {reserveLeft}
+      focus={selected?.id ?? null}
+      {spot}
+      onselect={pick}
+    />
+  </div>
+
+  <aside class="drawer" bind:this={drawer} bind:offsetWidth={drawerWidth} aria-label={t('home.index')}>
+    <button type="button" class="tab" aria-expanded={open} aria-controls="drawer-body" onclick={() => open = !open}>
+      <span class="visually-hidden">{open
+        ? t('home.fold')
+        : t('home.unfold')}</span>
+    </button>
+
+    <div class="body" id="drawer-body" bind:this={body} inert={!open && wide.current}>
+      {#if selected}
+        {@const trip = selected}
+        <p class="back"><a href={resolve('/')} data-sveltekit-reset="false">{t('trip.allTrips')}</a></p>
+
+        <!-- Everything in here that's drawn in the stamp red takes the trip's ink: pin numbers, the here-now mark, link underlines -->
+        <article class="detail" style:--stamp={trip.look.color}>
+          <h2>{trip.title}</h2>
+          {#if trip.summary}
+            <p class="summary">{trip.summary}</p>
+          {/if}
+
+          <div class="struck">
+            <TripStamp title={trip.title} startDate={trip.startDate} endDate={trip.endDate} shape={trip.look.stamp} color={trip.look.color} tilt={-4} />
+          </div>
+
+          {#if trip.phase !== 'past' || trip.visibility !== 'public'}
+            <p class="marks">
+              {#if trip.phase !== 'past'}
+                <Stamp tone="sepia" size="small" tilt={-2}>{t(`home.phases.${trip.phase}`)}</Stamp>
+              {/if}
+              {#if trip.visibility !== 'public'}
+                <Stamp size="small" tilt={3}>{t(`admin.trips.visibility.${trip.visibility}`)}</Stamp>
+              {/if}
+            </p>
+          {/if}
+
+          {#if trip.stops.length}
+            <ol class="itinerary plain-list">
+              {#each trip.stops as stop (stop.id)}
+                <li>
+                  <span class="pin-number" aria-hidden="true">{stop.position}</span>
+                  <div>
+                    <h3>{stop.name}{#if stop.country}, {stop.country}<Flag country={stop.country} />{/if}</h3>
+                    {#if stop.id === trip.hereId}
+                      <p class="here">{t('trip.here')}</p>
+                    {/if}
+                    {#if stop.arriveOn || stop.departOn}
+                      <p class="when">{formatDateRange(stop.arriveOn, stop.departOn)}</p>
+                    {/if}
+                  </div>
+                </li>
+              {/each}
+            </ol>
+          {:else}
+            <p>{t('trip.noStops')}</p>
+          {/if}
+
+          <p class="open"><a href={resolve('/trips/[slug]', { slug: trip.slug })}>{t('home.openTrip')}</a></p>
+        </article>
+      {:else}
         {#if !data.user}
-          <aside class="invite" bind:offsetHeight={inviteHeight}>
+          <aside class="invite">
             <p>{t('home.invite')}</p>
             <p class="links">
               <a href={resolve('/login')}>{t('home.signIn')}</a>
@@ -54,128 +239,198 @@
             </p>
           </aside>
         {/if}
-      </div>
-      {#if charted}
-        <div class="page wide">
-          <h2 class="visually-hidden">{t('home.onTheMap')}</h2>
-          <ul class="legend plain-list">
-            {#each mapped as { trip, pins } (trip.id)}
+
+        {#if where}
+          <!-- The answer to the site's question. No card around it, so it doesn't pass for one of the trips below,
+               and every row under the headline is one link to the thing it names -->
+          <section class="now" id="last-seen" class:lit={lit === 'last-seen'}>
+            <p class="label">{t(where.state === 'trip'
+              ? 'home.phases.now'
+              : where.state === 'seen'
+                ? 'home.lastSeen'
+                : where.state === 'home'
+                  ? where.home
+                    ? 'home.atHome'
+                    : 'home.rightNow'
+                  : 'home.phases.next')}</p>
+
+            {#if where.home}
+              <p class="place">{where.home.name}{#if where.home.country}, {where.home.country}{/if}<Flag country={where.home.country} /></p>
+            {:else if where.state === 'home'}
+              <p class="place">{t('home.atHome')}</p>
+            {:else if where.state === 'trip' && !where.place}
+              <p class="place">{where.trip.title}</p>
+            {:else if where.place}
+              <p class="place">
+                {#if where.place.name}
+                  {where.place.name}{#if where.place.country}, {where.place.country}{/if}
+                {:else}
+                  {where.place.country
+                    ? t('home.somewhereIn', { country: where.place.country })
+                    : t('home.somewhere')}
+                {/if}
+                <Flag country={where.place.country} />
+              </p>
+            {/if}
+
+            <ul class="leads plain-list">
+              {#if where.trip}
+                <li>
+                  <a class="lead" href={tripHref(where.trip.slug)} data-sveltekit-reset="false">
+                    <span class="pin" style:--trip={inkOf(where.trip.slug)} aria-hidden="true"></span>
+                    <span class="what">{where.trip.title}</span>
+                    <time class="when" datetime={where.trip.until}>{t('home.until', {
+                      date: formatDate(where.trip.until),
+                    })}</time>
+                  </a>
+                </li>
+              {/if}
+
+              {#if where.seen}
+                {@const seen = where.seen}
+                {@const text = seen.place && where.state === 'trip'
+                  ? t('home.seenIn', { place: seen.place })
+                  : t('home.lastSeen')}
+                <li>
+                  <!-- Showing it on the map takes scripts and coordinates. Without either the row still says when -->
+                  {#if hydrated && seen.lat !== null && seen.lng !== null}
+                    <button type="button" class="lead" title={t('home.showOnMap')} onclick={() => look(seen)}>
+                      <span class="pin star" aria-hidden="true">★</span>
+                      <span class="what">{text}</span>
+                      <time class="when" datetime={seen.pingedAt}>{formatRelative(seen.pingedAt, data.now)}</time>
+                    </button>
+                  {:else}
+                    <p class="lead still">
+                      <span class="pin star" aria-hidden="true">★</span>
+                      <span class="what">{text}</span>
+                      <time class="when" datetime={seen.pingedAt}>{formatRelative(seen.pingedAt, data.now)}</time>
+                    </p>
+                  {/if}
+                  {#if seen.note}
+                    <p class="said">{seen.note}</p>
+                  {/if}
+                </li>
+              {/if}
+
+              {#if where.home}
+                {@const home = where.home}
+                {@const text = t('home.homeSince', {
+                  year: home.since.slice(0, 4),
+                })}
+                <li>
+                  {#if hydrated && home.lat !== null && home.lng !== null}
+                    <button type="button" class="lead" title={t('home.showOnMap')} onclick={() => look(home)}>
+                      <span class="pin star" aria-hidden="true">{HOME}</span>
+                      <span class="what">{text}</span>
+                    </button>
+                  {:else}
+                    <p class="lead still">
+                      <span class="pin star" aria-hidden="true">{HOME}</span>
+                      <span class="what">{text}</span>
+                    </p>
+                  {/if}
+                </li>
+              {/if}
+
+              {#if where.next}
+                <li>
+                  <a class="lead" href={tripHref(where.next.slug)} data-sveltekit-reset="false">
+                    <span class="pin" style:--trip={inkOf(where.next.slug)} aria-hidden="true"></span>
+                    <span class="what">{where.state === 'next'
+                      ? where.next.title
+                      : t('home.nextTrip', { title: where.next.title })}</span>
+                    <time class="when" datetime={where.next.startDate}>{formatRelative(where.next.startDate, data.now.slice(0, 10))}</time>
+                  </a>
+                </li>
+              {/if}
+            </ul>
+          </section>
+        {/if}
+
+        {#each groups as group (group.phase)}
+          <!-- A lone run of past trips is just the trips, the phase headings only earn their place next to each other -->
+          <h2>{groups.length === 1 && group.phase === 'past'
+            ? t('home.heading')
+            : t(`home.phases.${group.phase}`)}</h2>
+          <ul class="trips plain-list">
+            {#each group.trips as trip (trip.id)}
               <li>
-                <a href={resolve('/trips/[slug]', { slug: trip.slug })}>{trip.title}</a>
-                <ol class="plain-list">
-                  {#each pins as pin (pin.id)}
-                    <li><span class="pin-number" aria-hidden="true">{pin.position}</span>{pin.name}</li>
-                  {/each}
-                </ol>
+                <a class="trip" href={tripHref(trip.slug)} data-sveltekit-reset="false">
+                  <h3><span class="pin" style:--trip={trip.look.color} aria-hidden="true"></span>{trip.title}</h3>
+                  {#if trip.summary}
+                    <p class="summary">{trip.summary}</p>
+                  {/if}
+                  <span class="marks">
+                    <Stamp color={trip.look.color} size="small" tilt={-2} postmark>
+                      <time datetime={trip.startDate}>{formatDateRange(trip.startDate, trip.endDate)}</time>
+                    </Stamp>
+                    {#each trip.countries as country, index (country)}
+                      <Stamp variant="postage" color={trip.look.color} size="small" tilt={index % 2
+                        ? 3
+                        : -2}><Flag {country} variant="stamp" />{country}</Stamp>
+                    {/each}
+                  </span>
+                </a>
               </li>
             {/each}
           </ul>
-        </div>
-      {/if}
-    </section>
-  {/if}
-
-  <div class="page wide">
-    {#if data.ping}
-      {@const ping = data.ping}
-      <Postcard tag="section" tilt={false} class="last-seen">
-        <h2>{t('home.lastSeen')}</h2>
-        {#if ping.redacted}
-          <p class="place">{ping.country
-            ? t('home.somewhereIn', { country: ping.country })
-            : t('home.somewhere')}</p>
         {:else}
-          <p class="place">{ping.place}{#if ping.country}, {ping.country}{/if}</p>
-          {#if ping.note}
-            <p>{ping.note}</p>
-          {/if}
-          {#if ping.tripSlug}
-            <p><a href={resolve('/trips/[slug]', { slug: ping.tripSlug })}>{ping.tripTitle}</a></p>
-          {/if}
-        {/if}
-        {#snippet address()}
-          <Stamp tone="sepia" size="small" tilt={3} postmark>
-            <time datetime={ping.pingedAt}>{formatRelative(ping.pingedAt, data.now)}</time>
-          </Stamp>
-        {/snippet}
-      </Postcard>
-    {/if}
-
-    {#if data.someday.length}
-      <!-- The anchor brings a reader back here after the follow button posts and the page reloads -->
-      <section class="someday" id="someday">
-        <h2>{t('someday.heading')}</h2>
-        <p class="intro">{t('someday.intro')}</p>
-        <ul class="tickets plain-list">
-          {#each data.someday as place (place.id)}
-            <li class="ticket">
-              <div class="face">
-                <h3>{place.name}</h3>
-                {#if place.country}
-                  <p class="country">{place.country}</p>
-                {/if}
-                {#if place.note}
-                  <p class="note">{place.note}</p>
-                {/if}
-                {#if place.planned}
-                  {#if place.trip}
-                    <p class="action"><a href={resolve('/trips/[slug]', { slug: place.trip.slug })}>{t('someday.planned', { trip: place.trip.title })}</a></p>
-                  {/if}
-                {:else if data.somedayFollow === 'reader'}
-                  <form method="POST" action={place.following
-                    ? '?/unfollow#someday'
-                    : '?/follow#someday'} class="action">
-                    <input type="hidden" name="destinationId" value={place.id} />
-                    <button type="submit" aria-pressed={place.following}>{place.following
-                      ? t('someday.following')
-                      : t('someday.follow')}</button>
-                  </form>
-                {:else if data.somedayFollow === 'everything'}
-                  <p class="action"><a href={resolve('/me')}>{t('someday.everything')}</a></p>
-                {:else if data.somedayFollow === 'anonymous'}
-                  <p class="action"><a href={resolve('/login')}>{t('someday.signIn')}</a></p>
-                {/if}
-              </div>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/if}
-
-    <h2>{t('home.heading')}</h2>
-    {#if data.trips.length}
-      <ul class="postcards plain-list">
-        {#each data.trips as trip (trip.id)}
-          <Postcard tag="li" lift>
-            <h3><a href={resolve('/trips/[slug]', { slug: trip.slug })}>{trip.title}</a></h3>
-            {#if trip.summary}
-              <p>{trip.summary}</p>
-            {/if}
-            {#snippet address()}
-              <Stamp tone="ink" size="small" tilt={2} postmark>
-                <time datetime={trip.startDate}>{formatDateRange(trip.startDate, trip.endDate)}</time>
-              </Stamp>
-              {#each trip.countries as country, index (country)}
-                <Stamp variant="postage" size="small" tilt={index % 2
-                  ? 3
-                  : -2}>{country}</Stamp>
-              {/each}
-            {/snippet}
-          </Postcard>
+          <h2>{t('home.heading')}</h2>
+          <p>{t('home.empty')}</p>
         {/each}
-      </ul>
-    {:else}
-      <p>{t('home.empty')}</p>
-    {/if}
-  </div>
+
+        {#if data.someday.length}
+          <!-- The anchor brings a reader back here after the follow button posts and the page reloads -->
+          <section class="someday" id="someday">
+            <h2>{t('someday.heading')}</h2>
+            <p class="intro">{t('someday.intro')}</p>
+            <ul class="tickets plain-list">
+              {#each data.someday as place (place.id)}
+                <li class="ticket spot" id="place-{place.id}" class:lit={lit === `place-${place.id}`}>
+                  <div class="face">
+                    <h3>{place.name}</h3>
+                    {#if place.country}
+                      <p class="country">{place.country}<Flag country={place.country} /></p>
+                    {/if}
+                    {#if place.note}
+                      <p class="about">{place.note}</p>
+                    {/if}
+                    {#if place.planned}
+                      {#if place.trip}
+                        <p class="action"><a href={tripHref(place.trip.slug)} data-sveltekit-reset="false">{t('someday.planned', { trip: place.trip.title })}</a></p>
+                      {/if}
+                    {:else if data.somedayFollow === 'reader'}
+                      <form method="POST" action={place.following
+                        ? '?/unfollow#someday'
+                        : '?/follow#someday'} class="action">
+                        <input type="hidden" name="destinationId" value={place.id} />
+                        <button type="submit" aria-pressed={place.following}>{place.following
+                          ? t('someday.following')
+                          : t('someday.follow')}</button>
+                      </form>
+                    {:else if data.somedayFollow === 'everything'}
+                      <p class="action"><a href={resolve('/me')}>{t('someday.everything')}</a></p>
+                    {:else if data.somedayFollow === 'anonymous'}
+                      <p class="action"><a href={resolve('/login')}>{t('someday.signIn')}</a></p>
+                    {/if}
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
+      {/if}
+    </div>
+  </aside>
 </main>
 
 <style lang="scss">
-  .view {
-    position: relative;
-    // The fallback covers the first paint, before the layout has measured its header
-    height: calc(100dvh - var(--header-height, 3.8rem));
-    min-height: 24rem;
+  // ── The map and the sidebar ──
+
+  // Narrow screens stack them: the map on top, the sidebar as the page under it
+  .chart {
+    height: 58dvh;
+    min-height: 20rem;
 
     // Edge to edge, so the frame and shadow of the inline map go
     :global(.map.spread) {
@@ -187,13 +442,109 @@
     }
   }
 
-  // A luggage tag on the map, bottom left and clear of the zoom buttons, attribution and compass on the right
+  .body {
+    max-width: 40rem;
+    margin: 0 auto;
+    padding: 1.25rem 1rem 2.5rem;
+  }
+
+  .tab {
+    display: none;
+  }
+
+  @media (min-width: 48rem) {
+    // The map takes everything under the header and the sidebar lies on top of its left edge
+    .atlas {
+      position: relative;
+      // The fallback covers the first paint, before the layout has measured its header
+      height: calc(100dvh - var(--header-height, 3.8rem));
+      min-height: 28rem;
+      overflow: hidden;
+    }
+
+    .chart {
+      position: absolute;
+      inset: 0;
+      height: auto;
+      min-height: 0;
+    }
+
+    .drawer {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 3;
+      width: min(25rem, 44vw);
+      border-right: 1.5px dashed var(--line);
+      background-color: var(--paper);
+      background-image: linear-gradient(rgb(243 234 216 / 50%), rgb(243 234 216 / 50%)), var(--grain-paper);
+      background-size: auto, 512px;
+      box-shadow: 8px 0 24px -12px rgb(31 58 95 / 40%);
+      transition: translate 260ms ease;
+    }
+
+    .folded .drawer {
+      translate: -100% 0;
+    }
+
+    .body {
+      height: 100%;
+      padding: 1.25rem 1.25rem 2.5rem;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    // A paper tab on the sidebar's outer edge, which stays on the map when the rest has folded away
+    .tab {
+      position: absolute;
+      top: 1rem;
+      left: 100%;
+      display: grid;
+      place-items: center;
+      width: 1.9rem;
+      height: 3.4rem;
+      padding: 0;
+      border: 1.5px dashed var(--line);
+      border-left: 0;
+      border-radius: 0 6px 6px 0;
+      background: var(--paper);
+      box-shadow: 6px 2px 12px -8px rgb(31 58 95 / 45%);
+
+      // A chevron from two borders, pointing the way the sidebar will go
+      &::before {
+        content: '';
+        width: 0.5rem;
+        height: 0.5rem;
+        border: solid currentcolor;
+        border-width: 0 0 2px 2px;
+        translate: 0.12rem 0;
+        rotate: 45deg;
+      }
+    }
+
+    .folded .tab::before {
+      translate: -0.12rem 0;
+      rotate: 225deg;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .drawer {
+      transition: none;
+    }
+  }
+
+  // ── The list ──
+
+  h2 {
+    margin: 1.75rem 0 0.75rem;
+    font-size: 1.3rem;
+  }
+
+  // A luggage tag for readers who aren't signed in
   .invite {
-    position: absolute;
-    bottom: 1rem;
-    left: 1rem;
-    z-index: 1;
-    max-width: min(26rem, calc(100% - 5.5rem));
+    margin-bottom: 1.25rem;
     padding: 0.6rem 0.9rem;
     border: 1.5px dashed var(--line);
     border-radius: var(--radius);
@@ -213,79 +564,304 @@
     font-family: var(--font-type);
   }
 
-  :global(.last-seen) {
-    max-width: 40rem;
-    margin: 0 auto 2rem;
+  // ── Where I am ──
 
-    h2 {
-      margin: 0 0 0.25rem;
-      color: var(--sepia);
-      font-size: 0.95rem;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-    }
-  }
+  .now {
+    margin: 0 -0.5rem 0.5rem;
+    padding: 0.25rem 0.5rem 0;
+    border-radius: var(--radius);
+    outline: 3px solid transparent;
+    outline-offset: 2px;
+    transition: outline-color 400ms ease-out;
 
-  .place {
-    margin-bottom: 0.25rem;
-    font-family: var(--font-type);
-    font-size: 1.45rem;
-  }
-
-  .legend {
-    display: grid;
-    gap: 0.5rem;
-    font-size: 0.95rem;
-
-    > li {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.25rem 1rem;
-      align-items: baseline;
-    }
-
-    a {
-      font-family: var(--font-type);
-    }
-
-    ol {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.25rem 0.9rem;
+    .label {
       margin: 0;
       color: var(--sepia);
+      font-family: var(--font-type);
+      font-size: 0.85rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
 
-      li {
-        display: flex;
-        gap: 0.3rem;
-        align-items: center;
+    .place {
+      margin: 0.1rem 0 0.75rem;
+      font-family: var(--font-type);
+      font-size: 1.7rem;
+      line-height: 1.2;
+    }
+  }
+
+  .leads {
+    margin: 0;
+    border-bottom: 1.5px dashed var(--line);
+  }
+
+  // One row, one target: a mark for what it is, its name, when, and an arrow that says it goes somewhere
+  .lead {
+    display: grid;
+    grid-template-columns: 1.1rem minmax(0, 1fr) auto 0.6rem;
+    gap: 0.6rem;
+    align-items: center;
+    width: 100%;
+    margin: 0;
+    padding: 0.65rem 0.5rem;
+    border: 0;
+    border-top: 1.5px dashed var(--line);
+    border-radius: 0;
+    background: none;
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 1rem;
+    letter-spacing: 0;
+    text-align: left;
+    text-decoration: none;
+
+    &::after {
+      content: '';
+      width: 0.45rem;
+      height: 0.45rem;
+      border: solid var(--sepia);
+      border-width: 2px 2px 0 0;
+      rotate: 45deg;
+    }
+
+    &:hover:not(.still),
+    &:focus-visible {
+      background: var(--paper-light);
+      color: var(--ink);
+    }
+
+    .pin {
+      justify-self: center;
+    }
+
+    .what {
+      overflow: hidden;
+      font-family: var(--font-type);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .when {
+      color: var(--sepia);
+      font-size: 0.9rem;
+      white-space: nowrap;
+    }
+
+    // A row with no time: the name takes that column too, so the arrow still sits at the end
+    .what:last-child {
+      grid-column: 2 / 4;
+    }
+  }
+
+  // Nothing to press, so no arrow
+  .still::after {
+    visibility: hidden;
+  }
+
+  // The check-in's own pin, gold like the one on the map. Two classes, so it outranks the trip pin's colours
+  .pin.star {
+    display: grid;
+    place-items: center;
+    width: 1.1rem;
+    height: 1.1rem;
+    background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--gold) 70%, #fff), var(--gold) 55%);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gold) 60%, #000);
+    color: var(--ink);
+    font-size: 0.6rem;
+    line-height: 1;
+  }
+
+  .said {
+    margin: -0.3rem 0 0.6rem 2.2rem;
+    color: var(--ink-soft);
+    font-size: 0.95rem;
+  }
+
+  // What a pin on the map pointed at
+  .spot {
+    border-radius: var(--radius);
+    outline: 3px solid transparent;
+    outline-offset: 4px;
+    transition: outline-color 400ms ease-out;
+  }
+
+  .lit,
+  .now.lit {
+    outline-color: var(--gold);
+  }
+
+  .trips {
+    display: grid;
+    gap: 1rem;
+    margin: 0;
+  }
+
+  // A small postcard per trip. The whole card is the link
+  .trip {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.9rem 1rem 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    background-color: var(--paper-light);
+    background-image: linear-gradient(rgb(251 246 236 / 60%), rgb(251 246 236 / 60%)), var(--grain-paper);
+    background-size: auto, 512px;
+    box-shadow: 0 1px 0 rgb(107 79 58 / 16%), var(--shadow);
+    color: inherit;
+    text-decoration: none;
+    transition: translate 160ms ease-out, box-shadow 160ms ease-out;
+
+    &:hover,
+    &:focus-visible {
+      box-shadow: 0 1px 0 rgb(107 79 58 / 16%), 0 2px 4px rgb(31 58 95 / 14%), 0 14px 28px -8px rgb(31 58 95 / 26%);
+      color: inherit;
+      translate: 0 -2px;
+    }
+
+    h3 {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      margin: 0;
+      font-size: 1.2rem;
+    }
+
+    .summary {
+      display: -webkit-box;
+      margin: 0;
+      overflow: hidden;
+      color: var(--ink-soft);
+      font-size: 0.95rem;
+      line-height: 1.45;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+  }
+
+  // The head of the trip's pin, so a card and its pins on the map are one colour
+  .pin {
+    flex: none;
+    width: 0.85rem;
+    height: 0.85rem;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--trip) 70%, #fff), var(--trip) 55%);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--trip) 62%, #000);
+  }
+
+  .marks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem 0.75rem;
+    align-items: center;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .trip {
+      transition: none;
+
+      &:hover,
+      &:focus-visible {
+        translate: none;
       }
     }
   }
 
-  .someday {
-    margin: 0 0 2.5rem;
+  // ── One trip ──
 
+  .back {
+    margin: 0 0 1rem;
+    font-family: var(--font-type);
+    font-size: 0.95rem;
+  }
+
+  .detail {
+    h2 {
+      margin: 0 0 0.4rem;
+      font-size: 1.7rem;
+    }
+
+    .summary {
+      color: var(--ink-soft);
+    }
+
+    .marks {
+      margin: 0 0 1.25rem;
+    }
+  }
+
+  .struck {
+    display: grid;
+    place-items: center;
+    margin: 1.25rem 0;
+  }
+
+  .itinerary {
+    display: grid;
+    gap: 0.9rem;
+    margin: 0 0 1.5rem;
+
+    > li {
+      display: grid;
+      grid-template-columns: 1.3rem minmax(0, 1fr);
+      gap: 0.7rem;
+      align-items: start;
+    }
+
+    .pin-number {
+      margin-top: 0.15rem;
+    }
+
+    h3 {
+      margin: 0;
+      font-size: 1.1rem;
+    }
+
+    p {
+      margin: 0;
+    }
+  }
+
+  .here {
+    color: var(--stamp);
+    font-family: var(--font-type);
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .when {
+    color: var(--sepia);
+    font-size: 0.95rem;
+  }
+
+  .open {
+    font-family: var(--font-type);
+  }
+
+  // ── Someday ──
+
+  .someday {
     h2 {
       margin-bottom: 0.25rem;
     }
   }
 
   .intro {
-    margin: 0 0 1.25rem;
+    margin: 0 0 1rem;
     color: var(--sepia);
   }
 
   .tickets {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-    gap: 1.25rem;
+    gap: 1rem;
     margin: 0;
   }
 
   // A perforated edge like the postage stamps, around the dashed ring of the someday pin
   .ticket {
-    --tilt: -0.8deg;
+    --tilt: -0.6deg;
 
     display: flex;
     padding: 6px;
@@ -294,22 +870,20 @@
     rotate: var(--tilt);
 
     &:nth-child(even) {
-      --tilt: 0.7deg;
+      --tilt: 0.5deg;
     }
 
     h3 {
       margin: 0;
-      font-size: 1.2rem;
+      font-size: 1.15rem;
     }
 
     p {
       margin: 0.25rem 0 0;
     }
 
-    // Pinned to the bottom, so the buttons line up across a row of cards
     .action {
-      margin-top: auto;
-      padding-top: 0.75rem;
+      padding-top: 0.6rem;
       font-family: var(--font-type);
       font-size: 0.9rem;
     }
@@ -329,7 +903,7 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    padding: 0.9rem 0.9rem 0.8rem;
+    padding: 0.8rem 0.9rem 0.75rem;
     border: 1.5px dashed var(--sepia);
     background: var(--paper-light);
   }
@@ -342,25 +916,7 @@
     text-transform: uppercase;
   }
 
-  .note {
+  .about {
     font-size: 0.95rem;
-  }
-
-  .postcards {
-    display: grid;
-    gap: 1.75rem;
-  }
-
-  h3 {
-    margin: 0 0 0.5rem;
-    font-size: 1.45rem;
-
-    a {
-      text-decoration: none;
-
-      &:hover {
-        text-decoration: underline;
-      }
-    }
   }
 </style>

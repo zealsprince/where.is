@@ -1,19 +1,22 @@
 import type { Locale } from '#lib/i18n/index.ts'
-import type { Pin, SomedayPin } from '#lib/map/bounds.ts'
+import type { SomedayPin } from '#lib/map/bounds.ts'
 import type { User } from '#lib/server/db/schema.ts'
 import type { Actions, PageServerLoad } from './$types'
 import { resolve } from '$app/paths'
 import { error, redirect } from '@sveltejs/kit'
-import { asc, desc, eq } from 'drizzle-orm'
+import { asc, desc, eq, notInArray } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
+import { byPhase, currentStop, PHASES, today, tripPhase } from '#lib/itinerary.ts'
 import { dayTripRoutes } from '#lib/map/bounds.ts'
 import { dayTripsWhere } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { stops, trips } from '#lib/server/db/schema.ts'
 import { findDestination, visibleDestinations } from '#lib/server/destinations.ts'
+import { homeOn } from '#lib/server/homes.ts'
 import { latestPing } from '#lib/server/pings.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
+import { whereabouts } from '#lib/server/whereabouts.ts'
 
 const MAX_COUNTRIES = 3
 
@@ -37,6 +40,8 @@ export const load: PageServerLoad = ({ locals }) => {
     lat: stops.lat,
     lng: stops.lng,
     position: stops.position,
+    arriveOn: stops.arriveOn,
+    departOn: stops.departOn,
   })
     .from(stops)
     .innerJoin(trips, eq(trips.id, stops.tripId))
@@ -44,15 +49,20 @@ export const load: PageServerLoad = ({ locals }) => {
     .orderBy(desc(trips.startDate), asc(stops.position))
     .all()
 
-  const pins: Pin[] = []
   const countries = new Map<number, string[]>()
-  for (const { country, lat, lng, ...stop } of rows) {
-    if (lat !== null && lng !== null)
-      pins.push({ ...stop, lat, lng })
-    const list = countries.get(stop.tripId) ?? []
+  const stopsByTrip = new Map<number, typeof rows>()
+  for (const row of rows) {
+    const { tripId, country } = row
+
+    const list = countries.get(tripId) ?? []
     if (country && !list.includes(country) && list.length < MAX_COUNTRIES)
       list.push(country)
-    countries.set(stop.tripId, list)
+    countries.set(tripId, list)
+
+    stopsByTrip.set(tripId, [
+      ...stopsByTrip.get(tripId) ?? [],
+      row,
+    ])
   }
 
   // Day trips draw on the map but stay out of the legend and the country stamps
@@ -60,6 +70,24 @@ export const load: PageServerLoad = ({ locals }) => {
 
   const visibleTrips = db.select().from(trips).where(visible).orderBy(desc(trips.startDate)).all()
   const tripsById = new Map(visibleTrips.map(trip => [trip.id, trip]))
+
+  const now = new Date()
+  const day = today(now)
+  const stopsOf = (trip: { id: number }) => stopsByTrip.get(trip.id) ?? []
+  const listed = visibleTrips.map(trip => ({
+    ...trip,
+    countries: countries.get(trip.id) ?? [],
+    stops: stopsOf(trip),
+  }))
+  const phases = byPhase(listed, day, stopsOf)
+
+  // Trips this reader can't see still decide whether "at home" would be true
+  const hiddenStops = db.select({ tripId: stops.tripId, arriveOn: stops.arriveOn, departOn: stops.departOn }).from(stops).all()
+  const hiddenUnderway = db.select({ id: trips.id, startDate: trips.startDate, endDate: trips.endDate })
+    .from(trips)
+    .where(notInArray(trips.visibility, visibleVisibilities(locals.user)))
+    .all()
+    .some(trip => tripPhase(trip, day, hiddenStops.filter(stop => stop.tripId === trip.id)) === 'now')
 
   const follow = somedayFollowFor(locals.user)
   const reader = follow === 'reader'
@@ -95,17 +123,30 @@ export const load: PageServerLoad = ({ locals }) => {
       : [])
 
   return {
-    trips: visibleTrips.map(trip => ({
+    // In the order the sidebar lists them. Only a trip that's underway has a stop I can be at
+    trips: PHASES.flatMap(phase => phases[phase].map(trip => ({
       ...trip,
-      countries: countries.get(trip.id) ?? [],
-    })),
-    pins,
+      phase,
+      hereId: phase === 'now'
+        ? currentStop(trip.stops, day)?.id ?? null
+        : null,
+    }))),
+    // Carries the check-in too, when it still says something about where I am
+    whereabouts: whereabouts({
+      phases,
+      stopsOf,
+      ping: latestPing(db, locals.user),
+      signedIn: Boolean(locals.user),
+      hiddenUnderway,
+      home: homeOn(db, day),
+      day,
+      now,
+    }),
     dayTrips,
     someday,
     somedayPins,
     somedayFollow: follow,
-    ping: latestPing(db, locals.user),
-    now: new Date().toISOString(),
+    now: now.toISOString(),
   }
 }
 

@@ -1,25 +1,79 @@
 <script lang="ts">
   import type { Marker, Pin } from '#lib/map/bounds.ts'
+  import type { PinTarget } from '#lib/map/pins.ts'
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import Flag from '#lib/components/Flag.svelte'
+  import LinkPreview from '#lib/components/LinkPreview.svelte'
+  import PhotoViewer from '#lib/components/PhotoViewer.svelte'
   import Postcard from '#lib/components/Postcard.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { tripLook } from '#lib/look.ts'
   import { dayTripRoutes } from '#lib/map/bounds.ts'
   import { photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
 
+  const look = $derived(tripLook(data.trip))
+
   const pins = $derived(data.stops.flatMap(({ id, name, lat, lng, position }): Pin[] =>
     lat !== null && lng !== null
       ? [
-          { id, name, lat, lng, position },
+          {
+            id,
+            name,
+            lat,
+            lng,
+            position,
+            color: look.color,
+          },
         ]
       : []))
 
+  // The stop a pin pointed at, lit up in the itinerary
+  let lit = $state<number>()
+
+  // A stop's pin and its day trip pins lead to that stop in the list, the check-in star to the check-ins
+  function jump({ kind, id }: PinTarget) {
+    lit = kind === 'now'
+      ? undefined
+      : id
+
+    document.getElementById(kind === 'now'
+      ? 'check-ins'
+      : `stop-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
   const routes = $derived(dayTripRoutes(data.dayTrips))
+
+  let viewing: number | null = $state(null)
+
+  // Without scripts the thumbnail is a plain link to the large file. A click with a modifier is someone asking for a new tab, so that stays a link too
+  function view(event: MouseEvent, index: number) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return
+
+    event.preventDefault()
+    viewing = index
+  }
+
+  // What a pasted link shows: my summary, or failing that the dates and the route
+  const blurb = $derived(data.trip.summary ?? [
+    formatDateRange(data.trip.startDate, data.trip.endDate),
+    data.stops.map(stop => stop.name).join(', '),
+  ].filter(Boolean).join('. '))
+
+  const cover = $derived(data.photos.length
+    ? {
+        path: photoUrl(data.photos[0].id, 'large'),
+        width: data.photos[0].width,
+        height: data.photos[0].height,
+        alt: data.photos[0].caption,
+      }
+    : undefined)
 
   const markers = $derived(data.checkIns.flatMap(({ place, lat, lng }): Marker[] =>
     place !== null && lat !== null && lng !== null
@@ -33,6 +87,8 @@
   <title>{data.trip.title}</title>
 </svelte:head>
 
+<LinkPreview title={data.trip.title} description={blurb} image={cover} />
+
 <main class="page wide">
   <p class="back"><a href={resolve('/')}>{t('trip.allTrips')}</a></p>
 
@@ -42,9 +98,12 @@
       <p class="summary">{data.trip.summary}</p>
     {/if}
     {#snippet address()}
-      <Stamp tone="ink" tilt={3} postmark>
+      <Stamp color={look.color} tilt={3} postmark>
         <time datetime={data.trip.startDate}>{formatDateRange(data.trip.startDate, data.trip.endDate)}</time>
       </Stamp>
+      {#if data.phase !== 'past'}
+        <Stamp tone="sepia" tilt={-2}>{t(`home.phases.${data.phase}`)}</Stamp>
+      {/if}
       {#if data.trip.visibility !== 'public'}
         <Stamp tilt={-5}>{t(`admin.trips.visibility.${data.trip.visibility}`)}</Stamp>
       {/if}
@@ -67,19 +126,23 @@
 
   {#if pins.length || markers.length || routes.length}
     <div class="map-wrap">
-      <TripMap stops={pins} {markers} dayTrips={routes} />
+      <TripMap stops={pins} {markers} dayTrips={routes} onselect={jump} />
     </div>
   {/if}
 
   <section>
     <h2>{t('trip.stops')}</h2>
     {#if data.stops.length}
-      <ol class="itinerary plain-list">
+      <!-- The pin numbers and the here-now mark are drawn in the stamp red, so in here that's the trip's ink -->
+      <ol class="itinerary plain-list" style:--stamp={look.color}>
         {#each data.stops as stop (stop.id)}
-          <li>
+          <li id="stop-{stop.id}" class:lit={lit === stop.id}>
             <span class="pin-number large" aria-hidden="true">{stop.position}</span>
             <div>
-              <h3>{stop.name}{#if stop.country}, {stop.country}{/if}</h3>
+              <h3>{stop.name}{#if stop.country}, {stop.country}<Flag country={stop.country} />{/if}</h3>
+              {#if stop.id === data.hereId}
+                <p class="here">{t('trip.here')}</p>
+              {/if}
               {#if stop.arriveOn || stop.departOn}
                 <p class="when">{formatDateRange(stop.arriveOn, stop.departOn)}</p>
               {/if}
@@ -111,7 +174,7 @@
   </section>
 
   {#if data.checkIns.length}
-    <section>
+    <section id="check-ins">
       <h2>{t('trip.checkIns')}</h2>
       <ul class="check-ins plain-list">
         {#each data.checkIns as ping (ping.id)}
@@ -122,9 +185,9 @@
                 {#if ping.redacted}
                   {ping.country
                     ? t('home.somewhereIn', { country: ping.country })
-                    : t('home.somewhere')}
+                    : t('home.somewhere')}<Flag country={ping.country} />
                 {:else}
-                  {ping.place}{#if ping.country}, {ping.country}{/if}
+                  {ping.place}{#if ping.country}, {ping.country}<Flag country={ping.country} />{/if}
                 {/if}
               </strong>,
               <time class="when" datetime={ping.pingedAt}>{formatRelative(ping.pingedAt, data.now)}</time>
@@ -173,10 +236,10 @@
     <section>
       <h2>{t('trip.photos')}</h2>
       <div class="photos">
-        {#each data.photos as photo (photo.id)}
+        {#each data.photos as photo, index (photo.id)}
           {@const size = thumbSize(photo)}
           <figure title={photo.stopName ?? undefined}>
-            <a href={photoUrl(photo.id, 'large')}>
+            <a href={photoUrl(photo.id, 'large')} onclick={event => view(event, index)}>
               <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width={size.width} height={size.height} />
             </a>
             {#if photo.caption}
@@ -186,6 +249,8 @@
         {/each}
       </div>
     </section>
+
+    <PhotoViewer photos={data.photos} bind:index={viewing} />
   {/if}
 </main>
 
@@ -223,6 +288,15 @@
       display: grid;
       grid-template-columns: 2rem minmax(0, 1fr);
       gap: 0.75rem;
+      border-radius: var(--radius);
+      outline: 3px solid transparent;
+      outline-offset: 6px;
+      transition: outline-color 400ms ease-out;
+    }
+
+    // What a pin on the map pointed at
+    > .lit {
+      outline-color: var(--gold);
     }
 
     h3 {
@@ -232,6 +306,14 @@
     p {
       margin: 0 0 0.25rem;
     }
+  }
+
+  .here {
+    color: var(--stamp);
+    font-family: var(--font-type);
+    font-size: 0.85rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 
   .day-trip {
