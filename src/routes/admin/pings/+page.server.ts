@@ -1,12 +1,14 @@
 import type { Actions, PageServerLoad } from './$types'
 import { fail } from '@sveltejs/kit'
 import { desc } from 'drizzle-orm'
+import { localInput } from '#lib/datetime.ts'
 import { createT } from '#lib/i18n/index.ts'
+import { today, tripPhase } from '#lib/itinerary.ts'
 import { createPingCommand } from '#lib/server/commands.ts'
 import { db } from '#lib/server/db/index.ts'
-import { trips } from '#lib/server/db/schema.ts'
+import { stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
-import { deletePing, listPings, localInput, updatePing } from '#lib/server/pings.ts'
+import { deletePing, listPings, updatePing } from '#lib/server/pings.ts'
 
 const PING_FIELDS = [
   'place',
@@ -15,18 +17,31 @@ const PING_FIELDS = [
   'lng',
   'note',
   'pingedAt',
+  'utcOffset',
   'tripId',
   'visibility',
 ] as const
 
 export const load: PageServerLoad = () => {
+  const all = db.select({
+    id: trips.id,
+    title: trips.title,
+    startDate: trips.startDate,
+    endDate: trips.endDate,
+  }).from(trips).orderBy(desc(trips.startDate)).all()
+  const dated = db.select({ tripId: stops.tripId, arriveOn: stops.arriveOn, departOn: stops.departOn }).from(stops).all()
+  const day = today()
+
   return {
+    // The server's wall clock covers the first paint, then the page swaps in the browser's from pingedAtIso
     pings: listPings(db).map(ping => ({
       ...ping,
       pingedAt: localInput(ping.pingedAt),
+      pingedAtIso: ping.pingedAt,
     })),
-    trips: db.select({ id: trips.id, title: trips.title }).from(trips).orderBy(desc(trips.startDate)).all(),
-    now: localInput(new Date().toISOString()),
+    trips: all.map(({ id, title }) => ({ id, title })),
+    // A check-in during a trip belongs to it, so the new form starts on that trip
+    underway: all.find(trip => tripPhase(trip, day, dated.filter(stop => stop.tripId === trip.id)) === 'now')?.id ?? null,
   }
 }
 

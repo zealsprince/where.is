@@ -1,7 +1,9 @@
 import type { MessageKey } from '#lib/i18n/index.ts'
 import type { PinInput } from './daytrips.ts'
 import type { Db } from './db/client.ts'
+import type { Photo } from './db/schema.ts'
 import type { DestinationInput } from './destinations.ts'
+import type { HomeInput } from './homes.ts'
 import type { PhotoInput } from './photos.ts'
 import type { PingInput } from './pings.ts'
 import type { Storage } from './storage/client.ts'
@@ -11,9 +13,10 @@ import { eq } from 'drizzle-orm'
 import { addDayTripPin, dayTripBase } from './daytrips.ts'
 import { trips } from './db/schema.ts'
 import { createDestination, findDestination, planDestination, updateDestination } from './destinations.ts'
-import { geocode } from './geocode.ts'
+import { geocode, reverseGeocode } from './geocode.ts'
+import { createHome, updateHome } from './homes.ts'
 import { enqueue, enqueueDestination, enqueuePing, notifyTripPublished } from './notifications.ts'
-import { addPhoto } from './photos.ts'
+import { addPhoto, orderByTakenAt } from './photos.ts'
 import { createPing } from './pings.ts'
 import { addJournalEntry, addStop, createTrip, optional, updateTrip, ValidationError } from './trips.ts'
 
@@ -24,6 +27,7 @@ export interface NotifyOptions {
 
 export interface GeocodeOptions {
   geocode?: typeof geocode
+  reverseGeocode?: typeof reverseGeocode
 }
 
 export type PhotoUpload = Pick<File, 'name' | 'type' | 'arrayBuffer'>
@@ -103,17 +107,16 @@ export function addJournalEntryCommand(db: Db, tripId: number, input: JournalInp
 
 // Each file is read only when its turn comes, so a big batch never sits in memory twice
 export async function addPhotosCommand(db: Db, storage: Storage, tripId: number, files: PhotoUpload[], input: PhotoInput = {}, { notify = true }: NotifyOptions = {}) {
-  let added = 0
+  const added: Photo[] = []
   const failures: PhotoFailure[] = []
 
   for (const file of files) {
     try {
-      await addPhoto(db, storage, tripId, {
+      added.push(await addPhoto(db, storage, tripId, {
         buffer: Buffer.from(await file.arrayBuffer()),
         type: file.type,
         name: file.name,
-      }, input)
-      added++
+      }, input))
     }
     catch (error) {
       if (!(error instanceof ValidationError))
@@ -122,13 +125,24 @@ export async function addPhotosCommand(db: Db, storage: Storage, tripId: number,
     }
   }
 
-  if (notify && added)
-    enqueue(db, { kind: 'photos', tripId, count: added })
-  return { added, failures }
+  orderByTakenAt(db, added)
+
+  if (notify && added.length)
+    enqueue(db, { kind: 'photos', tripId, count: added.length })
+  return { added: added.length, failures }
 }
 
 // Left blank, createPing turns the missing coordinates into errors.pingNeedsCoordinates
-export async function createPingCommand(db: Db, input: PingInput, { notify = true, geocode: find = geocode }: NotifyOptions & GeocodeOptions = {}) {
+export async function createPingCommand(db: Db, input: PingInput, { notify = true, geocode: find = geocode, reverseGeocode: name = reverseGeocode }: NotifyOptions & GeocodeOptions = {}) {
+  // A check-in from my phone is coordinates with no name, so the name comes off the map
+  if (blank(input.place) && !blank(input.lat) && !blank(input.lng)) {
+    const named = await name(Number(input.lat), Number(input.lng))
+
+    input.place = named?.place ?? ''
+    if (named && blank(input.country))
+      input.country = named.country ?? ''
+  }
+
   const place = await locate(input, input.place, input.country, find)
   if (place && blank(input.country))
     input.country = place.country ?? ''
@@ -140,8 +154,8 @@ export async function createPingCommand(db: Db, input: PingInput, { notify = tru
   return { ping, geocodeFailed: place === null }
 }
 
-// Without coordinates a destination is saved anyway, like a stop, and geocodeFailed says so
-async function locateDestination(input: DestinationInput, find: typeof geocode) {
+// Without coordinates a destination or a home is saved anyway, like a stop, and geocodeFailed says so
+async function locatePlace(input: Pick<DestinationInput, 'name' | 'country' | 'lat' | 'lng'>, find: typeof geocode) {
   const place = await locate(input, input.name, input.country, find)
   if (place && blank(input.country))
     input.country = place.country ?? ''
@@ -150,7 +164,7 @@ async function locateDestination(input: DestinationInput, find: typeof geocode) 
 }
 
 export async function createDestinationCommand(db: Db, input: DestinationInput, { geocode: find = geocode }: GeocodeOptions = {}) {
-  const place = await locateDestination(input, find)
+  const place = await locatePlace(input, find)
 
   return {
     destination: createDestination(db, input),
@@ -159,10 +173,28 @@ export async function createDestinationCommand(db: Db, input: DestinationInput, 
 }
 
 export async function updateDestinationCommand(db: Db, id: number, input: DestinationInput, { geocode: find = geocode }: GeocodeOptions = {}) {
-  const place = await locateDestination(input, find)
+  const place = await locatePlace(input, find)
 
   return {
     destination: updateDestination(db, id, input),
+    geocodeFailed: place === null,
+  }
+}
+
+export async function createHomeCommand(db: Db, input: HomeInput, { geocode: find = geocode }: GeocodeOptions = {}) {
+  const place = await locatePlace(input, find)
+
+  return {
+    home: createHome(db, input),
+    geocodeFailed: place === null,
+  }
+}
+
+export async function updateHomeCommand(db: Db, id: number, input: HomeInput, { geocode: find = geocode }: GeocodeOptions = {}) {
+  const place = await locatePlace(input, find)
+
+  return {
+    home: updateHome(db, id, input),
     geocodeFailed: place === null,
   }
 }

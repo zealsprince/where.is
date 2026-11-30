@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { geocode } from './geocode.ts'
+import { geocode, reverseGeocode } from './geocode.ts'
 
 vi.mock('$app/env/private', () => ({ OWNER_EMAIL: 'owner@example.com' }))
 
@@ -41,6 +41,40 @@ describe('geocode', () => {
     expect(await geocode('x', stub(() => new Response('oops', { status: 500 })).fetchFn)).toBeNull()
     expect(await geocode('x', stub(() => new Response('not json')).fetchFn)).toBeNull()
     expect(await geocode('x', stub(() => {
+      throw new TypeError('fetch failed')
+    }).fetchFn)).toBeNull()
+  })
+})
+
+describe('reverseGeocode', () => {
+  it('names the town at the coordinates', async () => {
+    const { calls, fetchFn } = stub(() => Response.json({
+      name: 'Old Tbilisi',
+      address: { city: 'Tbilisi', state: 'Tbilisi', country: 'Georgia' },
+    }))
+
+    expect(await reverseGeocode(41.69, 44.8, fetchFn)).toEqual({ place: 'Tbilisi', country: 'Georgia' })
+
+    const url = new URL(calls[0].url)
+    expect(url.origin + url.pathname).toBe('https://nominatim.openstreetmap.org/reverse')
+    expect(url.searchParams.get('lat')).toBe('41.69')
+    expect(url.searchParams.get('lon')).toBe('44.8')
+    expect(url.searchParams.get('zoom')).toBe('10')
+  })
+
+  it('falls back through smaller and larger places to the name', async () => {
+    expect(await reverseGeocode(0, 0, stub(() => Response.json({
+      address: { village: 'Ushguli', county: 'Mestia' },
+    })).fetchFn))
+      .toEqual({ place: 'Ushguli', country: null })
+    expect(await reverseGeocode(0, 0, stub(() => Response.json({ name: 'Svaneti', address: {} })).fetchFn))
+      .toEqual({ place: 'Svaneti', country: null })
+  })
+
+  it('returns null for open sea, bad responses and network errors', async () => {
+    expect(await reverseGeocode(0, 0, stub(() => Response.json({ error: 'Unable to geocode' })).fetchFn)).toBeNull()
+    expect(await reverseGeocode(0, 0, stub(() => new Response('oops', { status: 500 })).fetchFn)).toBeNull()
+    expect(await reverseGeocode(0, 0, stub(() => {
       throw new TypeError('fetch failed')
     }).fetchFn)).toBeNull()
   })

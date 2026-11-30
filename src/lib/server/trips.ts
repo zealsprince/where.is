@@ -2,6 +2,7 @@ import type { MessageKey } from '#lib/i18n/index.ts'
 import type { Db } from './db/client.ts'
 import type { JournalEntry, Stop, Trip } from './db/schema.ts'
 import { and, asc, desc, eq, gt, lt, max } from 'drizzle-orm'
+import { INK_NAMES, STAMP_SHAPES } from '#lib/look.ts'
 import { journalEntries, stops, trips } from './db/schema.ts'
 import { slugify, uniqueSlug } from './slug.ts'
 
@@ -23,6 +24,8 @@ export interface TripInput {
   startDate: Field
   endDate?: Field
   visibility?: Field
+  ink?: Field
+  stamp?: Field
 }
 
 export interface StopInput {
@@ -66,6 +69,16 @@ export function date(value: Field) {
   return text
 }
 
+// Empty means I haven't picked one, and the look falls back to the trip's id
+function choice<Option extends string>(value: Field, options: readonly Option[], key: MessageKey) {
+  const text = optional(value)
+  if (text === null)
+    return null
+  if (!options.includes(text as Option))
+    throw new ValidationError(key)
+  return text as Option
+}
+
 function range(start: string | null, end: string | null) {
   if (start && end && end < start)
     throw new ValidationError('errors.endBeforeStart')
@@ -98,6 +111,8 @@ function tripValues(input: TripInput) {
     startDate,
     endDate,
     visibility: visibility as Trip['visibility'],
+    ink: choice(input.ink, INK_NAMES, 'errors.invalidInk'),
+    stamp: choice(input.stamp, STAMP_SHAPES, 'errors.invalidStamp'),
   }
 }
 

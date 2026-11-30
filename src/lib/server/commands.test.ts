@@ -21,7 +21,7 @@ import {
 import { addDayTrip } from './daytrips.ts'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
-import { notifications, stops, users } from './db/schema.ts'
+import { notifications, photos, stops, users } from './db/schema.ts'
 import { createDestination } from './destinations.ts'
 import { processOutbox } from './notifications.ts'
 import { createLocalStorage } from './storage/client.ts'
@@ -191,15 +191,21 @@ describe('addPhotosCommand', () => {
     rmSync(root, { recursive: true, force: true })
   })
 
-  async function photo(name: string) {
-    const buffer = await sharp({
+  // taken is an EXIF timestamp like 2026:05:03 14:22:10
+  async function photo(name: string, taken?: string) {
+    const image = sharp({
       create: {
         width: 40,
         height: 30,
         channels: 3,
         background: '#4a7',
       },
-    }).jpeg().toBuffer()
+    })
+    const buffer = await (taken
+      ? image.withExif({
+          IFD2: { DateTimeOriginal: taken },
+        })
+      : image).jpeg().toBuffer()
     return new File([
       new Uint8Array(buffer),
     ], name, { type: 'image/jpeg' })
@@ -228,6 +234,27 @@ describe('addPhotosCommand', () => {
     expect(added).toBe(1)
     expect(outbox()).toEqual([])
   })
+
+  it('puts a batch in the order it was shot, behind what was there, and leaves undated photos in place', async () => {
+    const storage = createLocalStorage(root)
+    await addPhotosCommand(db, storage, tripId, [await photo('earlier.jpg', '2026:05:09 09:00:00')], { caption: 'earlier upload' }, { notify: false })
+
+    await addPhotosCommand(db, storage, tripId, [
+      await photo('dinner.jpg', '2026:05:03 20:00:00'),
+      await photo('scan.jpg'),
+      await photo('breakfast.jpg', '2026:05:03 08:00:00'),
+      await photo('lunch.jpg', '2026:05:03 13:00:00'),
+    ], {}, { notify: false })
+
+    const order = db.select({ takenAt: photos.takenAt, caption: photos.caption }).from(photos).orderBy(asc(photos.position)).all()
+    expect(order.map(({ takenAt, caption }) => caption ?? takenAt?.slice(11, 16) ?? 'undated')).toEqual([
+      'earlier upload',
+      '08:00',
+      'undated',
+      '13:00',
+      '20:00',
+    ])
+  })
 })
 
 describe('createPingCommand', () => {
@@ -246,6 +273,39 @@ describe('createPingCommand', () => {
   it('stays quiet when notify is off', async () => {
     await createPingCommand(db, { place: 'Porto', lat: '41.15', lng: '-8.61' }, { notify: false })
     expect(outbox()).toEqual([])
+  })
+
+  it('names a check-in that comes as bare coordinates', async () => {
+    const asked: [number, number][] = []
+    const reverseGeocode = async (lat: number, lng: number) => {
+      asked.push([lat, lng])
+      return { place: 'Porto', country: 'Portugal' }
+    }
+
+    const { ping, geocodeFailed } = await createPingCommand(db, { place: '', lat: '41.15', lng: '-8.61' }, { notify: false, reverseGeocode })
+
+    expect(asked).toEqual([
+      [41.15, -8.61],
+    ])
+    expect(ping).toMatchObject({
+      place: 'Porto',
+      country: 'Portugal',
+      lat: 41.15,
+      lng: -8.61,
+    })
+    expect(geocodeFailed).toBe(false)
+  })
+
+  it('leaves a name I gave alone and refuses coordinates the map has no name for', async () => {
+    const reverseGeocode = vi.fn(async () => null)
+
+    const { ping } = await createPingCommand(db, { place: 'The bridge', lat: '41.15', lng: '-8.61' }, { notify: false, reverseGeocode })
+    expect(ping.place).toBe('The bridge')
+    expect(reverseGeocode).not.toHaveBeenCalled()
+
+    await expect(createPingCommand(db, { place: '', lat: '41.15', lng: '-8.61' }, { notify: false, reverseGeocode }))
+      .rejects
+      .toMatchObject({ key: 'errors.placeRequired' })
   })
 })
 

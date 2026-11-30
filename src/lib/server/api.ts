@@ -23,6 +23,8 @@ export const TRIP_FIELDS = [
   'startDate',
   'endDate',
   'visibility',
+  'ink',
+  'stamp',
 ] as const satisfies readonly (keyof TripInput)[]
 export const STOP_FIELDS = [
   'name',

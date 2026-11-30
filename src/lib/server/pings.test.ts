@@ -66,6 +66,19 @@ describe('createPing', () => {
     expectInvalid(() => createPing(db, { ...lisbon, stopId: '1' }), 'errors.invalidStop')
   })
 
+  it('reads a zoneless time in the zone the browser says it is in', () => {
+    // Tbilisi is four hours ahead, which getTimezoneOffset reports as -240
+    expect(createPing(db, { ...lisbon, pingedAt: '2026-05-14T18:30', utcOffset: '-240' }).pingedAt).toBe('2026-05-14T14:30:00.000Z')
+    expect(createPing(db, { ...lisbon, pingedAt: '2026-05-14T18:30', utcOffset: '300' }).pingedAt).toBe('2026-05-14T23:30:00.000Z')
+
+    // A time that names its zone keeps it
+    expect(createPing(db, { ...lisbon, pingedAt: '2026-05-14T18:30:00Z', utcOffset: '-240' }).pingedAt).toBe('2026-05-14T18:30:00.000Z')
+    expect(createPing(db, { ...lisbon, pingedAt: '2026-05-14T18:30:00+02:00', utcOffset: '-240' }).pingedAt).toBe('2026-05-14T16:30:00.000Z')
+
+    expectInvalid(() => createPing(db, { ...lisbon, pingedAt: '2026-05-14T18:30', utcOffset: 'east' }), 'errors.invalidTimestamp')
+    expectInvalid(() => createPing(db, { ...lisbon, pingedAt: '2026-05-14T18:30', utcOffset: '9000' }), 'errors.invalidTimestamp')
+  })
+
   it('takes a timestamp and a stop of its trip', () => {
     const trip = createTrip(db, { title: 'Portugal', startDate: '2026-05-01' })
     const other = createTrip(db, { title: 'Elsewhere', startDate: '2026-06-01' })

@@ -1,0 +1,111 @@
+import type { Phase } from '#lib/itinerary.ts'
+import type { Home, Trip } from './db/schema.ts'
+import type { RedactedPing } from './pings.ts'
+import { currentStop, lastDay } from '#lib/itinerary.ts'
+
+interface Leg {
+  name: string
+  country: string | null
+  arriveOn: string | null
+  departOn: string | null
+}
+
+type Listed = Pick<Trip, 'id' | 'slug' | 'title' | 'startDate' | 'endDate'>
+
+export interface WhereaboutsInput {
+  // The trips this reader may see, sorted into phases
+  phases: Record<Phase, Listed[]>
+  stopsOf: (trip: Listed) => Leg[]
+  // The newest check-in this reader may see, already redacted for them
+  ping: RedactedPing | null
+  signedIn: boolean
+  // A trip this reader can't see is underway
+  hiddenUnderway: boolean
+  // Where I live today, when I've said
+  home?: Home | null
+  day: string
+  now: Date
+}
+
+// A check-in outside a trip says where I am for two days. After that I've most likely gone home, and it stops speaking for me
+export const FRESH_PING_MS = 2 * 24 * 60 * 60 * 1000
+
+// The answer to the question the site is named after, as far as this reader is allowed to know it.
+//   trip: on a trip they can see, at a stop when the itinerary has dates
+//   seen: no such trip, but a check-in fresh enough to go by
+//   home: nothing underway anywhere and no fresh check-in. Only said to people who are signed in, the open web
+//         doesn't need to know when the flat is occupied or which town it's in, and never while a trip
+//         they can't see is underway, which would make it a lie
+//   next: nothing to say about today, but there's a trip coming
+export function whereabouts({ phases, stopsOf, ping, signedIn, hiddenUnderway, home = null, day, now }: WhereaboutsInput) {
+  const [underway] = phases.now
+  const [upcoming] = phases.next
+
+  const next = upcoming
+    ? { slug: upcoming.slug, title: upcoming.title, startDate: upcoming.startDate }
+    : null
+
+  // During a trip every check-in since it started counts, however long ago
+  const fresh = ping !== null && now.getTime() - Date.parse(ping.pingedAt) < FRESH_PING_MS
+  const seen = ping !== null && (fresh || (underway !== undefined && ping.pingedAt.slice(0, 10) >= underway.startDate))
+    ? ping
+    : null
+
+  if (underway) {
+    const legs = stopsOf(underway)
+    const stop = currentStop(legs, day)
+
+    return {
+      state: 'trip' as const,
+      place: stop
+        ? { name: stop.name, country: stop.country }
+        : null,
+      trip: {
+        slug: underway.slug,
+        title: underway.title,
+        // A stop without a departure runs to the end of the trip
+        until: stop?.departOn ?? lastDay(underway, legs),
+      },
+      seen,
+      next: null,
+      home: null,
+    }
+  }
+
+  const rest = {
+    place: null,
+    trip: null,
+    seen: null,
+    next,
+    home: null,
+  }
+
+  if (seen) {
+    return {
+      ...rest,
+      state: 'seen' as const,
+      place: { name: seen.place, country: seen.country },
+      seen,
+    }
+  }
+
+  if (signedIn && !hiddenUnderway) {
+    return {
+      ...rest,
+      state: 'home' as const,
+      home: home && {
+        name: home.name,
+        country: home.country,
+        lat: home.lat,
+        lng: home.lng,
+        since: home.since,
+      },
+    }
+  }
+
+  return next
+    ? { ...rest, state: 'next' as const }
+    : null
+}
+
+export type Whereabouts = ReturnType<typeof whereabouts>

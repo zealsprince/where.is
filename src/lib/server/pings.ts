@@ -14,6 +14,8 @@ export interface PingInput {
   note?: Field
   visibility?: Field
   pingedAt?: Field
+  // Minutes from Date.getTimezoneOffset, which the admin form sends along with a zoneless pingedAt
+  utcOffset?: Field
   tripId?: Field | number
   stopId?: Field | number
 }
@@ -32,22 +34,29 @@ export interface RedactedPing {
   redacted: boolean
 }
 
-// datetime-local sends no zone, so Date reads it in the server's zone (UTC on Fly). Good enough for one owner.
-function timestamp(value: Field) {
+const ZONED = /(?:Z|[+-]\d{2}:?\d{2})$/i
+const MAX_OFFSET = 14 * 60
+
+// datetime-local sends no zone. With the browser's offset next to it the time is read where I am, and
+// without one Date reads it in the server's zone, UTC on Fly
+function timestamp(value: Field, utcOffset?: Field) {
   const text = optional(value)
   if (!text)
     return new Date().toISOString()
+
   const parsed = new Date(text)
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text) || Number.isNaN(parsed.getTime()))
     throw new ValidationError('errors.invalidTimestamp')
-  return parsed.toISOString()
-}
 
-// The inverse of timestamp, for filling a datetime-local field
-export function localInput(iso: string) {
-  const date = new Date(iso)
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const offset = optional(utcOffset)
+  if (offset === null || ZONED.test(text))
+    return parsed.toISOString()
+
+  const minutes = Number(offset)
+  if (!Number.isInteger(minutes) || Math.abs(minutes) > MAX_OFFSET)
+    throw new ValidationError('errors.invalidTimestamp')
+
+  return new Date(Date.parse(`${text}Z`) + minutes * 60 * 1000).toISOString()
 }
 
 function pingValues(db: Db, input: PingInput) {
@@ -88,7 +97,7 @@ function pingValues(db: Db, input: PingInput) {
     lng,
     note: optional(input.note),
     visibility: visibility as Trip['visibility'],
-    pingedAt: timestamp(input.pingedAt),
+    pingedAt: timestamp(input.pingedAt, input.utcOffset),
   }
 }
 

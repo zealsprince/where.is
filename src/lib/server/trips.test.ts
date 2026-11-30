@@ -107,6 +107,28 @@ describe('trips', () => {
     expectInvalid(() => createTrip(db, { title: 'x', startDate: '2026-01-01', visibility: 'friends' }), 'errors.invalidVisibility')
   })
 
+  it('takes an ink and a stamp, leaves them unset when empty and refuses ones that don\'t exist', () => {
+    const trip = createTrip(db, {
+      title: 'Porto',
+      startDate: '2026-05-08',
+      ink: 'teal',
+      stamp: 'hex',
+    })
+    expect(trip).toMatchObject({ ink: 'teal', stamp: 'hex' })
+
+    // An update that leaves them out or sends them empty hands the look back to the trip's id
+    expect(updateTrip(db, trip.id, {
+      title: 'Porto',
+      startDate: '2026-05-08',
+      ink: ' ',
+      stamp: null,
+    })).toMatchObject({ ink: null, stamp: null })
+    expect(createTrip(db, { title: 'Lisbon', startDate: '2026-05-08' })).toMatchObject({ ink: null, stamp: null })
+
+    expectInvalid(() => createTrip(db, { title: 'x', startDate: '2026-01-01', ink: 'neon' }), 'errors.invalidInk')
+    expectInvalid(() => createTrip(db, { title: 'x', startDate: '2026-01-01', stamp: 'star' }), 'errors.invalidStamp')
+  })
+
   it('deletes with its stops and journal entries', () => {
     const trip = createTrip(db, { title: 'Gone', startDate: '2026-01-01' })
     addStop(db, trip.id, { name: 'A' })

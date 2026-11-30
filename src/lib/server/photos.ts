@@ -132,6 +132,21 @@ export async function addPhoto(db: Db, storage: Storage, tripId: number, file: P
   return photo
 }
 
+// A batch lands in the order the files came in, and a phone doesn't hand them over in the order they were shot.
+// The new photos trade places among themselves by capture time, and one without a time keeps the place it got
+export function orderByTakenAt(db: Db, added: Pick<Photo, 'id' | 'position' | 'takenAt'>[]) {
+  const dated = added.filter(photo => photo.takenAt !== null)
+  const slots = dated.map(photo => photo.position).toSorted((a, b) => a - b)
+  const chronological = dated.toSorted((a, b) => a.takenAt!.localeCompare(b.takenAt!) || a.position - b.position)
+
+  db.transaction((tx) => {
+    for (const [index, photo] of chronological.entries()) {
+      if (photo.position !== slots[index])
+        tx.update(photos).set({ position: slots[index] }).where(eq(photos.id, photo.id)).run()
+    }
+  })
+}
+
 export function updatePhoto(db: Db, id: number, input: PhotoInput): Photo | undefined {
   const existing = db.select({ tripId: photos.tripId }).from(photos).where(eq(photos.id, id)).get()
   if (!existing)
