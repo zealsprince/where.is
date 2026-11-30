@@ -22,10 +22,18 @@
   const current = (path: string) => page.route.id === path || page.route.id?.startsWith(`${path}/`)
     ? 'page'
     : undefined
+
+  let strip = $state<HTMLElement>()
+
+  // Where the strip has had to scroll, the tab for the page I'm on comes into view with it
+  $effect(() => {
+    void page.route.id
+    strip?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  })
 </script>
 
 <!-- Index tabs along the top of every admin page -->
-<nav class="tabs" aria-label={t('admin.title')}>
+<nav class="tabs" aria-label={t('admin.title')} bind:this={strip}>
   <a href={resolve('/admin')} aria-current={current('/admin') && page.route.id === '/admin'
     ? 'page'
     : undefined}>{t('admin.overview')}</a>
@@ -42,24 +50,32 @@
 {@render children()}
 
 <style lang="scss">
+  // One row, always. A second row of tabs has nothing to stand on, so on a narrow screen the strip scrolls sideways
   .tabs {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem 0.4rem;
+    gap: 0.15rem;
     max-width: 62rem;
     margin: 0 auto;
     padding: 1rem 1rem 0;
+    overflow-x: auto;
     border-bottom: 1.5px dashed var(--line);
     font-family: var(--font-type);
-    font-size: 0.9rem;
+    font-size: 0.85rem;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
   }
 
   a {
     display: inline-flex;
+    flex: none;
     gap: 0.4rem;
     align-items: center;
-    margin-bottom: -1.5px;
-    padding: 0.35rem 0.7rem 0.3rem;
+    // The strip clips what hangs below it, so the tab stops at the line and covers it with its own paper edge
+    padding: 0.35rem 0.6rem 0.3rem;
+    white-space: nowrap;
     border: 1.5px solid transparent;
     border-bottom: 0;
     border-radius: 5px 5px 0 0;
@@ -71,7 +87,7 @@
     }
   }
 
-  // The tab in front: paper to the bottom edge, so it joins the page under it
+  // The tab in front, in the lighter paper
   [aria-current='page'] {
     border-color: var(--line);
     background: var(--paper-light);
