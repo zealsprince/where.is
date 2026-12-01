@@ -106,7 +106,6 @@ export function whereabouts({ phases, stopsOf, ping, signedIn, hiddenUnderway, h
         country: home.country,
         lat: coarse(home.lat),
         lng: coarse(home.lng),
-        since: home.since,
       },
     }
   }

@@ -33,7 +33,6 @@ export const de: Messages = {
     traveller: 'Andrew',
     pullPassport: 'Reisepass herausziehen',
     tuckPassport: 'Reisepass wegstecken',
-    homeSince: 'Zuhause seit {year}',
     nextTrip: 'Als Nächstes: {title}',
     somewhereIn: 'Irgendwo in {country}',
     somewhere: 'Irgendwo da draußen',

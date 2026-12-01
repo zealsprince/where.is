@@ -175,7 +175,6 @@ describe('whereabouts', () => {
         name: 'Calgary',
         country: 'Canada',
         lat: 51.05,
-        since: '2024-06-01',
       },
     })
     expect(where({ home, signedIn: false })).toBeNull()

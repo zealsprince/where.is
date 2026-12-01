@@ -31,7 +31,6 @@ export const en = {
     traveller: 'Andrew',
     pullPassport: 'Pull out the passport',
     tuckPassport: 'Tuck the passport away',
-    homeSince: 'Home since {year}',
     nextTrip: 'Next: {title}',
     somewhereIn: 'Somewhere in {country}',
     somewhere: 'Somewhere out there',

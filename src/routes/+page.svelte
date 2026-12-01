@@ -323,7 +323,15 @@
                   : 'home.phases.next')}</p>
 
             {#if where.home}
-              <p class="place">{where.home.name}{#if where.home.country}, {where.home.country}{/if}<Flag country={where.home.country} /></p>
+              {@const home = where.home}
+              <!-- Home is its own way to the map. Showing it takes scripts and coordinates, and without either it's only a name -->
+              {#if hydrated && home.lat !== null && home.lng !== null}
+                <button type="button" class="place go" title={t('home.showOnMap')} onclick={() => look(home)}>
+                  <span>{home.name}{#if home.country}, {home.country}{/if}<Flag country={home.country} /></span>
+                </button>
+              {:else}
+                <p class="place">{home.name}{#if home.country}, {home.country}{/if}<Flag country={home.country} /></p>
+              {/if}
             {:else if where.state === 'home'}
               <p class="place">{t('home.atHome')}</p>
             {:else if where.state === 'trip' && !where.place}
@@ -341,77 +349,59 @@
               </p>
             {/if}
 
-            <ul class="leads plain-list">
-              {#if where.trip}
-                <li>
-                  <a class="lead" href={tripHref(where.trip.slug)} data-sveltekit-reset="false">
-                    <span class="pin" style:--trip={inkOf(where.trip.slug)} aria-hidden="true"></span>
-                    <span class="what">{where.trip.title}</span>
-                    <time class="when" datetime={where.trip.until}>{t('home.until', {
-                      date: formatDate(where.trip.until),
-                    })}</time>
-                  </a>
-                </li>
-              {/if}
+            {#if where.trip || where.seen || where.next}
+              <ul class="leads plain-list">
+                {#if where.trip}
+                  <li>
+                    <a class="lead" href={tripHref(where.trip.slug)} data-sveltekit-reset="false">
+                      <span class="pin" style:--trip={inkOf(where.trip.slug)} aria-hidden="true"></span>
+                      <span class="what">{where.trip.title}</span>
+                      <time class="when" datetime={where.trip.until}>{t('home.until', {
+                        date: formatDate(where.trip.until),
+                      })}</time>
+                    </a>
+                  </li>
+                {/if}
 
-              {#if where.seen}
-                {@const seen = where.seen}
-                {@const text = seen.place && where.state === 'trip'
-                  ? t('home.seenIn', { place: seen.place })
-                  : t('home.lastSeen')}
-                <li>
-                  <!-- Showing it on the map takes scripts and coordinates. Without either the row still says when -->
-                  {#if hydrated && seen.lat !== null && seen.lng !== null}
-                    <button type="button" class="lead" title={t('home.showOnMap')} onclick={() => look(seen)}>
-                      <span class="pin star" aria-hidden="true">★</span>
-                      <span class="what">{text}</span>
-                      <time class="when" datetime={seen.pingedAt}>{formatRelative(seen.pingedAt, data.now)}</time>
-                    </button>
-                  {:else}
-                    <p class="lead still">
-                      <span class="pin star" aria-hidden="true">★</span>
-                      <span class="what">{text}</span>
-                      <time class="when" datetime={seen.pingedAt}>{formatRelative(seen.pingedAt, data.now)}</time>
-                    </p>
-                  {/if}
-                  {#if seen.note}
-                    <p class="said">{seen.note}</p>
-                  {/if}
-                </li>
-              {/if}
+                {#if where.seen}
+                  {@const seen = where.seen}
+                  {@const text = seen.place && where.state === 'trip'
+                    ? t('home.seenIn', { place: seen.place })
+                    : t('home.lastSeen')}
+                  <li>
+                    <!-- Showing it on the map takes scripts and coordinates. Without either the row still says when -->
+                    {#if hydrated && seen.lat !== null && seen.lng !== null}
+                      <button type="button" class="lead" title={t('home.showOnMap')} onclick={() => look(seen)}>
+                        <span class="pin star" aria-hidden="true">★</span>
+                        <span class="what">{text}</span>
+                        <time class="when" datetime={seen.pingedAt}>{formatRelative(seen.pingedAt, data.now)}</time>
+                      </button>
+                    {:else}
+                      <p class="lead still">
+                        <span class="pin star" aria-hidden="true">★</span>
+                        <span class="what">{text}</span>
+                        <time class="when" datetime={seen.pingedAt}>{formatRelative(seen.pingedAt, data.now)}</time>
+                      </p>
+                    {/if}
+                    {#if seen.note}
+                      <p class="said">{seen.note}</p>
+                    {/if}
+                  </li>
+                {/if}
 
-              {#if where.home}
-                {@const home = where.home}
-                {@const text = t('home.homeSince', {
-                  year: home.since.slice(0, 4),
-                })}
-                <li>
-                  {#if hydrated && home.lat !== null && home.lng !== null}
-                    <button type="button" class="lead" title={t('home.showOnMap')} onclick={() => look(home)}>
-                      <span class="pin star" aria-hidden="true">{HOME}</span>
-                      <span class="what">{text}</span>
-                    </button>
-                  {:else}
-                    <p class="lead still">
-                      <span class="pin star" aria-hidden="true">{HOME}</span>
-                      <span class="what">{text}</span>
-                    </p>
-                  {/if}
-                </li>
-              {/if}
-
-              {#if where.next}
-                <li>
-                  <a class="lead" href={tripHref(where.next.slug)} data-sveltekit-reset="false">
-                    <span class="pin" style:--trip={inkOf(where.next.slug)} aria-hidden="true"></span>
-                    <span class="what">{where.state === 'next'
-                      ? where.next.title
-                      : t('home.nextTrip', { title: where.next.title })}</span>
-                    <time class="when" datetime={where.next.startDate}>{formatRelative(where.next.startDate, data.now.slice(0, 10))}</time>
-                  </a>
-                </li>
-              {/if}
-            </ul>
+                {#if where.next}
+                  <li>
+                    <a class="lead" href={tripHref(where.next.slug)} data-sveltekit-reset="false">
+                      <span class="pin" style:--trip={inkOf(where.next.slug)} aria-hidden="true"></span>
+                      <span class="what">{where.state === 'next'
+                        ? where.next.title
+                        : t('home.nextTrip', { title: where.next.title })}</span>
+                      <time class="when" datetime={where.next.startDate}>{formatRelative(where.next.startDate, data.now.slice(0, 10))}</time>
+                    </a>
+                  </li>
+                {/if}
+              </ul>
+            {/if}
           </section>
         {/if}
 
@@ -776,6 +766,38 @@
       font-family: var(--font-type);
       font-size: 1.7rem;
       line-height: 1.2;
+    }
+
+    // The place as a way to the map. Its arrow lines up with the ones on the rows under it
+    .go {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 0.6rem;
+      gap: 0.6rem;
+      align-items: center;
+      width: calc(100% + 0.5rem);
+      margin-left: -0.5rem;
+      padding: 0.15rem 0.5rem;
+      border: 0;
+      border-radius: var(--radius);
+      background: none;
+      color: var(--ink);
+      letter-spacing: 0;
+      text-align: left;
+
+      &::after {
+        content: '';
+        width: 0.45rem;
+        height: 0.45rem;
+        border: solid var(--sepia);
+        border-width: 2px 2px 0 0;
+        rotate: 45deg;
+      }
+
+      &:hover,
+      &:focus-visible {
+        background: var(--paper-light);
+        color: var(--ink);
+      }
     }
   }
 
