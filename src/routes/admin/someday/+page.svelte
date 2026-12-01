@@ -5,7 +5,10 @@
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data, form }: PageProps = $props()
-  const { t } = useI18n()
+  const { t, formatDate } = useI18n()
+
+  const waiting = $derived(data.suggestions.filter(suggestion => suggestion.status === 'pending'))
+  const answered = $derived(data.suggestions.filter(suggestion => suggestion.status !== 'pending'))
 
   const visibilities = ['public', 'guests', 'private'] as const
 
@@ -105,6 +108,73 @@
 <main class="page split">
   <h1>{t('admin.someday.title')}</h1>
 
+  {#if data.suggestions.length}
+    <!-- Not a section, so it runs the full width above the two columns -->
+    <div class="suggested">
+      <h2>{t('admin.someday.suggestions')}</h2>
+      {#if form?.scope === 'suggestions' && form.accepted}
+        <p role="status">{t('admin.someday.accepted')}</p>
+      {/if}
+
+      {#if waiting.length}
+        <ul class="ledger">
+          {#each waiting as suggestion (suggestion.id)}
+            {@const scope = `suggestion-${suggestion.id}`}
+            {@const values = failed(scope)}
+            <li>
+              <strong>{suggestion.place}</strong>
+              {#if suggestion.together}
+                <Stamp size="small" tilt={-2}>{t('admin.someday.together')}</Stamp>
+              {/if}
+              <br />
+              <span class="muted">{t('admin.someday.suggestedBy', {
+                who: suggestion.name ?? suggestion.email,
+                date: formatDate(suggestion.createdAt.slice(0, 10)),
+              })}</span>
+              {@render status(scope)}
+
+              <!-- What they typed is a start. The place it becomes is mine to name -->
+              <form method="POST" action="?/accept" class="form">
+                <input type="hidden" name="id" value={suggestion.id} />
+                <label>
+                  {t('admin.someday.fields.name')}
+                  <input name="name" required value={values?.name ?? suggestion.place} />
+                </label>
+                <label>
+                  {t('admin.someday.fields.country')}
+                  <input name="country" value={values?.country ?? ''} />
+                </label>
+                {@render visibilitySelect(values?.visibility, 'guests')}
+                <button type="submit">{t('admin.someday.accept')}</button>
+              </form>
+              <form method="POST" action="?/decline">
+                <input type="hidden" name="id" value={suggestion.id} />
+                <button type="submit">{t('admin.someday.decline')}</button>
+              </form>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      {#if answered.length}
+        <details>
+          <summary>{t('admin.someday.earlier')}</summary>
+          <ul>
+            {#each answered as suggestion (suggestion.id)}
+              <li>
+                {suggestion.destinationName ?? suggestion.place},
+                {suggestion.name ?? suggestion.email}:
+                {t(suggestion.status === 'accepted'
+                  ? 'admin.someday.added'
+                  : 'admin.someday.passed')}
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
+    </div>
+  {/if}
+
   <section>
     <h2>{t('admin.someday.new')}</h2>
     <form method="POST" action="?/create" class="form">
@@ -172,6 +242,19 @@
 
     form {
       margin-top: 0.5rem;
+    }
+  }
+
+  .suggested {
+    margin-bottom: 1rem;
+
+    .ledger {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+      align-items: start;
+    }
+
+    form {
+      margin-top: 0.75rem;
     }
   }
 </style>

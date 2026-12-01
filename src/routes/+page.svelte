@@ -19,7 +19,7 @@
   import { PHASES } from '#lib/itinerary.ts'
   import { tripLook } from '#lib/look.ts'
 
-  const { data }: PageProps = $props()
+  const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
 
   const trips = $derived(data.trips.map(trip => ({
@@ -181,14 +181,34 @@
       return
     }
 
-    const card = target.kind === 'someday'
-      ? `place-${target.id}`
-      : 'last-seen'
     await show(resolve('/'))
+    await point(target.kind === 'someday'
+      ? `place-${target.id}`
+      : 'last-seen')
+  }
+
+  // Lights a card in the list up and brings it into view
+  async function point(card: string) {
     lit = card
     await tick()
     document.getElementById(card)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
+
+  // ── A guest's own someday ──
+
+  // Not a list of their own, only a reminder of which places are theirs: the ones still waiting on me, and the
+  // ones on my list that they'll hear about
+  const theirs = $derived.by(() => {
+    if (!data.suggested)
+      return null
+
+    const taken = new Set(data.suggested.flatMap(suggestion => suggestion.destinationId ?? []))
+
+    return {
+      waiting: data.suggested.filter(suggestion => suggestion.status === 'pending'),
+      listed: data.someday.filter(place => place.following || taken.has(place.id)),
+    }
+  })
 </script>
 
 <svelte:head>
@@ -300,12 +320,71 @@
         </article>
       {:else}
         {#if !data.user}
-          <aside class="invite">
+          <aside class="tag invite">
             <p>{t('home.invite')}</p>
             <p class="links">
               <a href={resolve('/login')}>{t('home.signIn')}</a>
               <a href={resolve('/login?request')}>{t('home.requestAccess')}</a>
             </p>
+          </aside>
+        {/if}
+
+        {#if theirs}
+          <!-- The anchor brings a guest back here after the form posts and the page reloads -->
+          <aside class="tag ask" id="suggest">
+            <p class="label">{t('someday.heading')}</p>
+            <form method="POST" action="?/suggest#suggest" use:enhance>
+              <label for="suggest-place">{t('someday.ask')}</label>
+              <div class="row">
+                <input id="suggest-place" name="place" required maxlength="80" autocomplete="off" placeholder={t('someday.place')} value={form?.scope === 'suggest' && form.error
+                  ? form.place
+                  : ''} />
+                <button type="submit">{t('someday.suggest')}</button>
+              </div>
+              <label class="with">
+                <input type="checkbox" name="together" />
+                {t('someday.together')}
+              </label>
+            </form>
+
+            {#if form?.scope === 'suggest'}
+              {#if form.error}
+                <p role="alert">{form.error}</p>
+              {:else if form.suggested}
+                <p role="status">{t('someday.suggested')}</p>
+              {/if}
+            {/if}
+
+            {#if theirs.waiting.length || theirs.listed.length}
+              <p class="label yours">{t('someday.yours')}</p>
+              <ul class="hints plain-list">
+                {#each theirs.listed as place, index (place.id)}
+                  <li>
+                    <a href="#place-{place.id}" title={t('someday.onTheList')} onclick={(event) => {
+                      event.preventDefault()
+                      void point(`place-${place.id}`)
+                    }}>
+                      <Stamp tone="ink" size="small" edge="pill" tilt={index % 2
+                        ? 2
+                        : -2}>{place.name}</Stamp>
+                    </a>
+                  </li>
+                {/each}
+                {#each theirs.waiting as suggestion, index (suggestion.id)}
+                  <li title={t(suggestion.together
+                    ? 'someday.waitingTogether'
+                    : 'someday.waiting')}>
+                    <Stamp tone="sepia" size="small" tilt={index % 2
+                      ? -2
+                      : 2}>{suggestion.place}</Stamp>
+                    <form method="POST" action="?/withdraw#suggest" use:enhance>
+                      <input type="hidden" name="id" value={suggestion.id} />
+                      <button type="submit" class="drop" aria-label={t('someday.withdraw', { place: suggestion.place })} title={t('someday.withdraw', { place: suggestion.place })}>×</button>
+                    </form>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
           </aside>
         {/if}
 
@@ -721,8 +800,8 @@
     font-size: 1.3rem;
   }
 
-  // A luggage tag for readers who aren't signed in
-  .invite {
+  // A luggage tag at the top of the list: an invitation for a reader who isn't signed in, a question for one who is
+  .tag {
     margin-bottom: 1.25rem;
     padding: 0.6rem 0.9rem;
     border: 1.5px dashed var(--line);
@@ -733,6 +812,102 @@
 
     p {
       margin: 0;
+    }
+  }
+
+  // ── A guest's own someday ──
+
+  .ask {
+    padding-bottom: 0.75rem;
+
+    .label {
+      color: var(--sepia);
+      font-family: var(--font-type);
+      font-size: 0.8rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    form {
+      margin: 0;
+    }
+
+    label[for] {
+      display: block;
+      margin: 0.1rem 0 0.5rem;
+      font-family: var(--font-type);
+      font-size: 1.25rem;
+      line-height: 1.2;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.5rem;
+    }
+
+    .row button {
+      padding: 0.4rem 0.8rem;
+      font-size: 0.85rem;
+    }
+
+    .with {
+      display: flex;
+      gap: 0.45rem;
+      align-items: center;
+      margin-top: 0.5rem;
+      color: var(--ink-soft);
+      font-size: 0.95rem;
+    }
+
+    [role] {
+      margin-top: 0.5rem;
+      font-size: 0.95rem;
+    }
+
+    .yours {
+      margin-top: 0.85rem;
+      padding-top: 0.6rem;
+      border-top: 1.5px dashed var(--line);
+    }
+  }
+
+  .hints {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.7rem;
+    align-items: center;
+    margin: 0.45rem 0 0;
+
+    li {
+      display: flex;
+      gap: 0.15rem;
+      align-items: center;
+    }
+
+    a {
+      text-decoration: none;
+    }
+  }
+
+  // Small enough to sit beside a stamp without passing for one
+  .drop {
+    display: grid;
+    place-items: center;
+    width: 1.15rem;
+    height: 1.15rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--sepia);
+    font-family: var(--font-body);
+    font-size: 1rem;
+    line-height: 1;
+    letter-spacing: 0;
+
+    &:hover:not(:disabled) {
+      background: var(--sepia);
+      color: var(--paper-light);
     }
   }
 

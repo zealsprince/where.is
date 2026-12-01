@@ -43,6 +43,8 @@
         {t(label)}
         {#if path === '/admin/requests' && data.pendingRequests}
           <span class="count">{data.pendingRequests}</span>
+        {:else if path === '/admin/someday' && data.pendingSuggestions}
+          <span class="count">{data.pendingSuggestions}</span>
         {/if}
       </a>
     {/each}

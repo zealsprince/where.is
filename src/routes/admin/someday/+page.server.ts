@@ -9,6 +9,7 @@ import { db } from '#lib/server/db/index.ts'
 import { trips } from '#lib/server/db/schema.ts'
 import { deleteDestination, listDestinations } from '#lib/server/destinations.ts'
 import { attempt, fields } from '#lib/server/form.ts'
+import { acceptSuggestion, declineSuggestion, findSuggestion, listSuggestions } from '#lib/server/suggestions.ts'
 
 const DESTINATION_FIELDS = [
   'name',
@@ -16,6 +17,12 @@ const DESTINATION_FIELDS = [
   'lat',
   'lng',
   'note',
+  'visibility',
+] as const
+
+const ACCEPT_FIELDS = [
+  'name',
+  'country',
   'visibility',
 ] as const
 
@@ -29,6 +36,7 @@ const PLAN_FIELDS = [
 export const load: PageServerLoad = () => {
   return {
     destinations: listDestinations(db),
+    suggestions: listSuggestions(db),
     trips: db.select({ id: trips.id, title: trips.title }).from(trips).orderBy(desc(trips.startDate)).all(),
   }
 }
@@ -40,7 +48,36 @@ function notFound(locale: Locale, scope: string) {
   })
 }
 
+function noSuggestion(locale: Locale, scope: string) {
+  return fail(404, {
+    scope,
+    error: createT(locale)('errors.suggestionNotFound'),
+  })
+}
+
 export const actions: Actions = {
+  accept: async ({ request, locals }) => {
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    const scope = `suggestion-${id}`
+
+    // Checked before the place is made, so one answered in another tab doesn't leave a stray place behind
+    if (findSuggestion(db, id)?.status !== 'pending')
+      return noSuggestion(locals.locale, scope)
+
+    const values = fields(form, ACCEPT_FIELDS)
+    const created = await attempt(locals.locale, scope, values, () => createDestinationCommand(db, values))
+    if (!created.ok)
+      return created.failure
+
+    acceptSuggestion(db, id, created.result.destination.id)
+    return { scope: 'suggestions', accepted: true }
+  },
+  decline: async ({ request, locals }) => {
+    const id = Number((await request.formData()).get('id'))
+    if (!declineSuggestion(db, id))
+      return noSuggestion(locals.locale, `suggestion-${id}`)
+  },
   create: async ({ request, locals }) => {
     const values = fields(await request.formData(), DESTINATION_FIELDS)
     const created = await attempt(locals.locale, 'newDestination', values, () => createDestinationCommand(db, values))

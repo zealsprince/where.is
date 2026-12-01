@@ -34,7 +34,10 @@
       path: '/admin/someday',
       label: t('admin.someday.title'),
       figure: data.someday.total,
-      line: t('admin.home.planned', { count: data.someday.planned }),
+      line: data.pendingSuggestions
+        ? t('admin.home.suggested', { count: data.pendingSuggestions })
+        : t('admin.home.planned', { count: data.someday.planned }),
+      urgent: data.pendingSuggestions > 0,
     },
     {
       path: '/admin/guests',

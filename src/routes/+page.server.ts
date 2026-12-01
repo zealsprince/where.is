@@ -12,9 +12,11 @@ import { dayTripsWhere } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { stops, trips } from '#lib/server/db/schema.ts'
 import { findDestination, visibleDestinations } from '#lib/server/destinations.ts'
+import { attempt, fields } from '#lib/server/form.ts'
 import { homeOn } from '#lib/server/homes.ts'
 import { latestPing } from '#lib/server/pings.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
+import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
 import { tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
 import { whereabouts } from '#lib/server/whereabouts.ts'
 
@@ -151,6 +153,10 @@ export const load: PageServerLoad = ({ locals }) => {
     someday,
     somedayPins,
     somedayFollow: follow,
+    // What this guest has put forward. I have the admin for that, and a visitor has to sign in first
+    suggested: locals.user && (follow === 'reader' || follow === 'everything')
+      ? suggestionsBy(db, locals.user.id)
+      : null,
     // For the passport. The same people who may be told I'm at home may know where that is
     home: locals.user && home
       ? { name: home.name, country: home.country }
@@ -191,5 +197,29 @@ export const actions: Actions = {
     const user = guest(locals)
     const destination = await visibleDestination(request, user, locals.locale)
     unfollowDestination(db, user.id, destination.id)
+  },
+  suggest: async ({ request, locals }) => {
+    const user = guest(locals)
+    const form = await request.formData()
+    const values = fields(form, ['place'])
+
+    // Nothing for me to ask of myself
+    if (user.role === 'owner')
+      return
+
+    const made = await attempt(locals.locale, 'suggest', values, () => suggest(db, user.id, {
+      place: values.place,
+      together: form.has('together'),
+    }))
+    if (!made.ok)
+      return made.failure
+
+    return { scope: 'suggest', suggested: true }
+  },
+  withdraw: async ({ request, locals }) => {
+    const user = guest(locals)
+    const id = Number((await request.formData()).get('id'))
+    if (Number.isInteger(id))
+      withdrawSuggestion(db, user.id, id)
   },
 }

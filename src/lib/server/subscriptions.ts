@@ -50,7 +50,7 @@ export function isFollowingDestination(db: Db, userId: number, destinationId: nu
   return Boolean(db.select({ id: subscriptions.id }).from(subscriptions).where(matchesDestination(userId, destinationId)).get())
 }
 
-export function followDestination(db: Db, userId: number, destinationId: number) {
+export function followDestination(db: Pick<Db, 'insert'>, userId: number, destinationId: number) {
   db.insert(subscriptions).values({ userId, destinationId }).onConflictDoNothing().run()
 }
 

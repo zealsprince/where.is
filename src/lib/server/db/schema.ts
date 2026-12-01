@@ -222,6 +222,24 @@ export const subscriptions = sqliteTable('subscriptions', {
   uniqueIndex('subscriptions_user_destination_idx').on(table.userId, table.destinationId),
 ])
 
+// A place a guest would like me to go. Mine to take up as a Someday place or to let pass
+export const suggestions = sqliteTable('suggestions', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
+  place: text().notNull(),
+  // They'd want to come along
+  together: integer({ mode: 'boolean' }).notNull().default(false),
+  status: text({
+    enum: ['pending', 'accepted', 'declined'],
+  }).notNull().default('pending'),
+  // The Someday place it became
+  destinationId: integer().references(() => destinations.id, { onDelete: 'set null' }),
+  createdAt: text().notNull().default(now),
+  decidedAt: text(),
+}, table => [
+  index('suggestions_user_idx').on(table.userId),
+])
+
 export const notifications = sqliteTable('notifications', {
   id: integer().primaryKey({ autoIncrement: true }),
   userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -266,4 +284,5 @@ export type Invite = typeof invites.$inferSelect
 export type ApiKey = typeof apiKeys.$inferSelect
 export type AccessRequest = typeof accessRequests.$inferSelect
 export type Subscription = typeof subscriptions.$inferSelect
+export type Suggestion = typeof suggestions.$inferSelect
 export type Notification = typeof notifications.$inferSelect
