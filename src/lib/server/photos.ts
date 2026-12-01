@@ -38,6 +38,11 @@ const FORMATS = new Set(['jpeg', 'png', 'webp'])
 // 50 megapixels decodes to about 200 MB, which the 512 MB machine can take one at a time
 const SHARP_OPTIONS = { limitInputPixels: 50_000_000 }
 
+// libvips caches decoded images and runs a thread per core by default. A few hundred uploads in a
+// row got the 512 MB machine killed for memory, so I keep no cache and one thread.
+sharp.cache(false)
+sharp.concurrency(1)
+
 export function isVariant(value: string): value is Variant {
   return (VARIANTS as readonly string[]).includes(value)
 }

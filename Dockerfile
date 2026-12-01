@@ -30,6 +30,9 @@ COPY scripts/start.sh ./start.sh
 
 RUN mkdir -p /data && chown node:node /data
 ENV DATABASE_PATH=/data/where.db PORT=3000
+# glibc gives each libvips thread its own malloc arena and never hands the memory back, which is
+# how sharp creeps toward the 512 MB limit. Two arenas keep it bounded.
+ENV MALLOC_ARENA_MAX=2
 EXPOSE 3000
 
 CMD ["./start.sh"]
