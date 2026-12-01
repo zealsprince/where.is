@@ -24,7 +24,7 @@ Dates are `YYYY-MM-DD`. `visibility` is `public`, `guests` or `private` and defa
 
 A trip's `ink` is `red`, `navy`, `green`, `plum`, `teal`, `ochre` or `sepia`, and its `stamp` is `entry`, `round`, `oval`, `box`, `hex`, `octagon`, `ticket`, `arch` or `scallop`. They colour the trip's stamps, pins and string and shape its passport stamp. Left out or `null`, the site picks both from the trip's id.
 
-A trip's `mode` is `flight`, `train`, `road` or `ship`: how I got there. It marks the passport stamp and styles every leg of the string. A stop's `arrivedBy` takes the same values and overrides the trip's mode for the leg into that stop. Both are optional.
+A trip's `mode` is `flight`, `train`, `road` or `ship`: how I got there. It marks the passport stamp and styles every leg of the string. A stop's `arrivedBy` takes the same values and overrides the trip's mode for the leg into that stop. Both are optional. A stop with `base` set to true is somewhere the trip ran from: it's on the map without a number.
 
 Path ids are positive integers. Anything else is a 404.
 
@@ -60,10 +60,21 @@ Errors are JSON:
 
 ### Stops
 
-- `POST /api/trips/[slug]/stops`: `name`, `country`, `lat`, `lng`, `arriveOn`, `departOn`, `arrivedBy`, `note`. Answers with `geocodeFailed`.
+- `POST /api/trips/[slug]/stops`: `name`, `country`, `lat`, `lng`, `arriveOn`, `departOn`, `arrivedBy`, `base`, `note`. Answers with `geocodeFailed`.
 - `PATCH /api/stops/[id]`: the same fields.
 - `DELETE /api/stops/[id]`
 - `POST /api/stops/[id]/move`: `direction`, either `up` or `down`.
+
+### Legs
+
+How I actually travelled, where a straight line won't do. A leg's `segment` is `out` (from home to the first stop), `back` (from the last stop home) or `arrive` (into the stop named by `stopId`, which has to be one of the trip's). A stretch with legs is drawn as them, in order, instead of the straight line. Both ends need coordinates. `mode` takes the trip's values, `date` is optional and `label` names the leg, a flight number say. Out and back legs only reach signed-in readers on the site, since they start and end at home.
+
+- `POST /api/trips/[slug]/legs`: `segment`, `stopId`, `fromName`, `fromLat`, `fromLng`, `toName`, `toLat`, `toLng`, `mode`, `date`, `label`.
+- `PATCH /api/legs/[id]`: the same fields. A leg moved to another stretch goes to the end of it.
+- `DELETE /api/legs/[id]`
+- `POST /api/legs/[id]/move`: `direction`, within its stretch.
+
+`GET /api/trips/[slug]` carries the trip's `legs`.
 
 ### Journal entries
 

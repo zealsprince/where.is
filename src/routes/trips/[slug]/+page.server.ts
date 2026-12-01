@@ -1,5 +1,5 @@
 import type { Locale } from '#lib/i18n/index.ts'
-import type { User } from '#lib/server/db/schema.ts'
+import type { Trip, User } from '#lib/server/db/schema.ts'
 import type { Actions, PageServerLoad } from './$types'
 import { resolve } from '$app/paths'
 import { error, redirect } from '@sveltejs/kit'
@@ -9,6 +9,8 @@ import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
 import { dayTripsForTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
+import { listHomes, placedHome } from '#lib/server/homes.ts'
+import { drawableLeg, legsOf } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
 import { photosForTrip } from '#lib/server/photos.ts'
 import { visiblePings } from '#lib/server/pings.ts'
@@ -72,6 +74,25 @@ export const load: PageServerLoad = ({ params, locals }) => {
     checkIns: visiblePings(db, locals.user, { tripId: trip.id }),
     now: now.toISOString(),
     follow: followFor(locals.user, trip.id),
+    legs: legsOf(db, [trip.id])
+      .filter(leg => locals.user || leg.segment === 'arrive')
+      .map(drawableLeg),
+    // Where it left from and came back to, for the dashed legs. Home only ever goes to signed-in readers
+    home: locals.user
+      ? tripHome(trip, day)
+      : null,
+  }
+}
+
+function tripHome(trip: { id: number, startDate: string, endDate: string | null, mode: Trip['mode'] }, day: string) {
+  const moves = listHomes(db)
+  return {
+    tripId: trip.id,
+    from: placedHome(moves, trip.startDate),
+    to: trip.endDate && trip.endDate < day
+      ? placedHome(moves, trip.endDate)
+      : null,
+    mode: trip.mode ?? undefined,
   }
 }
 

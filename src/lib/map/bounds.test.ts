@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { boundsFor, dayTripPath, dayTripRoutes, groupByTrip } from './bounds.ts'
+import { boundsFor, dayTripPath, dayTripRoutes, groupByTrip, stopNumbers } from './bounds.ts'
+
+describe('stopNumbers', () => {
+  it('counts the stops up past a base, which gets no number', () => {
+    const numbers = stopNumbers([
+      { id: 10, base: true },
+      { id: 11 },
+      { id: 12, base: false },
+      { id: 13, base: true },
+    ])
+
+    expect([...numbers]).toEqual([
+      [10, null],
+      [11, 1],
+      [12, 2],
+      [13, null],
+    ])
+  })
+})
 
 describe('boundsFor', () => {
   it('returns null without points', () => {

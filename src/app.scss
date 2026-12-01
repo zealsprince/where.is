@@ -423,6 +423,13 @@ form.inline {
   font-size: 0.72rem;
   line-height: 1;
 
+  // A base, like its smaller pin on the map: no number, just the ink
+  &.base {
+    width: 0.85rem;
+    height: 0.85rem;
+    margin: 0.22rem;
+  }
+
   // A day trip pin, small like its marker
   &.small {
     width: auto;

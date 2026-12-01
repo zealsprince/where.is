@@ -7,6 +7,7 @@ import { createTripCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops } from '#lib/server/db/schema.ts'
+import { legsOf } from '#lib/server/legs.ts'
 import { deleteTripPhotos, photosForTrip } from '#lib/server/photos.ts'
 import { slugify } from '#lib/server/slug.ts'
 import { storage } from '#lib/server/storage/index.ts'
@@ -25,6 +26,7 @@ function details(trip: Trip, viewer: App.Locals['user']) {
       .orderBy(asc(journalEntries.date), asc(journalEntries.id))
       .all(),
     photos: photosForTrip(db, trip.id, viewer),
+    legs: legsOf(db, [trip.id]),
   }
 }
 

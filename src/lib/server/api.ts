@@ -1,5 +1,6 @@
 import type { DayTripInput, PinInput } from './daytrips.ts'
 import type { DestinationInput } from './destinations.ts'
+import type { LegInput } from './legs.ts'
 import type { PhotoInput } from './photos.ts'
 import type { PingInput } from './pings.ts'
 import type { Field, JournalInput, StopInput, TripInput } from './trips.ts'
@@ -7,7 +8,7 @@ import { json } from '@sveltejs/kit'
 import { eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { db } from './db/index.ts'
-import { dayTripPins, dayTrips, destinations, journalEntries, photos, pings, stops, trips } from './db/schema.ts'
+import { dayTripPins, dayTrips, destinations, journalEntries, legs, photos, pings, stops, trips } from './db/schema.ts'
 import { ValidationError } from './trips.ts'
 
 export type Value = string | number | boolean | null
@@ -27,6 +28,19 @@ export const TRIP_FIELDS = [
   'stamp',
   'mode',
 ] as const satisfies readonly (keyof TripInput)[]
+export const LEG_FIELDS = [
+  'segment',
+  'stopId',
+  'fromName',
+  'fromLat',
+  'fromLng',
+  'toName',
+  'toLat',
+  'toLng',
+  'mode',
+  'date',
+  'label',
+] as const satisfies readonly (keyof LegInput)[]
 export const STOP_FIELDS = [
   'name',
   'country',
@@ -35,6 +49,7 @@ export const STOP_FIELDS = [
   'arriveOn',
   'departOn',
   'arrivedBy',
+  'base',
   'note',
 ] as const satisfies readonly (keyof StopInput)[]
 export const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body'] as const satisfies readonly (keyof JournalInput)[]
@@ -213,6 +228,7 @@ export function tripBySlug(slug: string) {
 }
 
 export const stopById = (id: number) => found(db.select().from(stops).where(eq(stops.id, id)).get())
+export const legById = (id: number) => found(db.select().from(legs).where(eq(legs.id, id)).get())
 export const entryById = (id: number) => found(db.select().from(journalEntries).where(eq(journalEntries.id, id)).get())
 export const photoById = (id: number) => found(db.select().from(photos).where(eq(photos.id, id)).get())
 export const dayTripById = (id: number) => found(db.select().from(dayTrips).where(eq(dayTrips.id, id)).get())

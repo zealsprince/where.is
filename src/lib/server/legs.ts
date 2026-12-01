@@ -1,0 +1,168 @@
+import type { TripLeg } from '#lib/map/threads.ts'
+import type { Db } from './db/client.ts'
+import type { Leg } from './db/schema.ts'
+import type { Field } from './trips.ts'
+import { and, asc, desc, eq, gt, inArray, isNull, lt, max } from 'drizzle-orm'
+import { MODES } from '#lib/look.ts'
+import { legs } from './db/schema.ts'
+import { choice, coordinate, date, optional, required, touch, tripStopId, ValidationError } from './trips.ts'
+
+export const SEGMENTS = ['out', 'arrive', 'back'] as const
+
+export type Segment = typeof SEGMENTS[number]
+
+export interface LegInput {
+  segment: Field
+  stopId?: Field | number
+  fromName: Field
+  fromLat: Field | number
+  fromLng: Field | number
+  toName: Field
+  toLat: Field | number
+  toLng: Field | number
+  mode?: Field
+  date?: Field
+  label?: Field
+}
+
+// A leg has to be drawable, so both ends need coordinates. An arrive leg names a stop of this trip, out and back none
+function legValues(db: Db, tripId: number, input: LegInput) {
+  const segment = choice(input.segment, SEGMENTS, 'errors.invalidSegment')
+  if (!segment)
+    throw new ValidationError('errors.invalidSegment')
+
+  const stopId = segment === 'arrive'
+    ? tripStopId(db, tripId, input.stopId)
+    : null
+  if (segment === 'arrive' && stopId === null)
+    throw new ValidationError('errors.invalidStop')
+
+  const ends = [
+    coordinate(input.fromLat, 90),
+    coordinate(input.fromLng, 180),
+    coordinate(input.toLat, 90),
+    coordinate(input.toLng, 180),
+  ]
+  if (ends.includes(null))
+    throw new ValidationError('errors.invalidCoordinates')
+  const [fromLat, fromLng, toLat, toLng] = ends as number[]
+
+  return {
+    segment,
+    stopId,
+    fromName: required(input.fromName, 'errors.nameRequired'),
+    fromLat,
+    fromLng,
+    toName: required(input.toName, 'errors.nameRequired'),
+    toLat,
+    toLng,
+    mode: choice(input.mode, MODES, 'errors.invalidMode'),
+    date: date(input.date),
+    label: optional(input.label),
+  }
+}
+
+// The legs of one stretch of travel, the ones a leg is ordered among
+function stretch(leg: Pick<Leg, 'tripId' | 'segment' | 'stopId'>) {
+  return and(
+    eq(legs.tripId, leg.tripId),
+    eq(legs.segment, leg.segment),
+    leg.stopId === null
+      ? isNull(legs.stopId)
+      : eq(legs.stopId, leg.stopId),
+  )
+}
+
+export function addLeg(db: Db, tripId: number, input: LegInput): Leg {
+  const values = legValues(db, tripId, input)
+  return db.transaction((tx) => {
+    const { last } = tx.select({
+      last: max(legs.position),
+    }).from(legs).where(stretch({ tripId, ...values })).get() ?? {}
+    const leg = tx.insert(legs).values({ ...values, tripId, position: (last ?? 0) + 1 }).returning().get()
+    touch(tx, tripId)
+    return leg
+  })
+}
+
+// Moving a leg to another stretch puts it at the end of that one
+export function updateLeg(db: Db, id: number, input: LegInput): Leg | undefined {
+  const current = db.select().from(legs).where(eq(legs.id, id)).get()
+  if (!current)
+    return undefined
+
+  const values = legValues(db, current.tripId, input)
+  return db.transaction((tx) => {
+    const moved = values.segment !== current.segment || values.stopId !== current.stopId
+    const position = moved
+      ? (tx.select({
+          last: max(legs.position),
+        }).from(legs).where(stretch({ tripId: current.tripId, ...values })).get()?.last ?? 0) + 1
+      : current.position
+    const leg = tx.update(legs).set({ ...values, position }).where(eq(legs.id, id)).returning().get()
+    if (moved)
+      renumber(tx, current)
+    touch(tx, current.tripId)
+    return leg
+  })
+}
+
+function renumber(tx: Pick<Db, 'select' | 'update'>, leg: Pick<Leg, 'tripId' | 'segment' | 'stopId'>) {
+  const rest = tx.select({ id: legs.id }).from(legs).where(stretch(leg)).orderBy(asc(legs.position)).all()
+  rest.forEach((row, index) => {
+    tx.update(legs).set({ position: index + 1 }).where(eq(legs.id, row.id)).run()
+  })
+}
+
+export function deleteLeg(db: Db, id: number) {
+  return db.transaction((tx) => {
+    const leg = tx.delete(legs).where(eq(legs.id, id)).returning().get()
+    if (!leg)
+      return false
+    renumber(tx, leg)
+    touch(tx, leg.tripId)
+    return true
+  })
+}
+
+export function moveLeg(db: Db, id: number, direction: 'up' | 'down') {
+  return db.transaction((tx) => {
+    const leg = tx.select().from(legs).where(eq(legs.id, id)).get()
+    if (!leg)
+      return false
+    const neighbour = tx.select()
+      .from(legs)
+      .where(and(stretch(leg), direction === 'up'
+        ? lt(legs.position, leg.position)
+        : gt(legs.position, leg.position)))
+      .orderBy(direction === 'up'
+        ? desc(legs.position)
+        : asc(legs.position))
+      .limit(1)
+      .get()
+    if (!neighbour)
+      return false
+    tx.update(legs).set({ position: neighbour.position }).where(eq(legs.id, leg.id)).run()
+    tx.update(legs).set({ position: leg.position }).where(eq(legs.id, neighbour.id)).run()
+    touch(tx, leg.tripId)
+    return true
+  })
+}
+
+export function legsOf(db: Db, tripIds: readonly number[]): Leg[] {
+  if (!tripIds.length)
+    return []
+  return db.select().from(legs).where(inArray(legs.tripId, [...tripIds])).orderBy(asc(legs.tripId), asc(legs.segment), asc(legs.stopId), asc(legs.position)).all()
+}
+
+// A leg as the map draws it
+export function drawableLeg(leg: Leg): TripLeg {
+  return {
+    tripId: leg.tripId,
+    segment: leg.segment,
+    stopId: leg.stopId,
+    from: { lat: leg.fromLat, lng: leg.fromLng },
+    to: { lat: leg.toLat, lng: leg.toLng },
+    mode: leg.mode ?? undefined,
+  }
+}

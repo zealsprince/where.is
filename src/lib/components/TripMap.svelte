@@ -8,13 +8,13 @@
   import type { PinKind, PinTarget } from '#lib/map/pins.ts'
   import type { ScreenPoint } from '#lib/map/rope.ts'
   import type { Rect } from '#lib/map/sketch.ts'
-  import type { ThreadPalette, TripHome } from '#lib/map/threads.ts'
+  import type { ThreadPalette, TripHome, TripLeg } from '#lib/map/threads.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
   import { mount, unmount, untrack } from 'svelte'
   import Compass from '#lib/components/postal/Compass.svelte'
   import PushPin from '#lib/components/PushPin.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { boundsFor, groupByTrip } from '#lib/map/bounds.ts'
+  import { boundsFor, groupByTrip, stopNumbers } from '#lib/map/bounds.ts'
   import { SMALL_BELOW, strengthOf, tripStrengths } from '#lib/map/emphasis.ts'
   import { keepMap, takeMap } from '#lib/map/keep.ts'
   import { threadOverlay } from '#lib/map/overlay.ts'
@@ -31,6 +31,8 @@
     homes?: TripHome[]
     /** The one trip whose dashed legs show. Null shows none */
     homeFor?: number | null
+    /** How I actually travelled, where a straight line won't do. Out and back legs only ever come to signed-in readers */
+    legs?: TripLeg[]
     someday?: SomedayPin[]
     interactive?: boolean
     letPageScroll?: boolean
@@ -62,7 +64,7 @@
     color?: string
   }
 
-  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale }: Props = $props()
+  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
   const NOW = '★'
@@ -97,10 +99,21 @@
       },
       color: bases.get(dayTrip.stopId)?.color,
     }))),
-    ...groupByTrip(stops).flat().map(stop => ({
+    ...groupByTrip(stops).flatMap((group) => {
+      const numbers = stopNumbers(group)
+      return group.map(stop => ({
+        stop,
+        number: numbers.get(stop.id),
+      }))
+    }).map(({ stop, number }) => ({
       key: `stop-${stop.id}`,
-      kind: 'main' as const,
-      text: String(stop.position),
+      // A base is a smaller pin with nothing on its head
+      kind: number
+        ? 'main' as const
+        : 'minor' as const,
+      text: number
+        ? String(number)
+        : '',
       title: stop.name,
       label: stop.name,
       lat: stop.lat,
@@ -122,7 +135,7 @@
     ...pin,
     tilt: tiltFor(index),
   })))
-  const threads = $derived(buildThreads(stops, dayTrips, homes))
+  const threads = $derived(buildThreads(stops, dayTrips, homes, legs))
   // Everything the live map draws, as text. A reload that brings the same places back hands over new objects,
   // and comparing what they say keeps that from setting the map up again
   const drawn = $derived(JSON.stringify([pins, threads]))

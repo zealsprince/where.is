@@ -11,15 +11,17 @@
   import TripMap from '#lib/components/TripMap.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { dateMark, tripLook } from '#lib/look.ts'
-  import { dayTripRoutes } from '#lib/map/bounds.ts'
+  import { dayTripRoutes, stopNumbers } from '#lib/map/bounds.ts'
   import { photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
 
   const look = $derived(tripLook(data.trip))
+  // A base has no number, so the stops count up past it
+  const numbers = $derived(stopNumbers(data.stops))
 
-  const pins = $derived(data.stops.flatMap(({ id, name, lat, lng, position, arrivedBy }): Pin[] =>
+  const pins = $derived(data.stops.flatMap(({ id, name, lat, lng, position, arrivedBy, base }): Pin[] =>
     lat !== null && lng !== null
       ? [
           {
@@ -30,6 +32,7 @@
             position,
             color: look.color,
             mode: arrivedBy ?? data.trip.mode ?? undefined,
+            base,
           },
         ]
       : []))
@@ -127,7 +130,9 @@
 
   {#if pins.length || markers.length || routes.length}
     <div class="map-wrap">
-      <TripMap stops={pins} {markers} dayTrips={routes} onselect={jump} />
+      <TripMap stops={pins} {markers} dayTrips={routes} legs={data.legs} homes={data.home
+        ? [data.home]
+        : []} homeFor={data.trip.id} onselect={jump} />
     </div>
   {/if}
 
@@ -138,9 +143,12 @@
       <ol class="itinerary plain-list" style:--stamp={look.color}>
         {#each data.stops as stop (stop.id)}
           <li id="stop-{stop.id}" class:lit={lit === stop.id}>
-            <span class="pin-number large" aria-hidden="true">{stop.position}</span>
+            <span class="pin-number large" class:base={stop.base} aria-hidden="true">{numbers.get(stop.id) ?? ''}</span>
             <div>
               <h3>{stop.name}{#if stop.country}, {stop.country}<Flag country={stop.country} />{/if}</h3>
+              {#if stop.base}
+                <p class="base-note">{t('trip.base')}</p>
+              {/if}
               {#if stop.id === data.hereId}
                 <p class="here">{t('trip.here')}</p>
               {/if}
@@ -308,6 +316,12 @@
     p {
       margin: 0 0 0.25rem;
     }
+  }
+
+  .base-note {
+    color: var(--ink-soft);
+    font-family: var(--font-type);
+    font-size: 0.8rem;
   }
 
   .here {

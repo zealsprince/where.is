@@ -22,6 +22,7 @@
   import { useI18n } from '#lib/i18n/context.ts'
   import { PHASES } from '#lib/itinerary.ts'
   import { tripLook } from '#lib/look.ts'
+  import { stopNumbers } from '#lib/map/bounds.ts'
   import { tripStrengths, withHidden } from '#lib/map/emphasis.ts'
   import { countryTally } from '#lib/passport.ts'
 
@@ -96,7 +97,7 @@
     .filter(group => group.trips.length))
 
   // Every stop with coordinates, in its trip's ink and with the way I got there
-  const pins = $derived(trips.flatMap(trip => trip.stops.flatMap(({ id, name, lat, lng, position, arrivedBy }): Pin[] =>
+  const pins = $derived(trips.flatMap(trip => trip.stops.flatMap(({ id, name, lat, lng, position, arrivedBy, base }): Pin[] =>
     lat !== null && lng !== null
       ? [
           {
@@ -108,6 +109,7 @@
             position,
             color: trip.look.color,
             mode: arrivedBy ?? trip.mode ?? undefined,
+            base,
           },
         ]
       : [])))
@@ -355,6 +357,7 @@
       dayTrips={data.dayTrips}
       {homes}
       homeFor={hovered}
+      legs={data.legs}
       someday={data.somedayPins}
       letPageScroll={!wide.current}
       {reserveLeft}
@@ -502,7 +505,7 @@
             <ol class="itinerary plain-list">
               {#each trip.stops as stop (stop.id)}
                 <li>
-                  <span class="pin-number" aria-hidden="true">{stop.position}</span>
+                  <span class="pin-number" class:base={stop.base} aria-hidden="true">{stopNumbers(trip.stops).get(stop.id) ?? ''}</span>
                   <div>
                     <h3>{stop.name}{#if stop.country}, {stop.country}<Flag country={stop.country} />{/if}</h3>
                     {#if stop.id === trip.hereId}

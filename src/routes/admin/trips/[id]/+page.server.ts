@@ -28,6 +28,7 @@ import {
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
+import { addLeg, deleteLeg, legsOf, moveLeg, updateLeg } from '#lib/server/legs.ts'
 import { deletePhoto, deleteTripPhotos, movePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import {
@@ -58,9 +59,23 @@ const STOP_FIELDS = [
   'arriveOn',
   'departOn',
   'arrivedBy',
+  'base',
   'note',
 ] as const
 const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body'] as const
+const LEG_FIELDS = [
+  'segment',
+  'stopId',
+  'fromName',
+  'fromLat',
+  'fromLng',
+  'toName',
+  'toLat',
+  'toLng',
+  'mode',
+  'date',
+  'label',
+] as const
 const PHOTO_FIELDS = ['caption', 'stopId', 'visibility'] as const
 const DAY_TRIP_FIELDS = ['title', 'date', 'note'] as const
 const PIN_FIELDS = ['name', 'lat', 'lng', 'note'] as const
@@ -75,7 +90,7 @@ function tripId(params: { id: string }, locale: Locale) {
   return trip.id
 }
 
-type NotFoundKey = 'errors.stopNotFound' | 'errors.entryNotFound' | 'errors.photoNotFound' | 'errors.dayTripNotFound' | 'errors.pinNotFound'
+type NotFoundKey = 'errors.legNotFound' | 'errors.stopNotFound' | 'errors.entryNotFound' | 'errors.photoNotFound' | 'errors.dayTripNotFound' | 'errors.pinNotFound'
 
 function notFound(locale: Locale, scope: string, key: NotFoundKey) {
   return fail(404, {
@@ -96,6 +111,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
       .all(),
     photos: photosForTrip(db, id, locals.user),
     dayTrips: dayTripsForTrip(db, id),
+    legs: legsOf(db, [id]),
   }
 }
 
@@ -146,6 +162,39 @@ export const actions: Actions = {
     const form = await request.formData()
     if (!deleteStop(db, Number(form.get('id'))))
       return notFound(locals.locale, `stop-${form.get('id')}`, 'errors.stopNotFound')
+  },
+  addLeg: async ({ request, params, locals }) => {
+    const id = tripId(params, locals.locale)
+    const values = fields(await request.formData(), LEG_FIELDS)
+    const added = await attempt(locals.locale, 'newLeg', values, () => addLeg(db, id, values))
+    return added.ok
+      ? { scope: 'newLeg', saved: true }
+      : added.failure
+  },
+  updateLeg: async ({ request, params, locals }) => {
+    tripId(params, locals.locale)
+    const form = await request.formData()
+    const scope = `leg-${form.get('id')}`
+    const values = fields(form, LEG_FIELDS)
+    const updated = await attempt(locals.locale, scope, values, () => updateLeg(db, Number(form.get('id')), values))
+    if (!updated.ok)
+      return updated.failure
+    return updated.result
+      ? { scope, saved: true }
+      : notFound(locals.locale, scope, 'errors.legNotFound')
+  },
+  moveLeg: async ({ request, params, locals }) => {
+    tripId(params, locals.locale)
+    const form = await request.formData()
+    const direction = form.get('direction')
+    if (direction === 'up' || direction === 'down')
+      moveLeg(db, Number(form.get('id')), direction)
+  },
+  deleteLeg: async ({ request, params, locals }) => {
+    tripId(params, locals.locale)
+    const form = await request.formData()
+    if (!deleteLeg(db, Number(form.get('id'))))
+      return notFound(locals.locale, `leg-${form.get('id')}`, 'errors.legNotFound')
   },
   addEntry: async ({ request, params, locals }) => {
     const id = tripId(params, locals.locale)

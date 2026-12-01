@@ -11,6 +11,7 @@
   const { t, formatDate, formatDateRange } = useI18n()
 
   const visibilities = ['public', 'guests', 'private'] as const
+  const SEGMENT_NAMES = ['out', 'arrive', 'back'] as const
   // A photo is only ever held back further than its trip, so there's no public among these
   const photoVisibilities = ['guests', 'private'] as const
 
@@ -64,7 +65,7 @@
   {/if}
 {/snippet}
 
-{#snippet stopFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, arriveOn?: string | null, departOn?: string | null, arrivedBy?: string | null, note?: string | null })}
+{#snippet stopFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, arriveOn?: string | null, departOn?: string | null, arrivedBy?: string | null, base?: boolean | string | null, note?: string | null })}
   <label>
     {t('admin.trips.fields.name')}
     <input name="name" required value={values.name ?? ''} />
@@ -98,9 +99,66 @@
       {/each}
     </select>
   </label>
+  <label class="check">
+    <input type="checkbox" name="base" checked={values.base === true || values.base === 'on'} />
+    {t('admin.trips.fields.base')}
+  </label>
   <label>
     {t('admin.trips.fields.note')}
     <textarea name="note" rows="2">{values.note ?? ''}</textarea>
+  </label>
+{/snippet}
+
+{#snippet legFields(values: { segment?: string | null, stopId?: string | number | null, fromName?: string | null, fromLat?: string | number | null, fromLng?: string | number | null, toName?: string | null, toLat?: string | number | null, toLng?: string | number | null, mode?: string | null, date?: string | null, label?: string | null })}
+  <label>
+    {t('admin.trips.fields.segment')}
+    <select name="segment">
+      {#each SEGMENT_NAMES as segment (segment)}
+        <option value={segment} selected={segment === (values.segment ?? 'out')}>{t(`admin.trips.segments.${segment}`)}</option>
+      {/each}
+    </select>
+  </label>
+  {@render stopSelect(values.stopId, t('admin.trips.fields.legStop'))}
+  <label>
+    {t('admin.trips.fields.fromName')}
+    <input name="fromName" required value={values.fromName ?? ''} />
+  </label>
+  <label>
+    {t('admin.trips.fields.lat')}
+    <input name="fromLat" type="number" step="any" min="-90" max="90" required value={values.fromLat ?? ''} />
+  </label>
+  <label>
+    {t('admin.trips.fields.lng')}
+    <input name="fromLng" type="number" step="any" min="-180" max="180" required value={values.fromLng ?? ''} />
+  </label>
+  <label>
+    {t('admin.trips.fields.toName')}
+    <input name="toName" required value={values.toName ?? ''} />
+  </label>
+  <label>
+    {t('admin.trips.fields.lat')}
+    <input name="toLat" type="number" step="any" min="-90" max="90" required value={values.toLat ?? ''} />
+  </label>
+  <label>
+    {t('admin.trips.fields.lng')}
+    <input name="toLng" type="number" step="any" min="-180" max="180" required value={values.toLng ?? ''} />
+  </label>
+  <label>
+    {t('admin.trips.fields.mode')}
+    <select name="mode">
+      <option value="" selected={!values.mode}>{t('admin.trips.modeNone')}</option>
+      {#each MODES as option (option)}
+        <option value={option} selected={option === values.mode}>{t(`look.modes.${option}`)}</option>
+      {/each}
+    </select>
+  </label>
+  <label>
+    {t('admin.trips.fields.legDate')}
+    <input name="date" type="date" value={values.date ?? ''} />
+  </label>
+  <label>
+    {t('admin.trips.fields.legLabel')}
+    <input name="label" value={values.label ?? ''} />
   </label>
 {/snippet}
 
@@ -424,6 +482,53 @@
       {@render stopFields(failed('newStop') ?? {})}
       {@render status('newStop')}
       <button type="submit">{t('admin.trips.addStop')}</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>{t('admin.trips.legs')}</h2>
+    <p>{t('admin.trips.legsIntro')}</p>
+    {#if data.legs.length}
+      <ol class="plain-list">
+        {#each data.legs as leg (leg.id)}
+          {@const scope = `leg-${leg.id}`}
+          {@const into = data.stops.find(stop => stop.id === leg.stopId)?.name ?? ''}
+          <li>
+            <em>{t(`admin.trips.segments.${leg.segment}`)}{#if leg.segment === 'arrive'} {into}{/if}</em>:
+            {t('admin.trips.legRoute', { from: leg.fromName, to: leg.toName })}
+            {#if leg.mode}({t(`look.modes.${leg.mode}`)}){/if}
+            {#if leg.label}{leg.label}{/if}
+            {#if leg.date}<br />{formatDate(leg.date)}{/if}
+            {@render status(scope)}
+            <form method="POST" action="?/moveLeg" class="inline">
+              <input type="hidden" name="id" value={leg.id} />
+              <button type="submit" name="direction" value="up">{t('admin.trips.up')}</button>
+              <button type="submit" name="direction" value="down">{t('admin.trips.down')}</button>
+            </form>
+            <form method="POST" action="?/deleteLeg" class="inline">
+              <input type="hidden" name="id" value={leg.id} />
+              <button type="submit">{t('admin.trips.delete')}</button>
+            </form>
+            <details open={Boolean(failed(scope))}>
+              <summary>{t('admin.trips.edit')}</summary>
+              <form method="POST" action="?/updateLeg" class="form">
+                <input type="hidden" name="id" value={leg.id} />
+                {@render legFields(failed(scope) ?? leg)}
+                <button type="submit">{t('admin.trips.save')}</button>
+              </form>
+            </details>
+          </li>
+        {/each}
+      </ol>
+    {:else}
+      <p>{t('admin.trips.noLegs')}</p>
+    {/if}
+
+    <h3>{t('admin.trips.addLeg')}</h3>
+    <form method="POST" action="?/addLeg" class="form">
+      {@render legFields(failed('newLeg') ?? {})}
+      {@render status('newLeg')}
+      <button type="submit">{t('admin.trips.addLeg')}</button>
     </form>
   </section>
 

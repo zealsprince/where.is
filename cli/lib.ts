@@ -95,7 +95,21 @@ const STOP_FIELDS = [
   'arriveOn',
   'departOn',
   'arrivedBy',
+  'base',
   'note',
+]
+const LEG_FIELDS = [
+  'segment',
+  'stopId',
+  'fromName',
+  'fromLat',
+  'fromLng',
+  'toName',
+  'toLat',
+  'toLng',
+  'mode',
+  'date',
+  'label',
 ]
 const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body']
 const PHOTO_FIELDS = ['caption', 'stopId', 'visibility']
@@ -217,6 +231,17 @@ const COMMANDS: Record<string, Command> = {
   'stop move': move('stop', 'stops'),
   'stop delete': remove('stop', 'stops'),
 
+  'leg add': {
+    usage: 'leg add <slug> [flags]',
+    method: 'POST',
+    args: ['slug'],
+    path: ([slug]) => `/trips/${slug}/legs`,
+    fields: LEG_FIELDS,
+  },
+  'leg patch': update('leg', 'legs', LEG_FIELDS),
+  'leg move': move('leg', 'legs'),
+  'leg delete': remove('leg', 'legs'),
+
   'entry add': {
     usage: 'entry add <slug> [flags]',
     method: 'POST',
@@ -311,7 +336,8 @@ ${Object.values(COMMANDS).map(({ usage }) => `  ${usage}`).join('\n')}
 
 Flags are the API fields in kebab-case:
   trip     --title --slug --summary --start-date --end-date --visibility --ink --stamp --mode
-  stop     --name --country --lat --lng --arrive-on --depart-on --arrived-by --note
+  stop     --name --country --lat --lng --arrive-on --depart-on --arrived-by --base --note
+  leg      --segment --stop-id --from-name --from-lat --from-lng --to-name --to-lat --to-lng --mode --date --label
   entry    --date --title --stop-id --body
   photo    --caption --stop-id --visibility
   daytrip  --title --date --note

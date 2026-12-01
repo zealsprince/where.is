@@ -51,9 +51,32 @@ export interface TripHome {
 
 type Waypoint = Point & { mode?: Mode }
 
+// One stretch of how I actually travelled, drawn in place of the straight line it stands for
+export interface TripLeg {
+  tripId: number
+  segment: 'out' | 'arrive' | 'back'
+  // The stop an arrive leg leads into
+  stopId: number | null
+  from: Point
+  to: Point
+  mode?: Mode
+}
+
+// Past this many kilometres between home and where the legs start, a dashed line closes the gap. Closer than that the
+// legs simply begin at home, the way a flight from the airport down the road does
+const GAP_KM = 30
+
+function km(a: Point, b: Point) {
+  const rad = Math.PI / 180
+  const dLat = (b.lat - a.lat) * rad
+  const dLng = (b.lng - a.lng) * rad
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2
+  return 12742 * Math.asin(Math.sqrt(h))
+}
+
 // One thread per leg between consecutive stops of a trip, each day trip as a loop out from its base and back, and a
 // dashed leg from home to the first stop and from the last stop home
-export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRoute[], homes: readonly TripHome[] = []): Thread[] {
+export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRoute[], homes: readonly TripHome[] = [], legs: readonly TripLeg[] = []): Thread[] {
   const threads: Thread[] = []
   const add = (kind: ThreadKind, path: readonly Waypoint[], trip: Pick<Thread, 'tripId' | 'color'> = {}) => {
     for (let index = 1; index < path.length; index++) {
@@ -74,9 +97,29 @@ export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRo
     }
   }
 
+  const legsOf = (tripId: number | undefined, segment: TripLeg['segment'], stopId: number | null = null) =>
+    legs.filter(leg => leg.tripId === tripId && leg.segment === segment && leg.stopId === stopId)
+  const along = (kind: ThreadKind, chain: readonly TripLeg[], trip: Pick<Thread, 'tripId' | 'color'>, fallback?: Mode) => {
+    for (const leg of chain) {
+      add(kind, [
+        leg.from,
+        { ...leg.to, mode: leg.mode ?? fallback },
+      ], trip)
+    }
+  }
+
   const groups = groupByTrip(stops)
-  for (const group of groups)
-    add('route', group, { tripId: group[0].tripId, color: group[0].color })
+  for (const group of groups) {
+    const trip = { tripId: group[0].tripId, color: group[0].color }
+    for (let index = 1; index < group.length; index++) {
+      const stop = group[index]
+      const chain = legsOf(trip.tripId, 'arrive', stop.id)
+      if (chain.length)
+        along('route', chain, trip, stop.mode)
+      else
+        add('route', [group[index - 1], stop], trip)
+    }
+  }
 
   const byTrip = new Map(groups.map(group => [group[0].tripId, group]))
   for (const home of homes) {
@@ -85,15 +128,34 @@ export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRo
       continue
 
     const trip = { tripId: home.tripId, color: group[0].color }
-    if (home.from)
-      add('home', [home.from, group[0]], trip)
-    if (home.to) {
+    const first = group[0]
+    const last = group.at(-1)!
+
+    // Home to the first leg, the legs themselves, then on to the first stop, each gap only if it's a real one
+    const out = legsOf(home.tripId, 'out')
+    if (out.length) {
+      if (home.from && km(home.from, out[0].from) > GAP_KM)
+        add('home', [home.from, out[0].from], trip)
+      along('home', out, trip)
+      if (km(out.at(-1)!.to, first) > GAP_KM)
+        add('home', [out.at(-1)!.to, first], trip)
+    }
+    else if (home.from) {
+      add('home', [home.from, first], trip)
+    }
+
+    const back = legsOf(home.tripId, 'back')
+    if (back.length) {
+      if (km(last, back[0].from) > GAP_KM)
+        add('home', [last, back[0].from], trip)
+      along('home', back, trip, home.mode)
+      if (home.to && km(back.at(-1)!.to, home.to) > GAP_KM)
+        add('home', [back.at(-1)!.to, home.to], trip)
+    }
+    else if (home.to) {
       add('home', [
-        group.at(-1)!,
-        {
-          ...home.to,
-          mode: home.mode,
-        },
+        last,
+        { ...home.to, mode: home.mode },
       ], trip)
     }
   }

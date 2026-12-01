@@ -37,6 +37,7 @@ export interface StopInput {
   arriveOn?: Field
   departOn?: Field
   arrivedBy?: Field
+  base?: Field | boolean
   note?: Field
 }
 
@@ -58,6 +59,11 @@ export function required(value: Field, key: MessageKey) {
   if (!text)
     throw new ValidationError(key)
   return text
+}
+
+// A checkbox sends on, the API sends true or false as text
+export function flag(value: Field | boolean) {
+  return value === true || value === 'true' || value === 'on' || value === '1'
 }
 
 export function date(value: Field) {
@@ -137,6 +143,7 @@ function stopValues(input: StopInput) {
     arriveOn,
     departOn,
     arrivedBy: choice(input.arrivedBy, MODES, 'errors.invalidMode'),
+    base: flag(input.base),
     note: optional(input.note),
   }
 }

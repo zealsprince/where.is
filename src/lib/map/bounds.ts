@@ -11,6 +11,19 @@ export interface Pin {
   color?: string
   // How I got to this stop: its own way when it went differently, otherwise the trip's
   mode?: Mode
+  // Somewhere the trip ran from: on the map, but without a number
+  base?: boolean
+}
+
+// What each stop of one trip is called, in position order: a base gets no number and the rest count up past it
+export function stopNumbers(stops: readonly { id: number, base?: boolean }[]) {
+  let count = 0
+  return new Map(stops.map(stop => [
+    stop.id,
+    stop.base
+      ? null
+      : ++count,
+  ]))
 }
 
 // Where I am, drawn in gold on top of the trip pins: a check-in by default, or home with its own glyph and title

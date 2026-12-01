@@ -4,6 +4,7 @@ import type { Field } from './trips.ts'
 import { desc, eq, lte } from 'drizzle-orm'
 import { homes } from './db/schema.ts'
 import { coordinate, date, optional, required, ValidationError } from './trips.ts'
+import { coarse } from './whereabouts.ts'
 
 export interface HomeInput {
   name: Field
@@ -52,6 +53,20 @@ export function listHomes(db: Db) {
 // homeOn over moves I've already read, newest first, for when I need it for many days at once
 export function homeIn(moves: readonly Home[], day: string): Home | undefined {
   return moves.find(home => home.since <= day)
+}
+
+// Where home was on a day, as coarsely as the at home line has it, for the dashed legs out and back. Null with no
+// home on file then, or none placed on the map
+export function placedHome(moves: readonly Home[], day: string | null) {
+  const home = day === null
+    ? undefined
+    : homeIn(moves, day)
+  return home && home.lat !== null && home.lng !== null
+    ? {
+        lat: coarse(home.lat)!,
+        lng: coarse(home.lng)!,
+      }
+    : null
 }
 
 // Where I lived on a given day: the last place I'd moved to by then. A move I've only planned doesn't count until its day comes

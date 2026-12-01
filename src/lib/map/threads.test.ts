@@ -14,6 +14,80 @@ function stop(id: number, position: number, lat: number, lng: number, tripId = 1
   }
 }
 
+describe('buildThreads with legs', () => {
+  const calgary = { lat: 51.04, lng: -114.07 }
+  const frankfurt = { lat: 50.11, lng: 8.68 }
+  const bremen = { lat: 53.08, lng: 8.8 }
+  const butjadingen = {
+    ...stop(1, 1, 53.56, 8.3),
+    base: true,
+  }
+  const copenhagen = stop(2, 2, 55.68, 12.57)
+
+  it('draws the legs into a stop in place of the straight line, in their own modes', () => {
+    const threads = buildThreads([butjadingen, copenhagen], [], [], [
+      {
+        tripId: 1,
+        segment: 'arrive',
+        stopId: 2,
+        from: { lat: 53.56, lng: 8.3 },
+        to: { lat: 53.55, lng: 10 },
+        mode: 'train',
+      },
+      {
+        tripId: 1,
+        segment: 'arrive',
+        stopId: 2,
+        from: { lat: 53.55, lng: 10 },
+        to: { lat: 55.68, lng: 12.57 },
+      },
+    ])
+
+    expect(threads.map(({ kind, to, mode }) => [kind, to.lng, mode])).toEqual([
+      ['route', 10, 'train'],
+      ['route', 12.57, undefined],
+    ])
+  })
+
+  it('flies out along the legs, closes a real gap to the first stop and skips a short one from home', () => {
+    const threads = buildThreads([butjadingen, copenhagen], [], [
+      { tripId: 1, from: calgary, to: null },
+    ], [
+      {
+        tripId: 1,
+        segment: 'out',
+        stopId: null,
+        from: { lat: 51.1, lng: -114.0 },
+        to: frankfurt,
+        mode: 'flight',
+      },
+      {
+        tripId: 1,
+        segment: 'out',
+        stopId: null,
+        from: frankfurt,
+        to: bremen,
+        mode: 'flight',
+      },
+    ])
+
+    // Calgary's airport is a few kilometres from home, so no connector there. Bremen to Butjadingen is about 60
+    expect(threads.filter(thread => thread.kind === 'home').map(({ from, to, mode }) => [from.lat, to.lat, mode])).toEqual([
+      [51.1, 50.11, 'flight'],
+      [50.11, 53.08, 'flight'],
+      [53.08, 53.56, undefined],
+    ])
+  })
+
+  it('falls back to the plain home leg for a trip without out legs', () => {
+    const threads = buildThreads([butjadingen, copenhagen], [], [
+      { tripId: 1, from: calgary, to: null },
+    ], [])
+
+    expect(threads.filter(thread => thread.kind === 'home')).toHaveLength(1)
+  })
+})
+
 describe('buildThreads', () => {
   it('gives a leg the way I arrived at its far end', () => {
     const threads = buildThreads([

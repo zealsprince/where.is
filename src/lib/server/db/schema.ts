@@ -34,9 +34,37 @@ export const stops = sqliteTable('stops', {
   departOn: text(),
   // The leg that got me here, when it went differently from the trip's mode
   arrivedBy: text({ enum: MODES }),
+  // Somewhere the trip ran from rather than went to, like the week at my parents' around it. No number on the map
+  base: integer({ mode: 'boolean' }).notNull().default(false),
   note: text(),
 }, table => [
   index('stops_trip_position_idx').on(table.tripId, table.position),
+])
+
+// How I actually travelled, leg by leg, where a straight line won't do. Out is from home to the first stop, back is
+// from the last stop home, and arrive is the way into one stop. A stretch with legs is drawn as them instead
+export const legs = sqliteTable('legs', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
+  segment: text({
+    enum: ['out', 'arrive', 'back'],
+  }).notNull(),
+  // The stop an arrive leg leads into. Empty for out and back
+  stopId: integer().references(() => stops.id, { onDelete: 'cascade' }),
+  position: integer().notNull(),
+  fromName: text().notNull(),
+  fromLat: real().notNull(),
+  fromLng: real().notNull(),
+  toName: text().notNull(),
+  toLat: real().notNull(),
+  toLng: real().notNull(),
+  mode: text({ enum: MODES }),
+  date: text(),
+  // A flight number, a train, whatever names the leg
+  label: text(),
+  createdAt: text().notNull().default(now),
+}, table => [
+  index('legs_trip_segment_idx').on(table.tripId, table.segment, table.position),
 ])
 
 export const dayTrips = sqliteTable('day_trips', {
@@ -275,6 +303,7 @@ export type Trip = typeof trips.$inferSelect
 export type NewTrip = typeof trips.$inferInsert
 export type Stop = typeof stops.$inferSelect
 export type NewStop = typeof stops.$inferInsert
+export type Leg = typeof legs.$inferSelect
 export type DayTrip = typeof dayTrips.$inferSelect
 export type DayTripPin = typeof dayTripPins.$inferSelect
 export type JournalEntry = typeof journalEntries.$inferSelect

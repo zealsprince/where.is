@@ -13,12 +13,13 @@ import { db } from '#lib/server/db/index.ts'
 import { stops, trips } from '#lib/server/db/schema.ts'
 import { findDestination, visibleDestinations } from '#lib/server/destinations.ts'
 import { attempt, fields } from '#lib/server/form.ts'
-import { homeIn, homeOn, listHomes } from '#lib/server/homes.ts'
+import { homeOn, listHomes, placedHome } from '#lib/server/homes.ts'
+import { drawableLeg, legsOf } from '#lib/server/legs.ts'
 import { latestPing } from '#lib/server/pings.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
 import { tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
-import { coarse, whereabouts } from '#lib/server/whereabouts.ts'
+import { whereabouts } from '#lib/server/whereabouts.ts'
 
 const MAX_COUNTRIES = 3
 
@@ -45,6 +46,7 @@ export const load: PageServerLoad = ({ locals }) => {
     arriveOn: stops.arriveOn,
     departOn: stops.departOn,
     arrivedBy: stops.arrivedBy,
+    base: stops.base,
   })
     .from(stops)
     .innerJoin(trips, eq(trips.id, stops.tripId))
@@ -83,17 +85,7 @@ export const load: PageServerLoad = ({ locals }) => {
   const moves = locals.user
     ? listHomes(db)
     : []
-  const placed = (day: string | null) => {
-    const home = day === null
-      ? undefined
-      : homeIn(moves, day)
-    return home && home.lat !== null && home.lng !== null
-      ? {
-          lat: coarse(home.lat)!,
-          lng: coarse(home.lng)!,
-        }
-      : null
-  }
+  const placed = (day: string | null) => placedHome(moves, day)
 
   const listed = visibleTrips.map(trip => ({
     ...trip,
@@ -175,6 +167,10 @@ export const load: PageServerLoad = ({ locals }) => {
       now,
     }),
     dayTrips,
+    // The legs out from home and back start and end there, so only signed-in readers get them
+    legs: legsOf(db, visibleTrips.map(trip => trip.id))
+      .filter(leg => locals.user || leg.segment === 'arrive')
+      .map(drawableLeg),
     someday,
     somedayPins,
     somedayFollow: follow,
