@@ -3,6 +3,7 @@
   import type { Marker, Pin } from '#lib/map/bounds.ts'
   import type { PinTarget } from '#lib/map/pins.ts'
   import type { PageProps } from './$types'
+  import { enhance } from '$app/forms'
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
@@ -460,7 +461,7 @@
                     {:else if data.somedayFollow === 'reader'}
                       <form method="POST" action={place.following
                         ? '?/unfollow#someday'
-                        : '?/follow#someday'} class="action">
+                        : '?/follow#someday'} class="action" use:enhance>
                         <input type="hidden" name="destinationId" value={place.id} />
                         <button type="submit" aria-pressed={place.following}>{place.following
                           ? t('someday.following')

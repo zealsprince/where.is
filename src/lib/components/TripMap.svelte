@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { Map as MapLibreMap } from 'maplibre-gl'
+  import type { Marker as MapLibreMarker } from 'maplibre-gl'
   import type { Attachment } from 'svelte/attachments'
   import type { DayTripRoute, Marker, Pin, SomedayPin } from '#lib/map/bounds.ts'
+  import type { KeptMap } from '#lib/map/keep.ts'
   import type { ThreadOverlay } from '#lib/map/overlay.ts'
   import type { PinKind, PinTarget } from '#lib/map/pins.ts'
   import type { ScreenPoint } from '#lib/map/rope.ts'
@@ -13,6 +14,7 @@
   import PushPin from '#lib/components/PushPin.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { boundsFor, groupByTrip } from '#lib/map/bounds.ts'
+  import { keepMap, takeMap } from '#lib/map/keep.ts'
   import { threadOverlay } from '#lib/map/overlay.ts'
   import { tiltFor } from '#lib/map/pins.ts'
   import { headRect, placeLabels, sketchProjection } from '#lib/map/sketch.ts'
@@ -113,6 +115,9 @@
     tilt: tiltFor(index),
   })))
   const threads = $derived(buildThreads(stops, dayTrips))
+  // Everything the live map draws, as text. A reload that brings the same places back hands over new objects,
+  // and comparing what they say keeps that from setting the map up again
+  const drawn = $derived(JSON.stringify([pins, threads]))
   const live = $derived(Boolean(PUBLIC_PROTOMAPS_KEY) && pins.length > 0)
 
   function threadPalette(element: Element): ThreadPalette {
@@ -165,7 +170,10 @@
   $effect(() => {
     const key = PUBLIC_PROTOMAPS_KEY
     const element = container
-    if (!key || !element || !pins.length)
+    void drawn
+    const points = untrack(() => pins)
+    const strings = untrack(() => threads)
+    if (!key || !element || !points.length)
       return
 
     const lang = labelLocale ?? i18n.locale
@@ -174,12 +182,12 @@
       'CooperativeGesturesHandler.MacHelpText': t('map.gestureMac'),
       'CooperativeGesturesHandler.MobileHelpText': t('map.gestureMobile'),
     }
-    const points = pins
-    const strings = threads
-    let map: MapLibreMap | undefined
+    let held: KeptMap | undefined
     let overlay: ThreadOverlay | undefined
     let unwatch: (() => void) | undefined
+    let unhook: (() => void) | undefined
     const mounted: ReturnType<typeof mount>[] = []
+    const placed: MapLibreMarker[] = []
     let cancelled = false
 
     void (async () => {
@@ -197,33 +205,78 @@
       const single = points.length === 1
       const padding = untrack(() => fitPadding(reserveBottom, reserveLeft))
       const first = paletteFrom(element)
-      const icons = first.dark
-        ? 'dark'
-        : 'light'
-      const instance = new maplibre.Map({
-        container: element,
-        style: parchmentStyle(key, lang, first),
-        interactive,
-        // The page keeps the wheel and one finger drags. The map wants Ctrl or Cmd with the wheel, or two fingers
-        cooperativeGestures: letPageScroll,
-        locale,
-        attributionControl: { compact: true },
-        ...(single
-          ? {
-              center: [points[0].lng, points[0].lat],
-              zoom: 9,
-            }
-          : {
-              bounds,
-              fitBoundsOptions: {
-                padding,
-                maxZoom: 11,
-              },
-            }),
-      })
-      map = instance
-      if (interactive)
-        instance.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right')
+
+      // The map another page left behind comes with its tiles, so it only has to be shown this page's corner of the world
+      held = takeMap({ key, lang, interactive })
+      if (held) {
+        element.append(held.host)
+        held.map.resize()
+
+        // The theme may have changed while it was put away
+        if (held.dark !== first.dark) {
+          held.map.setStyle(parchmentStyle(key, lang, first, held.icons))
+          held.dark = first.dark
+        }
+
+        if (single) {
+          held.map.jumpTo({
+            center: [points[0].lng, points[0].lat],
+            zoom: 9,
+          })
+        }
+        else {
+          held.map.fitBounds(bounds, { padding, maxZoom: 11, animate: false })
+        }
+      }
+      else {
+        // MapLibre gets an element of its own inside the page's, one that can leave with it
+        const host = document.createElement('div')
+        host.style.cssText = 'position: absolute; inset: 0;'
+        element.append(host)
+
+        const fresh = new maplibre.Map({
+          container: host,
+          style: parchmentStyle(key, lang, first),
+          interactive,
+          locale,
+          attributionControl: { compact: true },
+          ...(single
+            ? {
+                center: [points[0].lng, points[0].lat],
+                zoom: 9,
+              }
+            : {
+                bounds,
+                fitBoundsOptions: {
+                  padding,
+                  maxZoom: 11,
+                },
+              }),
+        })
+        if (interactive)
+          fresh.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right')
+
+        held = {
+          key,
+          lang,
+          interactive,
+          map: fresh,
+          host,
+          icons: first.dark
+            ? 'dark'
+            : 'light',
+          dark: first.dark,
+        }
+      }
+
+      const kept = held
+      const instance = kept.map
+
+      // The page keeps the wheel and one finger drags. The map wants Ctrl or Cmd with the wheel, or two fingers
+      if (letPageScroll)
+        instance.cooperativeGestures.enable()
+      else
+        instance.cooperativeGestures.disable()
 
       // The threads go in before the markers, so every pin stands on top of them
       const threadLayer = threadOverlay({
@@ -235,14 +288,25 @@
         reducedMotion: reducedMotion(),
       })
       overlay = threadLayer
-      instance.on('movestart', () => threadLayer.moving(true))
-      instance.on('move', () => threadLayer.move())
-      instance.on('moveend', () => threadLayer.moving(false))
+
+      const started = () => threadLayer.moving(true)
+      const moved = () => threadLayer.move()
+      const ended = () => threadLayer.moving(false)
+      instance.on('movestart', started)
+      instance.on('move', moved)
+      instance.on('moveend', ended)
+      unhook = () => {
+        instance.off('movestart', started)
+        instance.off('move', moved)
+        instance.off('moveend', ended)
+      }
 
       // The tiles and the threads are painted with colours read once, so a change of theme hands them new ones.
       // The pins are plain CSS and follow on their own
       unwatch = watchTheme(() => {
-        instance.setStyle(parchmentStyle(key, lang, paletteFrom(element), icons))
+        const palette = paletteFrom(element)
+        instance.setStyle(parchmentStyle(key, lang, palette, kept.icons))
+        kept.dark = palette.dark
         threadLayer.repaint(threadPalette(element))
       })
 
@@ -266,9 +330,9 @@
           },
         }))
         // The marker is a zero-size box, so its top left corner is the needle tip
-        new maplibre.Marker({ element: marker, anchor: 'top-left', subpixelPositioning: true })
+        placed.push(new maplibre.Marker({ element: marker, anchor: 'top-left', subpixelPositioning: true })
           .setLngLat([pin.lng, pin.lat])
-          .addTo(instance)
+          .addTo(instance))
 
         return marker
       })
@@ -317,10 +381,16 @@
       cancelled = true
       stage = undefined
       unwatch?.()
+      unhook?.()
       overlay?.destroy()
-      map?.remove()
+      for (const marker of placed)
+        marker.remove()
       for (const component of mounted)
         void unmount(component)
+
+      // Everything this page put on the map is off it again, and the map itself waits for the next page
+      if (held)
+        keepMap(held)
     }
   })
 
