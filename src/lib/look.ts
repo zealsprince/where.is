@@ -30,7 +30,29 @@ export const STAMP_SHAPES = [
 
 export type StampShape = typeof STAMP_SHAPES[number]
 
-export interface Look {
+// What cancels a date stamp, and the border the date is struck in. Nobody picks these: they come from an id, so a
+// row of cards doesn't wear the same mark all the way down
+export const POSTMARKS = ['wave', 'bars', 'ring', 'oval', 'dots'] as const
+
+export type PostmarkKind = typeof POSTMARKS[number]
+
+export const DATE_EDGES = ['dashed', 'pill', 'double', 'rule'] as const
+
+export type DateEdge = typeof DATE_EDGES[number]
+
+export interface DateMark {
+  postmark: PostmarkKind
+  edge: DateEdge
+}
+
+export function dateMark(id: number): DateMark {
+  return {
+    postmark: POSTMARKS[id % POSTMARKS.length],
+    edge: DATE_EDGES[id % DATE_EDGES.length],
+  }
+}
+
+export interface Look extends DateMark {
   ink: Ink
   // A reference to the ink's custom property, so it follows the theme. Anything that can't read one, a canvas say, runs it through cssColor first
   color: string
@@ -55,6 +77,7 @@ export function tripLook({ id, ink, stamp }: Styled): Look {
     : INK_NAMES[id % INK_NAMES.length]
 
   return {
+    ...dateMark(id),
     ink: chosen,
     color: inkColor(chosen),
     stamp: isStamp(stamp)

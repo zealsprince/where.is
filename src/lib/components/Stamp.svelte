@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import type { DateEdge, PostmarkKind } from '#lib/look.ts'
   import Postmark from '#lib/components/postal/Postmark.svelte'
   import StampFrame from '#lib/components/postal/StampFrame.svelte'
   import { inked } from '#lib/ink.ts'
@@ -13,16 +14,18 @@
     color?: string
     size?: 'small' | 'medium' | 'large'
     tilt?: number
-    /** Cancels the stamp with a postmark struck across its left edge */
-    postmark?: boolean
+    /** Cancels the stamp with a postmark struck across its left edge. A kind picks which one */
+    postmark?: boolean | PostmarkKind
+    /** The border a rubber stamp is struck with */
+    edge?: DateEdge
     class?: string
   }
 
-  const { children, variant = 'rubber', tone = 'stamp', color, size = 'medium', tilt = -3, postmark = false, class: className = '' }: Props = $props()
+  const { children, variant = 'rubber', tone = 'stamp', color, size = 'medium', tilt = -3, postmark = false, edge = 'dashed', class: className = '' }: Props = $props()
 </script>
 
 <!-- The postage frame is drawn in --stamp, so a custom ink has to set that too -->
-<span class="stamp {variant} {tone} {size} {className}" class:cancelled={postmark} style:--tilt="{tilt}deg" style:--tone={color} style:--stamp={color} {@attach inked()}>
+<span class="stamp {variant} {tone} {size} edge-{edge} {className}" class:cancelled={postmark} style:--tilt="{tilt}deg" style:--tone={color} style:--stamp={color} {@attach inked()}>
   <span class="impression" class:inked={variant === 'rubber'}>
     {#if variant === 'postage'}
       <StampFrame class="frame" />
@@ -30,7 +33,9 @@
     <span class="face">{@render children()}</span>
   </span>
   {#if postmark}
-    <Postmark class="postmark inked" />
+    <Postmark kind={postmark === true
+      ? 'wave'
+      : postmark} class="postmark inked" />
   {/if}
 </span>
 
@@ -77,6 +82,46 @@
       padding: 0.2em 0.55em;
       border: 1px dashed var(--tone);
       border-radius: 4px;
+    }
+  }
+
+  // The other borders a date can be struck in. Dashed is the one above
+  .rubber.edge-pill {
+    .impression,
+    .face {
+      border-radius: 999px;
+    }
+
+    .face {
+      padding-inline: 0.9em;
+      border-style: solid;
+    }
+  }
+
+  .rubber.edge-double {
+    .impression {
+      border-width: 1px;
+      border-radius: 0;
+    }
+
+    .face {
+      border: 2px solid var(--tone);
+      border-radius: 0;
+    }
+  }
+
+  // Open at both ends, like a line struck from a roller
+  .rubber.edge-rule {
+    .impression {
+      padding-inline: 0;
+      border-width: 2px 0;
+      border-radius: 0;
+    }
+
+    .face {
+      border-width: 1px 0;
+      border-style: solid;
+      border-radius: 0;
     }
   }
 

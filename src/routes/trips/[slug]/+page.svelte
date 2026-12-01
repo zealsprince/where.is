@@ -10,7 +10,7 @@
   import Stamp from '#lib/components/Stamp.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { tripLook } from '#lib/look.ts'
+  import { dateMark, tripLook } from '#lib/look.ts'
   import { dayTripRoutes } from '#lib/map/bounds.ts'
   import { photoUrl, thumbSize } from '#lib/photos.ts'
 
@@ -98,7 +98,7 @@
       <p class="summary">{data.trip.summary}</p>
     {/if}
     {#snippet address()}
-      <Stamp color={look.color} tilt={3} postmark>
+      <Stamp color={look.color} tilt={3} postmark={look.postmark} edge={look.edge}>
         <time datetime={data.trip.startDate}>{formatDateRange(data.trip.startDate, data.trip.endDate)}</time>
       </Stamp>
       {#if data.phase !== 'past'}
@@ -206,6 +206,7 @@
       <h2>{t('trip.journal')}</h2>
       <div class="entries">
         {#each data.entries as entry (entry.id)}
+          {@const mark = dateMark(entry.id)}
           <Postcard>
             <h3>
               {#if entry.title}
@@ -222,7 +223,7 @@
               {@html entry.html}
             </div>
             {#snippet address()}
-              <Stamp tone="sepia" size="small" tilt={4} postmark>
+              <Stamp tone="sepia" size="small" tilt={4} postmark={mark.postmark} edge={mark.edge}>
                 <time datetime={entry.date}>{formatDate(entry.date)}</time>
               </Stamp>
             {/snippet}

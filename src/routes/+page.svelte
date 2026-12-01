@@ -419,7 +419,7 @@
                     <p class="summary">{trip.summary}</p>
                   {/if}
                   <span class="marks">
-                    <Stamp color={trip.look.color} size="small" tilt={-2} postmark>
+                    <Stamp color={trip.look.color} size="small" tilt={-2} postmark={trip.look.postmark} edge={trip.look.edge}>
                       <time datetime={trip.startDate}>{formatDateRange(trip.startDate, trip.endDate)}</time>
                     </Stamp>
                     {#each trip.countries as country, index (country)}
