@@ -435,6 +435,10 @@ export const en = {
     requests: {
       title: 'Access requests',
       approvedNotice: 'Approved {email} and sent them a sign-in link.',
+      nobody: 'Nobody\'s waiting.',
+      asked: 'Asked {when}',
+      count: '{status}: {count}',
+      forget: 'Forget',
       pending: 'Pending',
       approved: 'Approved',
       denied: 'Denied',

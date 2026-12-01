@@ -1,6 +1,6 @@
 import type { Db } from '../db/client.ts'
 import type { User } from '../db/schema.ts'
-import { eq } from 'drizzle-orm'
+import { and, eq, ne } from 'drizzle-orm'
 import { accessRequests, users } from '../db/schema.ts'
 import { normalizeEmail } from './login.ts'
 
@@ -39,6 +39,15 @@ export function approveRequest(db: Db, id: number): User | null {
     return tx.select().from(users).where(eq(users.email, request.email)).get()
       ?? tx.insert(users).values({ email: request.email }).returning().get()
   })
+}
+
+// Only one I've answered. A denied address that's forgotten can knock again
+export function forgetRequest(db: Db, id: number) {
+  return db.delete(accessRequests)
+    .where(and(eq(accessRequests.id, id), ne(accessRequests.status, 'pending')))
+    .returning({ id: accessRequests.id })
+    .all()
+    .length > 0
 }
 
 export function denyRequest(db: Db, id: number) {

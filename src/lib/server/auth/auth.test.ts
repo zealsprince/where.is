@@ -7,7 +7,7 @@ import { listGuests, removeGuest, renameGuest } from './guests.ts'
 import { createInvite, getInvite, redeemInvite } from './invites.ts'
 import { consumeLoginToken, issueLoginToken } from './login.ts'
 import { ensureOwner } from './owner.ts'
-import { approveRequest, upsertAccessRequest } from './requests.ts'
+import { approveRequest, denyRequest, forgetRequest, upsertAccessRequest } from './requests.ts'
 import { createSession, deleteSession, getSessionUser } from './sessions.ts'
 import { generateToken, hashToken } from './tokens.ts'
 
@@ -142,6 +142,30 @@ describe('access requests', () => {
     expect(user?.email).toBe('sam@example.com')
     expect(user?.role).toBe('guest')
     expect(db.select().from(accessRequests).where(eq(accessRequests.id, request.id)).get()?.status).toBe('approved')
+  })
+})
+
+describe('answered requests', () => {
+  const only = () => db.select().from(accessRequests).get()!
+
+  it('keeps a no when they ask again', () => {
+    upsertAccessRequest(db, 'sam@example.com', null)
+    denyRequest(db, only().id)
+
+    expect(upsertAccessRequest(db, 'sam@example.com', 'please')).toBe(false)
+    expect(only()).toMatchObject({ status: 'denied', message: 'please' })
+  })
+
+  it('forgets one I\'ve answered, and never one that\'s waiting', () => {
+    upsertAccessRequest(db, 'sam@example.com', null)
+    expect(forgetRequest(db, only().id)).toBe(false)
+
+    denyRequest(db, only().id)
+    expect(forgetRequest(db, only().id)).toBe(true)
+    expect(db.select().from(accessRequests).all()).toHaveLength(0)
+
+    // Forgotten, so it's a first knock again
+    expect(upsertAccessRequest(db, 'sam@example.com', null)).toBe(true)
   })
 })
 

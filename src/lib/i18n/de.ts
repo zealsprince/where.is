@@ -437,6 +437,10 @@ export const de: Messages = {
     requests: {
       title: 'Zugangsanfragen',
       approvedNotice: '{email} ist freigeschaltet und hat einen Anmeldelink bekommen.',
+      nobody: 'Niemand wartet.',
+      asked: 'Gefragt {when}',
+      count: '{status}: {count}',
+      forget: 'Vergessen',
       pending: 'Offen',
       approved: 'Freigeschaltet',
       denied: 'Abgelehnt',

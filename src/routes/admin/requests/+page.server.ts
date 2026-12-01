@@ -2,7 +2,7 @@ import type { Actions, PageServerLoad } from './$types'
 import { fail } from '@sveltejs/kit'
 import { desc } from 'drizzle-orm'
 import { createT, DEFAULT_LOCALE } from '#lib/i18n/index.ts'
-import { approveRequest, denyRequest } from '#lib/server/auth/requests.ts'
+import { approveRequest, denyRequest, forgetRequest } from '#lib/server/auth/requests.ts'
 import { db } from '#lib/server/db/index.ts'
 import { accessRequests } from '#lib/server/db/schema.ts'
 import { sendLoginLink } from '#lib/server/email.ts'
@@ -13,6 +13,7 @@ export const load: PageServerLoad = () => {
     pending: all.filter(request => request.status === 'pending'),
     approved: all.filter(request => request.status === 'approved'),
     denied: all.filter(request => request.status === 'denied'),
+    now: new Date().toISOString(),
   }
 }
 
@@ -38,5 +39,9 @@ export const actions: Actions = {
   deny: async ({ request }) => {
     const form = await request.formData()
     denyRequest(db, Number(form.get('id')))
+  },
+  forget: async ({ request }) => {
+    const form = await request.formData()
+    forgetRequest(db, Number(form.get('id')))
   },
 }

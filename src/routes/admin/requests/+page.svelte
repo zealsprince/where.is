@@ -3,14 +3,10 @@
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data, form }: PageProps = $props()
-  const { t, formatDate } = useI18n()
+  const { t, formatDate, formatRelative } = useI18n()
 
-  const groups = $derived([
-    {
-      key: 'pending',
-      title: t('admin.requests.pending'),
-      requests: data.pending,
-    },
+  // The ones I've answered, folded away under how many there are
+  const answered = $derived([
     {
       key: 'approved',
       title: t('admin.requests.approved'),
@@ -21,50 +17,194 @@
       title: t('admin.requests.denied'),
       requests: data.denied,
     },
-  ])
+  ].filter(group => group.requests.length))
 </script>
 
 <svelte:head>
   <title>{t('admin.requests.title')}</title>
 </svelte:head>
 
-<main class="page">
+<main class="page wide">
   <h1>{t('admin.requests.title')}</h1>
 
   {#if form?.approved}
-    <p>{t('admin.requests.approvedNotice', { email: form.approved })}</p>
+    <p role="status">{t('admin.requests.approvedNotice', { email: form.approved })}</p>
   {/if}
   {#if form?.error}
     <p role="alert">{form.error}</p>
   {/if}
 
-  {#each groups as group (group.key)}
-    <h2>{group.title}</h2>
-    {#if group.requests.length}
-      <ul class="ledger">
+  <h2>{t('admin.requests.pending')}</h2>
+  {#if data.pending.length}
+    <ul class="ledger knocks">
+      {#each data.pending as request (request.id)}
+        <li>
+          <p class="who">
+            <strong>{request.email}</strong>
+            <time class="muted" datetime={request.createdAt}>{t('admin.requests.asked', {
+              when: formatRelative(request.createdAt, data.now),
+            })}</time>
+          </p>
+          {#if request.message}
+            <blockquote>{request.message}</blockquote>
+          {/if}
+          <div class="answer">
+            <form method="POST" action="?/approve">
+              <input type="hidden" name="id" value={request.id} />
+              <button type="submit" class="yes">{t('admin.requests.approve')}</button>
+            </form>
+            <form method="POST" action="?/deny">
+              <input type="hidden" name="id" value={request.id} />
+              <button type="submit">{t('admin.requests.deny')}</button>
+            </form>
+          </div>
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="muted">{t('admin.requests.nobody')}</p>
+  {/if}
+
+  {#each answered as group (group.key)}
+    <details>
+      <summary>{t('admin.requests.count', { status: group.title, count: group.requests.length })}</summary>
+      <ul class="past plain-list">
         {#each group.requests as request (request.id)}
           <li>
-            <strong>{request.email}</strong>, {formatDate(request.createdAt.slice(0, 10))}
-            {#if request.message}
-              <p style="white-space: pre-wrap;">{request.message}</p>
-            {/if}
-            {#if request.status !== 'approved'}
-              <form method="POST" action="?/approve" class="inline">
+            <span class="what">
+              <strong>{request.email}</strong>
+              <span class="muted">{formatDate((request.decidedAt ?? request.createdAt).slice(0, 10))}</span>
+              {#if request.message}
+                <span class="said">{request.message}</span>
+              {/if}
+            </span>
+            <span class="answer">
+              <!-- A no can still turn into a yes -->
+              {#if request.status === 'denied'}
+                <form method="POST" action="?/approve">
+                  <input type="hidden" name="id" value={request.id} />
+                  <button type="submit">{t('admin.requests.approve')}</button>
+                </form>
+              {/if}
+              <form method="POST" action="?/forget">
                 <input type="hidden" name="id" value={request.id} />
-                <button type="submit">{t('admin.requests.approve')}</button>
+                <button type="submit">{t('admin.requests.forget')}</button>
               </form>
-            {/if}
-            {#if request.status === 'pending'}
-              <form method="POST" action="?/deny" class="inline">
-                <input type="hidden" name="id" value={request.id} />
-                <button type="submit">{t('admin.requests.deny')}</button>
-              </form>
-            {/if}
+            </span>
           </li>
         {/each}
       </ul>
-    {:else}
-      <p>{t('admin.requests.none')}</p>
-    {/if}
+    </details>
   {/each}
 </main>
+
+<style lang="scss">
+  // A card per knock, as many across as fit
+  .knocks {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+    align-items: start;
+    margin-bottom: 2rem;
+
+    p {
+      margin: 0;
+    }
+  }
+
+  .who {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.75rem;
+    align-items: baseline;
+    justify-content: space-between;
+
+    strong {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    time {
+      font-size: 0.9rem;
+    }
+  }
+
+  // Their own words, set apart from mine
+  blockquote {
+    margin: 0.6rem 0 0;
+    padding: 0.1rem 0 0.1rem 0.8rem;
+    border-left: 2px dashed var(--line);
+    color: var(--ink-soft);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .answer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+
+    form {
+      margin: 0;
+    }
+
+    button {
+      padding: 0.3rem 0.75rem;
+      font-size: 0.85rem;
+    }
+  }
+
+  .knocks .answer {
+    margin-top: 0.8rem;
+  }
+
+  // The answer I'm most likely to give is the one that's inked in
+  .yes {
+    background: var(--ink);
+    color: var(--paper-light);
+
+    &:hover:not(:disabled) {
+      border-color: var(--stamp);
+      background: var(--stamp);
+    }
+  }
+
+  details {
+    margin-bottom: 0.75rem;
+  }
+
+  .past {
+    display: grid;
+    gap: 0.5rem;
+    max-width: 46rem;
+    margin: 0.75rem 0 1.25rem;
+
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 0.5rem;
+      border-bottom: 1.5px dashed var(--line);
+      font-size: 0.95rem;
+    }
+  }
+
+  .what {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0.1rem 0.75rem;
+    min-width: 12rem;
+
+    strong {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .said {
+    flex-basis: 100%;
+    color: var(--ink-soft);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+</style>
