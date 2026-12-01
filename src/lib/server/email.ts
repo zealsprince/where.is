@@ -2,10 +2,13 @@ import type { Locale } from '#lib/i18n/index.ts'
 import type { Db } from './db/client.ts'
 import type { Letter } from './letter.ts'
 import { EMAIL_FROM, ORIGIN, RESEND_API_KEY } from '$app/env/private'
+import { eq } from 'drizzle-orm'
 import { Resend } from 'resend'
-import { createT, formatDate } from '#lib/i18n/index.ts'
+import { createT, DEFAULT_LOCALE, formatDate } from '#lib/i18n/index.ts'
 import { issueLoginToken } from './auth/login.ts'
+import { users } from './db/schema.ts'
 import { letterHtml, letterText } from './letter.ts'
+import { allow } from './ratelimit.ts'
 
 export interface Email {
   to: string
@@ -82,5 +85,32 @@ export function sendInvite(email: string, locale: Locale, token: string, expires
           date: formatDate(locale, expiresAt.slice(0, 10)),
         })
       : t('email.invite.note'),
+  }))
+}
+
+const HOUR_MS = 60 * 60 * 1000
+
+// Anyone can fill in the request form, so anyone can make this send. The requests all still land in the admin.
+// What's capped is how many times an hour my own inbox hears about them
+const NOTICES_PER_HOUR = 6
+
+export function sendRequestNotice(db: Db, email: string, message: string | null) {
+  const owner = db.select().from(users).where(eq(users.role, 'owner')).get()
+  if (!owner || !allow('notice:request', NOTICES_PER_HOUR, HOUR_MS))
+    return
+
+  const locale = owner.locale ?? DEFAULT_LOCALE
+  const t = createT(locale)
+
+  return sendEmail(letterEmail(owner.email, t('email.request.subject'), {
+    locale,
+    name: owner.name,
+    intro: t('email.request.intro', { email }),
+    quote: message,
+    action: {
+      label: t('email.request.button'),
+      url: `${ORIGIN}/admin/requests`,
+    },
+    signature: 'where.is',
   }))
 }

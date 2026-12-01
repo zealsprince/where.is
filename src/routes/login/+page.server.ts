@@ -6,7 +6,7 @@ import { isEmail, normalizeEmail } from '#lib/server/auth/login.ts'
 import { upsertAccessRequest } from '#lib/server/auth/requests.ts'
 import { db } from '#lib/server/db/index.ts'
 import { users } from '#lib/server/db/schema.ts'
-import { sendLoginLink } from '#lib/server/email.ts'
+import { sendLoginLink, sendRequestNotice } from '#lib/server/email.ts'
 import { allowSubmission } from '#lib/server/ratelimit.ts'
 
 // A few lines to say who's asking. The form holds people to it, and a script that doesn't use the form gets cut off here
@@ -39,8 +39,9 @@ export const actions: Actions = {
       // Not awaited, so the response takes the same time either way
       void sendLoginLink(db, email, locals.locale)
     }
-    else {
-      upsertAccessRequest(db, email, message)
+    else if (upsertAccessRequest(db, email, message)) {
+      // Not awaited either. Only a first knock reaches my inbox, asking again just brings the request up to date
+      void sendRequestNotice(db, email, message)
     }
 
     return { sent: true }

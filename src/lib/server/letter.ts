@@ -18,10 +18,14 @@ export interface Letter {
   // The guest's name when I've given them one, for the greeting
   name?: string | null
   intro: string
+  // Someone else's words, set apart from mine
+  quote?: string | null
   sections?: LetterSection[]
   action?: LetterLink
   note?: string
   footer?: LetterLink[]
+  // Who it's from, when that isn't me: a notice the site sends to me can't be signed with my own name
+  signature?: string
 }
 
 function greeting({ locale, name }: Letter) {
@@ -43,11 +47,12 @@ export function letterText(letter: Letter) {
   const blocks = [
     greeting(letter),
     letter.intro,
+    letter.quote?.split('\n').map(line => `> ${line}`).join('\n'),
     ...sections,
     letter.action?.url,
     letter.note,
     letter.footer?.map(({ label, url }) => `${label}: ${url}`).join('\n'),
-    createT(letter.locale)('email.signature'),
+    letter.signature ?? createT(letter.locale)('email.signature'),
   ]
 
   return `${blocks.filter(Boolean).join('\n\n')}\n`
@@ -111,12 +116,15 @@ export function letterHtml(letter: Letter) {
   const message = [
     paragraph(escape(greeting(letter))),
     paragraph(escape(letter.intro)),
+    letter.quote
+      ? `<blockquote style="margin: 0 0 16px; padding: 2px 0 2px 14px; border-left: 2px dashed ${LINE}; color: ${SEPIA};">${escape(letter.quote).replaceAll('\n', '<br>')}</blockquote>`
+      : '',
     ...(letter.sections ?? []).map(sectionHtml),
     button,
     letter.note
       ? paragraph(escape(letter.note), `color: ${SEPIA}; font-size: 14px;`)
       : '',
-    paragraph(escape(t('email.signature')), `margin: 24px 0 0; font-family: ${TYPE};`),
+    paragraph(escape(letter.signature ?? t('email.signature')), `margin: 24px 0 0; font-family: ${TYPE};`),
   ].filter(Boolean).join('\n')
 
   return `<!doctype html>

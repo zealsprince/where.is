@@ -127,9 +127,9 @@ describe('invites', () => {
 })
 
 describe('access requests', () => {
-  it('dedupes by email', () => {
-    upsertAccessRequest(db, 'sam@example.com', 'hi')
-    upsertAccessRequest(db, ' SAM@example.com', 'it\'s me again')
+  it('dedupes by email, and says which knock was the first', () => {
+    expect(upsertAccessRequest(db, 'sam@example.com', 'hi')).toBe(true)
+    expect(upsertAccessRequest(db, ' SAM@example.com', 'it\'s me again')).toBe(false)
     const all = db.select().from(accessRequests).all()
     expect(all).toHaveLength(1)
     expect(all[0].message).toBe('it\'s me again')

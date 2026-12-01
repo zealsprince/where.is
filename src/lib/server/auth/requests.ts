@@ -4,19 +4,23 @@ import { eq } from 'drizzle-orm'
 import { accessRequests, users } from '../db/schema.ts'
 import { normalizeEmail } from './login.ts'
 
+// Says whether this is the first I hear from that address. Asking again only brings the same request up to date
 export function upsertAccessRequest(db: Db, email: string, message: string | null) {
+  const address = normalizeEmail(email)
   const createdAt = new Date().toISOString()
-  db.insert(accessRequests)
-    .values({
-      email: normalizeEmail(email),
-      message,
-      createdAt,
-    })
-    .onConflictDoUpdate({
-      target: accessRequests.email,
-      set: { message, createdAt },
-    })
-    .run()
+
+  return db.transaction((tx) => {
+    const known = tx.update(accessRequests)
+      .set({ message, createdAt })
+      .where(eq(accessRequests.email, address))
+      .returning({ id: accessRequests.id })
+      .get()
+    if (known)
+      return false
+
+    tx.insert(accessRequests).values({ email: address, message, createdAt }).run()
+    return true
+  })
 }
 
 export function approveRequest(db: Db, id: number): User | null {

@@ -512,6 +512,11 @@ export const en = {
       note: 'It\'s yours alone and works once.',
       noteUntil: 'It\'s yours alone, works once and is good until {date}.',
     },
+    request: {
+      subject: 'Someone\'s asking to be let in',
+      intro: '{email} would like access to where.is.',
+      button: 'Answer them',
+    },
     digest: {
       subject: 'News from the road',
       intro: 'Here\'s what\'s new:',

@@ -42,6 +42,33 @@ describe('letterText', () => {
   })
 })
 
+describe('a quote', () => {
+  const notice: Letter = {
+    locale: 'en',
+    intro: 'sam@example.com would like access.',
+    quote: 'It\'s Sam <from work>\nLet me in?',
+    action: { label: 'Answer them', url: 'https://where.example/admin/requests' },
+    signature: 'where.is',
+  }
+
+  it('sets someone else\'s words apart, line by line', () => {
+    expect(letterText(notice)).toBe('Hey,\n\nsam@example.com would like access.\n\n> It\'s Sam <from work>\n> Let me in?\n\nhttps://where.example/admin/requests\n\nwhere.is\n')
+  })
+
+  it('escapes them on the way into the markup', () => {
+    const html = letterHtml(notice)
+
+    expect(html).toContain('<blockquote')
+    expect(html).toContain('It\'s Sam &lt;from work&gt;<br>Let me in?')
+    expect(html).not.toContain('<from work>')
+  })
+
+  it('leaves no trace when there is none', () => {
+    expect(letterHtml({ ...notice, quote: null })).not.toContain('<blockquote')
+    expect(letterText({ ...notice, quote: null })).not.toContain('>')
+  })
+})
+
 describe('letterHtml', () => {
   it('carries the same content as the text', () => {
     const html = letterHtml(digest)

@@ -514,6 +514,11 @@ export const de: Messages = {
       note: 'Er gehört nur dir und funktioniert einmal.',
       noteUntil: 'Er gehört nur dir, funktioniert einmal und gilt bis {date}.',
     },
+    request: {
+      subject: 'Jemand möchte rein',
+      intro: '{email} hätte gern Zugang zu where.is.',
+      button: 'Antworten',
+    },
     digest: {
       subject: 'Neues von unterwegs',
       intro: 'hier ist, was es Neues gibt:',
