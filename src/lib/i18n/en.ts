@@ -11,6 +11,8 @@ export const en = {
   },
   home: {
     filters: {
+      mode: 'How I got there',
+      anyMode: 'Any way',
       label: 'Filter trips',
       country: 'Country',
       year: 'Year',

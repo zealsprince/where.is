@@ -13,6 +13,8 @@ export const de: Messages = {
   },
   home: {
     filters: {
+      mode: 'Wie ich hingekommen bin',
+      anyMode: 'Jede Art',
       label: 'Reisen filtern',
       country: 'Land',
       year: 'Jahr',
