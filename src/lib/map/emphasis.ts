@@ -53,6 +53,14 @@ export function tripStrengths({ order, focus = null, hover = null, inView = [] }
   return strengths
 }
 
+// Trips the list has filtered out leave the map: no pins, no string
+export function withHidden(strengths: Strengths, hidden: readonly number[]): Strengths {
+  return new Map([
+    ...strengths,
+    ...hidden.map(id => [id, 0] as const),
+  ])
+}
+
 // A trip the map doesn't know about, or a pin that belongs to none, shows in full
 export function strengthOf(strengths: Strengths, tripId: number | undefined) {
   return tripId === undefined

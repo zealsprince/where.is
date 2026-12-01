@@ -193,6 +193,7 @@
       : ''
     element.classList.toggle('faded', strength < 1)
     element.classList.toggle('small', strength < SMALL_BELOW)
+    element.classList.toggle('hidden', strength === 0)
   }
 
   const inFocus = (trip: number | null) => trip === null
@@ -619,7 +620,7 @@
           {@const spot = at(anchors[index])}
           {@const label = labels[index]}
           {@const strength = pinStrength(pin, strengths)}
-          <li class:faded={strength < 1} class:small={strength < SMALL_BELOW} style:opacity={strength < 1
+          <li class:faded={strength < 1} class:small={strength < SMALL_BELOW} class:hidden={strength === 0} style:opacity={strength < 1
             ? Math.max(strength, 0.3)
             : null}>
             <span class="spot" class:clickable={Boolean(onselect)} style:left={spot.left} style:top={spot.top} title={pin.title} {@attach clickable(pin.target)}>
@@ -699,6 +700,12 @@
   .faded,
   .map :global(.trip-marker.faded) {
     filter: saturate(0.5);
+  }
+
+  // A trip the list has filtered out leaves the map altogether
+  .hidden,
+  .map :global(.trip-marker.hidden) {
+    display: none;
   }
 
   // The push pin is a zero-size box at its needle tip, so scaling from its corner keeps the point where it was

@@ -18,10 +18,12 @@
   import Stamp from '#lib/components/Stamp.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
+  import { countryParams, filtering, filterOptions, matches, readFilter, tripParams, withFilter, withoutFilters } from '#lib/filters.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { PHASES } from '#lib/itinerary.ts'
   import { tripLook } from '#lib/look.ts'
-  import { tripStrengths } from '#lib/map/emphasis.ts'
+  import { tripStrengths, withHidden } from '#lib/map/emphasis.ts'
+  import { countryTally } from '#lib/passport.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
@@ -31,10 +33,31 @@
     look: tripLook(trip),
   })))
 
+  // ── Filters ──
+
+  // The list shows the trips that match. The map keeps every trip and hides the rest, so filtering never rebuilds it
+  const filter = $derived(readFilter(page.url.searchParams))
+  const options = $derived(filterOptions(trips))
+  const shown = $derived(trips.filter(trip => matches(trip, filter)))
+
+  const hrefFor = (params: { toString: () => string }) => {
+    const query = params.toString()
+    return resolve(query
+      ? `/?${query}`
+      : '/')
+  }
+
+  // Where a passport stamp leads: every trip that stopped in that country
+  const countryHref = (country: string) => hrefFor(countryParams(country))
+
+  function refilter(params: URLSearchParams) {
+    goto(hrefFor(params), { replace: true, reset: false })
+  }
+
   const groups = $derived(PHASES
     .map(phase => ({
       phase,
-      trips: trips.filter(trip => trip.phase === phase),
+      trips: shown.filter(trip => trip.phase === phase),
     }))
     .filter(group => group.trips.length))
 
@@ -95,7 +118,8 @@
   // ── The sidebar ──
 
   // The trip in the address is the one the sidebar opens on, so a trip is a link like any other and works without scripts
-  const tripHref = (slug: string) => resolve(`/?trip=${encodeURIComponent(slug)}`)
+  // Opening a trip keeps the filters, so the way back lands on the same list
+  const tripHref = (slug: string) => hrefFor(tripParams(page.url.searchParams, slug))
   const selected = $derived(trips.find(trip => trip.slug === page.url.searchParams.get('trip')) ?? null)
 
   // Beside the map from 48rem up, under it on anything narrower, where there's nothing to fold
@@ -150,11 +174,11 @@
     }
   }
 
-  const emphasis = $derived(tripStrengths({
-    order: trips.map(trip => trip.id),
+  const emphasis = $derived(withHidden(tripStrengths({
+    order: shown.map(trip => trip.id),
     hover: hovered,
     inView: [...onScreen],
-  }))
+  }), trips.filter(trip => !shown.includes(trip)).map(trip => trip.id)))
   let drawerWidth = $state(0)
   // The card a pin pointed at, lit up for a moment
   let lit = $state<string>()
@@ -182,7 +206,11 @@
 
   // ── My passport ──
 
-  const countries = $derived(new Set(trips.flatMap(trip => trip.stops.flatMap(stop => stop.country ?? []))).size)
+  const stamps = $derived(countryTally(trips.map(trip => ({
+    startDate: trip.startDate,
+    countries: trip.stops.map(stop => stop.country),
+  }))))
+  const countries = $derived(stamps.length)
 
   const passportFields = $derived([
     {
@@ -310,8 +338,9 @@
       holder={t('home.traveller')}
       fields={passportFields}
       code={`${trips.length} trips ${countries} countries`}
-      {trips}
-      href={trip => tripHref(trip.slug)}
+      countries={stamps}
+      tripCount={trips.length}
+      href={countryHref}
       stay
     />
   {/snippet}
@@ -553,6 +582,44 @@
           </section>
         {/if}
 
+        {#if trips.length > 1}
+          <nav class="filters" aria-label={t('home.filters.label')}>
+            {#if options.modes.length > 1}
+              <span class="modes">
+                {#each options.modes as mode (mode)}
+                  <a
+                    href={hrefFor(withFilter(page.url.searchParams, 'mode', filter.mode === mode
+                      ? null
+                      : mode))}
+                    class:on={filter.mode === mode}
+                    aria-current={filter.mode === mode
+                      ? 'true'
+                      : undefined}
+                    title={t(`look.modes.${mode}`)}
+                    data-sveltekit-replacestate
+                    data-sveltekit-reset="false"
+                  ><ModeGlyph {mode} label={t(`look.modes.${mode}`)} /></a>
+                {/each}
+              </span>
+            {/if}
+            <select aria-label={t('home.filters.country')} value={filter.country ?? ''} onchange={event => refilter(withFilter(page.url.searchParams, 'country', event.currentTarget.value || null))}>
+              <option value="">{t('home.filters.anyCountry')}</option>
+              {#each options.countries as country (country)}
+                <option value={country}>{country}</option>
+              {/each}
+            </select>
+            <select aria-label={t('home.filters.year')} value={filter.year ?? ''} onchange={event => refilter(withFilter(page.url.searchParams, 'year', event.currentTarget.value || null))}>
+              <option value="">{t('home.filters.anyYear')}</option>
+              {#each options.years as year (year)}
+                <option value={year}>{year}</option>
+              {/each}
+            </select>
+            {#if filtering(filter)}
+              <a class="clear" href={hrefFor(withoutFilters(page.url.searchParams))} data-sveltekit-replacestate data-sveltekit-reset="false">{t('home.filters.clear')}</a>
+            {/if}
+          </nav>
+        {/if}
+
         {#each groups as group (group.phase)}
           <!-- A lone run of past trips is just the trips, the phase headings only earn their place next to each other -->
           <h2>{groups.length === 1 && group.phase === 'past'
@@ -596,7 +663,9 @@
           </ul>
         {:else}
           <h2>{t('home.heading')}</h2>
-          <p>{t('home.empty')}</p>
+          <p>{trips.length
+            ? t('home.filters.none')
+            : t('home.empty')}</p>
         {/each}
 
         {#if data.someday.length}
@@ -1221,6 +1290,47 @@
     border-radius: 50%;
     background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--trip) 70%, #fff), var(--trip) 55%);
     box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--trip) 62%, #000);
+  }
+
+  // Small enough to sit above the list without pushing it away. A mode that's on is struck in the stamp's ink
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0 0 1rem;
+    font-family: var(--font-type);
+    font-size: 0.8rem;
+
+    select {
+      max-width: 9rem;
+      font: inherit;
+    }
+  }
+
+  .modes {
+    display: flex;
+    gap: 0.25rem;
+
+    a {
+      display: grid;
+      place-items: center;
+      width: 1.9rem;
+      height: 1.9rem;
+      border: 1px dashed var(--line);
+      border-radius: 4px;
+      color: var(--ink-soft);
+      font-size: 1.05rem;
+    }
+
+    .on {
+      border: 1.5px solid var(--stamp);
+      color: var(--stamp);
+    }
+  }
+
+  .clear {
+    color: var(--stamp);
   }
 
   .marks {

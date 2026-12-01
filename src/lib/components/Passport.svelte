@@ -1,12 +1,11 @@
 <script lang="ts">
   import type { ResolvedPathname } from '$app/types'
-  import type { Mode } from '#lib/look.ts'
+  import type { CountryVisit } from '#lib/passport.ts'
   import Flag from '#lib/components/Flag.svelte'
   import Mark from '#lib/components/postal/Mark.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
-  import TripStamp from '#lib/components/TripStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { tripLook } from '#lib/look.ts'
+  import { inkColor } from '#lib/look.ts'
 
   interface Field {
     label: string
@@ -19,17 +18,6 @@
     datetime?: string
   }
 
-  interface Stamped {
-    id: number
-    slug: string
-    title: string
-    startDate: string
-    endDate: string | null
-    ink?: string | null
-    stamp?: string | null
-    mode?: Mode | null
-  }
-
   interface Props {
     /** Whose passport it is: the initial in the photo frame and the first line of the machine strip */
     holder: string
@@ -38,8 +26,12 @@
     code: string
     /** Struck across the corner of the photo */
     role?: string
-    trips: Stamped[]
-    href: (trip: Stamped) => ResolvedPathname
+    /** One stamp a country, in the order I first went there */
+    countries: CountryVisit[]
+    /** How many trips the stamps came from, for the tally */
+    tripCount: number
+    /** Where a country's stamp leads: the trips that went there */
+    href: (country: string) => ResolvedPathname
     /** The passport is the page's subject on /me and a side piece elsewhere */
     level?: 1 | 2
     /** Keeps the scroll and the map where they are when a stamp is followed */
@@ -49,7 +41,7 @@
     class?: string
   }
 
-  const { holder, fields, code, role, trips, href, level = 2, stay = false, compact = false, class: className = '' }: Props = $props()
+  const { holder, fields, code, role, countries, tripCount, href, level = 2, stay = false, compact = false, class: className = '' }: Props = $props()
   const { t } = useI18n()
 
   const tilts = [-6, 4, -2, 7, -4, 3]
@@ -111,15 +103,24 @@
 
   <section class="leaf visas">
     <svelte:element this={`h${level + 1}`} class="stamps">{t('passport.stamps')}</svelte:element>
-    {#if trips.length}
+    {#if countries.length}
+      <p class="tally">
+        <span><strong>{countries.length}</strong>{t('passport.countries')}</span>
+        <span><strong>{tripCount}</strong>{t('passport.trips')}</span>
+      </p>
       <ul class="plain-list">
-        {#each trips as trip, index (trip.id)}
-          {@const look = tripLook(trip)}
+        {#each countries as visit, index (visit.country)}
           <li>
-            <a href={href(trip)} data-sveltekit-reset={stay
+            <a href={href(visit.country)} data-sveltekit-reset={stay
               ? 'false'
               : undefined}>
-              <TripStamp title={trip.title} startDate={trip.startDate} endDate={trip.endDate} shape={look.stamp} color={look.color} mode={trip.mode} tilt={tilts[index % tilts.length]} />
+              <Stamp variant="postage" color={inkColor(visit.ink)} tilt={tilts[index % tilts.length]}><Flag country={visit.country} variant="stamp" />{visit.country}</Stamp>
+              <span class="visit">
+                <span>{t('passport.visits', { count: visit.trips })}</span>
+                <span>{t('passport.since', {
+                  year: visit.first.slice(0, 4),
+                })}</span>
+              </span>
             </a>
           </li>
         {/each}
@@ -182,7 +183,10 @@
     }
 
     a {
-      display: block;
+      display: grid;
+      gap: 0.35rem;
+      justify-items: center;
+      color: inherit;
       text-decoration: none;
       transition: scale 160ms ease-out;
 
@@ -318,6 +322,38 @@
   .stamps {
     margin: 0 0 1rem;
     font-size: 1.5rem;
+  }
+
+  // The count at the top of the stamp pages, like a border officer's tally in the margin
+  .tally {
+    display: flex;
+    gap: 1.5rem;
+    margin: -0.5rem 0 1rem;
+    font-family: var(--font-type);
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+
+    span {
+      display: grid;
+      justify-items: start;
+    }
+
+    strong {
+      font-size: 1.9rem;
+      font-weight: normal;
+      line-height: 1;
+      color: var(--stamp);
+    }
+  }
+
+  .visit {
+    display: grid;
+    justify-items: center;
+    font-family: var(--font-type);
+    font-size: 0.68rem;
+    line-height: 1.3;
+    color: var(--ink-soft);
   }
 
   // However many trips there are, the booklet keeps its height and the stamp page scrolls

@@ -3,8 +3,9 @@ import { resolve } from '$app/paths'
 import { redirect } from '@sveltejs/kit'
 import { and, asc, desc, eq, inArray, isNotNull, or } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
+import { countryTally } from '#lib/passport.ts'
 import { db } from '#lib/server/db/index.ts'
-import { destinations, subscriptions, trips } from '#lib/server/db/schema.ts'
+import { destinations, stops, subscriptions, trips } from '#lib/server/db/schema.ts'
 import { follow, followsEverything, unfollow, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { destinationVisibleTo, tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
 
@@ -48,6 +49,28 @@ export const load: PageServerLoad = ({ locals }) => {
     .orderBy(desc(trips.startDate), asc(destinations.name))
     .all()
 
+  const visible = db.select({ id: trips.id, startDate: trips.startDate })
+    .from(trips)
+    .where(tripVisibleTo(user))
+    .orderBy(desc(trips.startDate))
+    .all()
+  const countriesOf = new Map<number, string[]>()
+  if (visible.length) {
+    const rows = db.select({ tripId: stops.tripId, country: stops.country })
+      .from(stops)
+      .where(inArray(stops.tripId, visible.map(trip => trip.id)))
+      .all()
+    for (const { tripId, country } of rows) {
+      if (country) {
+        countriesOf.set(tripId, [
+          ...countriesOf.get(tripId) ?? [],
+          country,
+        ])
+      }
+    }
+  }
+  const visited = visible.map(trip => ({ startDate: trip.startDate, countries: countriesOf.get(trip.id) ?? [] }))
+
   return {
     profile: {
       email: user.email,
@@ -55,20 +78,9 @@ export const load: PageServerLoad = ({ locals }) => {
       role: user.role,
       createdAt: user.createdAt,
     },
-    trips: db.select({
-      id: trips.id,
-      slug: trips.slug,
-      title: trips.title,
-      startDate: trips.startDate,
-      endDate: trips.endDate,
-      ink: trips.ink,
-      stamp: trips.stamp,
-      mode: trips.mode,
-    })
-      .from(trips)
-      .where(tripVisibleTo(user))
-      .orderBy(desc(trips.startDate))
-      .all(),
+    // The passport's stamps: a country for every place I've stopped on a trip this reader can see
+    stamps: countryTally(visited),
+    tripCount: visible.length,
     followsEverything: followsEverything(db, user.id),
     followed: subscribed.flatMap(({ trip }) => trip
       ? [trip]

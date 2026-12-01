@@ -64,8 +64,9 @@
     {fields}
     code={`${profile.createdAt.slice(2, 10)}<${profile.role}<<${i18n.locale}`}
     role={t(`passport.roles.${profile.role}`)}
-    trips={data.trips}
-    href={trip => resolve('/trips/[slug]', { slug: trip.slug })}
+    countries={data.stamps}
+    tripCount={data.tripCount}
+    href={country => resolve(`/?country=${encodeURIComponent(country)}`)}
   />
 
   {#if data.profile.role !== 'owner'}

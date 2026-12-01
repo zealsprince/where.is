@@ -99,7 +99,8 @@ export function threadOverlay({ target, insert, threads, project, palette: first
   let strengths: Strengths = firstStrengths ?? new Map()
   // The one trip whose legs out from home and back are drawn. Every trip's at once was too many ropes to swing
   let homeTrip: number | null = null
-  const active = ({ kind, thread }: Strand) => kind !== 'home' || thread.tripId === homeTrip
+  // A trip filtered out of the list has no strength at all, and its threads are neither moved nor drawn
+  const active = ({ kind, thread }: Strand) => (kind !== 'home' || thread.tripId === homeTrip) && strengthOf(strengths, thread.tripId) > 0
   const swinging = (strand: Strand) => active(strand) && strengthOf(strengths, strand.thread.tripId) >= 1
 
   function size() {

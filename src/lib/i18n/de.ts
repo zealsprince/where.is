@@ -12,6 +12,15 @@ export const de: Messages = {
     toLight: 'Helles Farbschema',
   },
   home: {
+    filters: {
+      label: 'Reisen filtern',
+      country: 'Land',
+      year: 'Jahr',
+      anyCountry: 'Jedes Land',
+      anyYear: 'Jedes Jahr',
+      clear: 'Filter zurücksetzen',
+      none: 'Keine Reise passt zu diesen Filtern.',
+    },
     heading: 'Reisen',
     empty: 'Noch keine Reisen.',
     tagline: 'Wo in der Welt steckt Andrew heute/bald?',
@@ -134,6 +143,8 @@ export const de: Messages = {
     trips: 'Reisen',
     countries: 'Länder',
     noStamps: 'Noch keine Stempel.',
+    visits: 'Reisen: {count}',
+    since: 'Seit {year}',
     someday: 'Irgendwann',
     noSomeday: 'Noch keine Orte. Such dir einen auf der Startseite aus.',
     roles: {

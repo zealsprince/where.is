@@ -10,6 +10,15 @@ export const en = {
     toLight: 'Light theme',
   },
   home: {
+    filters: {
+      label: 'Filter trips',
+      country: 'Country',
+      year: 'Year',
+      anyCountry: 'Any country',
+      anyYear: 'Any year',
+      clear: 'Clear filters',
+      none: 'No trips match those filters.',
+    },
     heading: 'Trips',
     empty: 'No trips yet.',
     tagline: 'Where in the world is Andrew today/soon?',
@@ -132,6 +141,8 @@ export const en = {
     trips: 'Trips',
     countries: 'Countries',
     noStamps: 'No stamps yet.',
+    visits: 'Trips: {count}',
+    since: 'Since {year}',
     someday: 'Someday',
     noSomeday: 'No places yet. Pick one on the front page.',
     roles: {

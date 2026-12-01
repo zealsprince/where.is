@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FADED, strengthOf, tripStrengths } from './emphasis.ts'
+import { FADED, strengthOf, tripStrengths, withHidden } from './emphasis.ts'
 
 const order = [1, 2, 3, 4, 5, 6, 7, 8]
 
@@ -55,6 +55,17 @@ describe('tripStrengths', () => {
     })
     expect(focused.get(8)).toBe(1)
     expect(focused.get(6)).toBe(FADED)
+  })
+
+  it('takes trips the list filtered out off the map and leaves the rest as they were', () => {
+    const strengths = withHidden(tripStrengths({
+      order,
+      inView: [1],
+    }), [5, 6])
+
+    expect(strengths.get(1)).toBe(1)
+    expect(strengths.get(5)).toBe(0)
+    expect(strengthOf(withHidden(new Map(), [3]), 4)).toBe(1)
   })
 
   it('shows a pin that belongs to no trip in full', () => {
