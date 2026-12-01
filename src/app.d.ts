@@ -2,6 +2,7 @@ import type { Locale } from '#lib/i18n/index.ts'
 import type { View } from '#lib/server/auth/preview.ts'
 import type { User } from '#lib/server/db/schema.ts'
 import type { Theme } from '#lib/theme.ts'
+import type { PageData as Passport } from './routes/me/$types'
 
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces
@@ -17,7 +18,10 @@ declare global {
       theme: Theme
     }
     // interface PageData {}
-    // interface PageState {}
+    interface PageState {
+      // What /me loaded, while the passport is held up over another page
+      passport?: Passport
+    }
     // interface Platform {}
   }
 }

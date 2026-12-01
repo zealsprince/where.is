@@ -1,9 +1,12 @@
 <script lang="ts">
   import type { Theme } from '#lib/theme.ts'
   import type { LayoutProps } from './$types'
+  import { goto, preloadData, refreshAll } from '$app/navigation'
   import { asset, resolve } from '$app/paths'
+  import { page } from '$app/state'
   import favicon from '#lib/assets/favicon.svg?no-inline'
   import Mark from '#lib/components/postal/Mark.svelte'
+  import ReaderPassport from '#lib/components/ReaderPassport.svelte'
   import { setI18n } from '#lib/i18n/context.ts'
   import { PAGE_COLORS, rememberTheme } from '#lib/theme.ts'
   import '../app.scss'
@@ -33,6 +36,55 @@
     rememberTheme(other)
     picked = other
   }
+
+  // ── The passport ──
+
+  // Held up over whatever page is open. The address says /me while it is, so a reload or a shared link lands on
+  // the page of the same name, and Back puts it away
+  const ME = resolve('/me')
+  let sheet = $state<HTMLDialogElement>()
+  const passport = $derived(page.state.passport)
+
+  async function holdUp(replace: boolean) {
+    const result = await preloadData(ME)
+    if (result.type !== 'loaded' || result.status !== 200)
+      return false
+
+    await goto(ME, {
+      shallow: true,
+      replace,
+      state: { passport: result.data as NonNullable<App.PageState['passport']> },
+    })
+    return true
+  }
+
+  async function openPassport(event: MouseEvent) {
+    // A new tab or window is still the link's to open, and on /me there's nothing to hold it over
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || page.route.id === '/me')
+      return
+
+    event.preventDefault()
+    if (!await holdUp(false))
+      await goto(ME)
+  }
+
+  function putAway() {
+    if (page.state.passport)
+      history.back()
+  }
+
+  // A change made in it reaches the page underneath too, where the same follows show
+  async function reread() {
+    await refreshAll()
+    await holdUp(true)
+  }
+
+  $effect(() => {
+    if (passport && !sheet?.open)
+      sheet?.showModal()
+    else if (!passport && sheet?.open)
+      sheet.close()
+  })
 </script>
 
 <svelte:head>
@@ -85,7 +137,7 @@
         {#if data.user.role === 'owner'}
           <a href={resolve('/admin')}>{t('nav.admin')}</a>
         {/if}
-        <a href={resolve('/me')} title={data.user.email}>{t('nav.passport')}</a>
+        <a href={ME} title={data.user.email} onclick={openPassport}>{t('nav.passport')}</a>
         <form method="POST" action={resolve('/logout')}>
           <button class="out" type="submit">{t('nav.signOut')}</button>
         </form>
@@ -108,6 +160,16 @@
   : undefined}>
   {@render children()}
 </div>
+
+<!-- A click that lands on the dialog and not on something inside it is a click on the table around the passport -->
+<dialog class="sheet" bind:this={sheet} aria-label={t('passport.title')} onclose={putAway} onclick={event => event.target === sheet && putAway()}>
+  {#if passport}
+    <div class="held">
+      <button type="button" class="shut" onclick={putAway}>{t('viewer.close')}</button>
+      <ReaderPassport data={passport} saved={reread} />
+    </div>
+  {/if}
+</dialog>
 
 <style lang="scss">
   .filters {
@@ -248,6 +310,38 @@
 
   .out {
     padding: 0.25rem 0.7rem;
+    font-size: 0.8rem;
+  }
+
+  // ── The passport ──
+
+  .sheet {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 1rem;
+    overflow-y: auto;
+    border: 0;
+    background: transparent;
+    color: inherit;
+
+    &::backdrop {
+      background: var(--scrim);
+    }
+  }
+
+  .held {
+    display: grid;
+    max-width: 62rem;
+    margin: 0 auto;
+  }
+
+  .shut {
+    justify-self: end;
+    padding: 0.25rem 0.7rem;
+    background: var(--paper-light);
     font-size: 0.8rem;
   }
 </style>
