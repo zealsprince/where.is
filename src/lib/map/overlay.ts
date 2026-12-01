@@ -14,12 +14,16 @@ export interface OverlayOptions {
   project: (point: { lat: number, lng: number }, width: number, height: number) => ScreenPoint
   palette: ThreadPalette
   reducedMotion: boolean
+  // What the page already asked for, so the trips that start faded never get a rope to settle
+  strengths?: Strengths
 }
 
 interface Strand {
   kind: ThreadKind
   thread: Thread
+  // Only a trip shown in full swings. The rest hang still in the shape a rope would settle to
   rope?: Rope
+  still?: ScreenPoint[]
   physics: ReturnType<typeof threadPhysics>
 }
 
@@ -28,7 +32,36 @@ const TAIL = 250
 // The settling run uses heavy damping: it only needs the resting shape, not the swing on the way there
 const SETTLE = { damping: 0.8, iterations: ITERATIONS, dt: STEP_DT }
 
-export function threadOverlay({ target, insert, threads, project, palette: firstPalette, reducedMotion }: OverlayOptions) {
+// How far a rope of a given chord sags at rest, settled once for every 5% step in length and kept
+const sags = new Map<number, number>()
+
+function sagFor(chord: number) {
+  const key = Math.round(Math.log(Math.max(chord, 1)) * 20)
+  let sag = sags.get(key)
+  if (sag === undefined) {
+    const length = Math.exp(key / 20)
+    const physics = threadPhysics(length)
+    const rope = createRope({ x: 0, y: 0 }, { x: length, y: 0 }, { slack: physics.slack })
+    restingShape(rope, 4000, { ...SETTLE, gravity: physics.gravity, epsilon: physics.epsilon })
+    sag = Math.max(...rope.points.map(point => point.y))
+    sags.set(key, sag)
+  }
+  return sag
+}
+
+// The resting sag as a parabola between the ends. Close enough for a line that's mostly faded out
+function hang(a: ScreenPoint, b: ScreenPoint): ScreenPoint[] {
+  const sag = sagFor(distance(a, b))
+  return Array.from({ length: 15 }, (_, index) => {
+    const t = index / 14
+    return {
+      x: a.x + (b.x - a.x) * t,
+      y: a.y + (b.y - a.y) * t + 4 * sag * t * (1 - t),
+    }
+  })
+}
+
+export function threadOverlay({ target, insert, threads, project, palette: firstPalette, reducedMotion, strengths: firstStrengths }: OverlayOptions) {
   const canvas = document.createElement('canvas')
   canvas.className = 'threads'
   canvas.setAttribute('aria-hidden', 'true')
@@ -63,10 +96,11 @@ export function threadOverlay({ target, insert, threads, project, palette: first
   let moving = false
   let tailUntil = 0
   // How strongly each trip shows. Empty shows them all in full
-  let strengths: Strengths = new Map()
+  let strengths: Strengths = firstStrengths ?? new Map()
   // The one trip whose legs out from home and back are drawn. Every trip's at once was too many ropes to swing
   let homeTrip: number | null = null
   const active = ({ kind, thread }: Strand) => kind !== 'home' || thread.tripId === homeTrip
+  const swinging = (strand: Strand) => active(strand) && strengthOf(strengths, strand.thread.tripId) >= 1
 
   function size() {
     dpr = window.devicePixelRatio || 1
@@ -85,6 +119,13 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       const b = project(strand.thread.to, width, height)
       const chord = distance(a, b)
       strand.physics = threadPhysics(chord)
+      if (!swinging(strand)) {
+        strand.rope = undefined
+        strand.still = hang(a, b)
+        continue
+      }
+
+      strand.still = undefined
       if (!strand.rope) {
         strand.rope = createRope(a, b, { slack: strand.physics.slack })
         restingShape(strand.rope, 4000, { ...SETTLE, gravity: strand.physics.gravity, epsilon: strand.physics.epsilon })
@@ -98,12 +139,13 @@ export function threadOverlay({ target, insert, threads, project, palette: first
   function draw() {
     if (ctx) {
       drawThreads(ctx, strands.flatMap((strand, index) => {
-        const { kind, rope, thread } = strand
-        return rope && active(strand)
+        const { kind, rope, still, thread } = strand
+        const shape = rope ?? (still && { points: still })
+        return shape && active(strand)
           ? [
               {
                 kind,
-                rope,
+                rope: shape,
                 color: inks[index],
                 mode: thread.mode,
                 strength: strengthOf(strengths, thread.tripId),
@@ -214,6 +256,8 @@ export function threadOverlay({ target, insert, threads, project, palette: first
     // Brings some trips forward and lets the rest step back. Nothing moved, so one repaint does it
     emphasize(next: Strengths) {
       strengths = next
+      // A trip that comes into full view gets its rope, and one that steps back gives it up
+      anchor()
       draw()
     },
     // The theme changed under the canvas. Nothing moved, so one repaint in the new colours does it

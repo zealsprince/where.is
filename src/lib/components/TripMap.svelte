@@ -185,8 +185,10 @@
     : strengthOf(of, pin.target.tripId)
 
   // Faint trips step back and their pins shrink to a dot at the needle, so only the trips I'm looking at carry numbers
+  // The opacity goes on the pin inside the marker: MapLibre writes the marker's own opacity on every move
   function dim(element: HTMLElement, strength: number) {
-    element.style.opacity = strength < 1
+    const pin = element.querySelector<HTMLElement>('.push-pin') ?? element
+    pin.style.opacity = strength < 1
       ? String(Math.max(strength, 0.3))
       : ''
     element.classList.toggle('faded', strength < 1)
@@ -316,6 +318,7 @@
         threads: strings,
         project: ({ lat, lng }) => instance.project([lng, lat]),
         palette: threadPalette(element),
+        strengths: untrack(() => strengths),
         reducedMotion: reducedMotion(),
       })
       overlay = threadLayer
@@ -580,6 +583,7 @@
       },
       palette: threadPalette(element),
       reducedMotion: reducedMotion(),
+      strengths: untrack(() => strengths),
     })
     overlay.emphasize(untrack(() => strengths))
     overlay.showHomes(untrack(() => homeFor))
@@ -706,11 +710,7 @@
 
   .map :global(.trip-marker .push-pin),
   .board :global(.push-pin) {
-    transition: transform 200ms ease-out;
-  }
-
-  .map :global(.trip-marker) {
-    transition: opacity 200ms ease-out;
+    transition: transform 200ms ease-out, opacity 200ms ease-out;
   }
 
   .clickable,

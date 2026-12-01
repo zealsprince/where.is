@@ -21,7 +21,8 @@ export interface Thread {
 
 export interface DrawnThread {
   kind: ThreadKind
-  rope: Rope
+  // A swinging rope, or the still shape of one. Only the points get drawn
+  rope: Pick<Rope, 'points'>
   color?: string
   mode?: Mode
   // How much of the thread shows, from 0 to 1. In full when left out
