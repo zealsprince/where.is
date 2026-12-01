@@ -55,7 +55,7 @@
         ]
       : [])))
 
-  // Empty for a visitor, who isn't told where home is
+  // Empty for a visitor, who isn't told where home is. Only the card I'm pointing at draws its legs
   const homes = $derived(trips.map((trip): TripHome => ({
     tripId: trip.id,
     from: trip.homes.from,
@@ -292,6 +292,7 @@
       {markers}
       dayTrips={data.dayTrips}
       {homes}
+      homeFor={hovered}
       someday={data.somedayPins}
       letPageScroll={!wide.current}
       {reserveLeft}

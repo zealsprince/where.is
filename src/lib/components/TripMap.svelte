@@ -29,6 +29,8 @@
     dayTrips?: DayTripRoute[]
     /** Where each trip left from and came back to, for the dashed legs. Left out, there are none */
     homes?: TripHome[]
+    /** The one trip whose dashed legs show. Null shows none */
+    homeFor?: number | null
     someday?: SomedayPin[]
     interactive?: boolean
     letPageScroll?: boolean
@@ -60,7 +62,7 @@
     color?: string
   }
 
-  const { stops, markers = [], dayTrips = [], homes = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale }: Props = $props()
+  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
   const NOW = '★'
@@ -145,6 +147,7 @@
   interface Stage {
     frame: (trip: number | null, bottom: number, left: number, animate: boolean) => void
     highlight: (strengths: Strengths) => void
+    showHomes: (trip: number | null) => void
     goTo: (point: { lat: number, lng: number }, bottom: number, left: number) => void
   }
   let stage = $state.raw<Stage>()
@@ -375,6 +378,9 @@
             animate: !reducedMotion(),
           })
         },
+        showHomes(trip) {
+          threadLayer.showHomes(trip)
+        },
         highlight(of) {
           threadLayer.emphasize(of)
           for (const [index, pin] of points.entries())
@@ -441,6 +447,11 @@
   $effect(() => {
     const of = strengths
     stage?.highlight(of)
+  })
+
+  $effect(() => {
+    const trip = homeFor
+    stage?.showHomes(trip)
   })
 
   // Declared after the framing above, so a spot asked for along with a new focus has the last word
@@ -571,6 +582,7 @@
       reducedMotion: reducedMotion(),
     })
     overlay.emphasize(untrack(() => strengths))
+    overlay.showHomes(untrack(() => homeFor))
     sketchLayer = overlay
     const unwatch = watchTheme(() => overlay.repaint(threadPalette(element)))
 
@@ -584,6 +596,11 @@
   $effect(() => {
     const of = strengths
     sketchLayer?.emphasize(of)
+  })
+
+  $effect(() => {
+    const trip = homeFor
+    sketchLayer?.showHomes(trip)
   })
 </script>
 

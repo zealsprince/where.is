@@ -64,6 +64,9 @@ export function threadOverlay({ target, insert, threads, project, palette: first
   let tailUntil = 0
   // How strongly each trip shows. Empty shows them all in full
   let strengths: Strengths = new Map()
+  // The one trip whose legs out from home and back are drawn. Every trip's at once was too many ropes to swing
+  let homeTrip: number | null = null
+  const active = ({ kind, thread }: Strand) => kind !== 'home' || thread.tripId === homeTrip
 
   function size() {
     dpr = window.devicePixelRatio || 1
@@ -74,6 +77,10 @@ export function threadOverlay({ target, insert, threads, project, palette: first
   // Moves both ends of every thread to where their pins are now
   function anchor() {
     for (const strand of strands) {
+      // A home leg nobody's looking at gets no rope until it's shown
+      if (!active(strand))
+        continue
+
       const a = project(strand.thread.from, width, height)
       const b = project(strand.thread.to, width, height)
       const chord = distance(a, b)
@@ -90,24 +97,28 @@ export function threadOverlay({ target, insert, threads, project, palette: first
 
   function draw() {
     if (ctx) {
-      drawThreads(ctx, strands.flatMap(({ kind, rope, thread }, index) => rope
-        ? [
-            {
-              kind,
-              rope,
-              color: inks[index],
-              mode: thread.mode,
-              strength: strengthOf(strengths, thread.tripId),
-            },
-          ]
-        : []), palette, dpr)
+      drawThreads(ctx, strands.flatMap((strand, index) => {
+        const { kind, rope, thread } = strand
+        return rope && active(strand)
+          ? [
+              {
+                kind,
+                rope,
+                color: inks[index],
+                mode: thread.mode,
+                strength: strengthOf(strengths, thread.tripId),
+              },
+            ]
+          : []
+      }), palette, dpr)
     }
   }
 
   function settle() {
     anchor()
-    for (const { rope, physics } of strands) {
-      if (rope)
+    for (const strand of strands) {
+      const { rope, physics } = strand
+      if (rope && active(strand))
         restingShape(rope, 4000, { ...SETTLE, gravity: physics.gravity, epsilon: physics.epsilon })
     }
     draw()
@@ -123,8 +134,9 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       ? 0
       : carry - steps * STEP_DT
     for (let count = 0; count < steps; count++) {
-      for (const { rope, physics } of strands) {
-        if (rope) {
+      for (const strand of strands) {
+        const { rope, physics } = strand
+        if (rope && active(strand)) {
           step(rope, {
             gravity: physics.gravity,
             damping: DAMPING,
@@ -135,7 +147,7 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       }
     }
     draw()
-    const busy = moving || now < tailUntil || strands.some(({ rope, physics }) => rope && !isSettled(rope, physics.epsilon))
+    const busy = moving || now < tailUntil || strands.some(strand => strand.rope && active(strand) && !isSettled(strand.rope, strand.physics.epsilon))
     if (busy) {
       frame = requestAnimationFrame(tick)
     }
@@ -190,6 +202,15 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       wake()
     },
     redraw: wake,
+    // Shows the legs out from home and back for this trip only, or for none
+    showHomes(tripId: number | null) {
+      if (homeTrip === tripId)
+        return
+      homeTrip = tripId
+      anchor()
+      draw()
+      wake()
+    },
     // Brings some trips forward and lets the rest step back. Nothing moved, so one repaint does it
     emphasize(next: Strengths) {
       strengths = next
