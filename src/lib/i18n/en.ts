@@ -64,6 +64,10 @@ export const en = {
       oval: 'Oval',
       box: 'Box',
       hex: 'Hexagon',
+      octagon: 'Octagon',
+      ticket: 'Ticket',
+      arch: 'Arch',
+      scallop: 'Scalloped',
     },
   },
   viewer: {

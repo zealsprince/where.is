@@ -22,7 +22,7 @@ Fields left out of a create are left to their defaults. `PUT /api/trips/[slug]` 
 
 Dates are `YYYY-MM-DD`. `visibility` is `public`, `guests` or `private` and defaults to `guests`. `lat` and `lng` take numbers or numeric strings.
 
-A trip's `ink` is `red`, `navy`, `green`, `plum`, `teal`, `ochre` or `sepia`, and its `stamp` is `entry`, `round`, `oval`, `box` or `hex`. They colour the trip's stamps, pins and string and shape its passport stamp. Left out or `null`, the site picks both from the trip's id.
+A trip's `ink` is `red`, `navy`, `green`, `plum`, `teal`, `ochre` or `sepia`, and its `stamp` is `entry`, `round`, `oval`, `box`, `hex`, `octagon`, `ticket`, `arch` or `scallop`. They colour the trip's stamps, pins and string and shape its passport stamp. Left out or `null`, the site picks both from the trip's id.
 
 Path ids are positive integers. Anything else is a 404.
 

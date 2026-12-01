@@ -15,7 +15,18 @@ export type Ink = keyof typeof INKS
 
 export const INK_NAMES = Object.keys(INKS) as [Ink, ...Ink[]]
 
-export const STAMP_SHAPES = ['entry', 'round', 'oval', 'box', 'hex'] as const
+// In the order a trip without a stamp of its own goes through them, so no two in a row are near relatives
+export const STAMP_SHAPES = [
+  'entry',
+  'round',
+  'ticket',
+  'hex',
+  'oval',
+  'arch',
+  'box',
+  'scallop',
+  'octagon',
+] as const
 
 export type StampShape = typeof STAMP_SHAPES[number]
 
@@ -37,7 +48,7 @@ interface Styled {
 const isInk = (value: unknown): value is Ink => INK_NAMES.includes(value as Ink)
 const isStamp = (value: unknown): value is StampShape => STAMP_SHAPES.includes(value as StampShape)
 
-// A trip I haven't styled takes its look from its id. Seven inks against five shapes means 35 trips go by before a pair repeats
+// A trip I haven't styled takes its look from its id. Seven inks against nine shapes means 63 trips go by before a pair repeats
 export function tripLook({ id, ink, stamp }: Styled): Look {
   const chosen = isInk(ink)
     ? ink

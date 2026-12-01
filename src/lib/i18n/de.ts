@@ -66,6 +66,10 @@ export const de: Messages = {
       oval: 'Oval',
       box: 'Kasten',
       hex: 'Sechseck',
+      octagon: 'Achteck',
+      ticket: 'Fahrkarte',
+      arch: 'Bogen',
+      scallop: 'Gewellt',
     },
   },
   viewer: {
