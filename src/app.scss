@@ -59,6 +59,10 @@
   --ink-blend: multiply;
   // For artwork that only comes in black on white, a map control's icon say: filter: invert(var(--invert))
   --invert: 0;
+  // The least ink a worn stamp keeps. Dark ink on light paper reads with most of it gone, light ink on dark paper doesn't
+  --ink-floor: 0%;
+  // How hard a postmark is struck over the stamp it cancels. The night's cream would bury light ink at day strength
+  --cancel: 0.8;
 }
 
 // The same site read at night, for whoever asks for it with the switch in the header: a dark wooden desk, sheets
@@ -67,9 +71,9 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --paper: #1b1511;
-  --paper-deep: #130f0c;
-  --paper-light: #2a2019;
+  --paper: #15100d;
+  --paper-deep: #0d0a08;
+  --paper-light: #221a15;
   --ink: #eee3cd;
   --ink-soft: #cbbfa8;
   --sepia: #bfa283;
@@ -90,17 +94,19 @@
   --trip-ochre: #dba13f;
   --trip-sepia: #c2a688;
 
-  --map-water: #110e0c;
-  --map-land: #261d17;
-  --map-deep: #31261d;
-  --map-road: #45382c;
+  --map-water: #0a0807;
+  --map-land: #211a15;
+  --map-deep: #2c221b;
+  --map-road: #43362b;
   --map-label: #eee3cd;
-  --map-park: #2a2a1c;
+  --map-park: #25261a;
   --map-boundary: #94795a;
 
   --grain-blend: multiply;
   --ink-blend: screen;
   --invert: 1;
+  --ink-floor: 60%;
+  --cancel: 0.5;
 }
 
 *,
@@ -137,7 +143,7 @@ body::before {
 
   // The scan is of light paper. Turned inside out and drained of colour, its fibres show up pale on the dark desk
   :root[data-theme='dark'] & {
-    opacity: 0.4;
+    opacity: 0.22;
     filter: invert(1) grayscale(1);
     mix-blend-mode: screen;
   }
@@ -449,7 +455,8 @@ form.inline {
 
 // Uneven rubber-stamp coverage for anything inked. inked() in ink.ts sets the grain position per element
 .inked {
-  mask-image: var(--grunge);
+  // A flat layer under the grunge, so the wear never takes more than the floor allows
+  mask-image: var(--grunge), linear-gradient(rgb(255 255 255 / var(--ink-floor)), rgb(255 255 255 / var(--ink-floor)));
   mask-mode: luminance;
   mask-size: max(24rem, 250%) auto;
   mask-position: var(--grain-x, 50%) var(--grain-y, 50%);

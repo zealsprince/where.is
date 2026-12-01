@@ -12,7 +12,7 @@ export const THEME_MAX_AGE = 365 * 24 * 60 * 60
 // The page's own colour, for the browser chrome around it. The same values as --paper by day and at night
 export const PAGE_COLORS: Record<Theme, string> = {
   light: '#f3ead8',
-  dark: '#1b1511',
+  dark: '#15100d',
 }
 
 // The switch writes the cookie itself, so changing theme never waits on the server. The same cookie the /theme

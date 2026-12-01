@@ -122,7 +122,7 @@
       width: 4.4em;
       height: 3.2em;
       color: var(--ink);
-      opacity: 0.8;
+      opacity: var(--cancel);
       mix-blend-mode: var(--ink-blend);
       pointer-events: none;
       translate: 0 -50%;
