@@ -63,6 +63,7 @@ export const load: PageServerLoad = ({ locals }) => {
       endDate: trips.endDate,
       ink: trips.ink,
       stamp: trips.stamp,
+      mode: trips.mode,
     })
       .from(trips)
       .where(tripVisibleTo(user))

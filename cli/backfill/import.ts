@@ -71,6 +71,11 @@ export async function importDraft(draft: Draft, replacing: boolean, options: Run
     ? existing.visibility
     : draft.visibility
 
+  // The look is only ever picked on the site, and a mode the draft doesn't name stays as it is there
+  const kept = (key: string) => typeof existing?.[key] === 'string'
+    ? existing[key]
+    : null
+
   await send({
     method: 'PUT',
     path,
@@ -80,6 +85,9 @@ export async function importDraft(draft: Draft, replacing: boolean, options: Run
       startDate: draft.startDate,
       endDate: draft.endDate,
       visibility,
+      ink: kept('ink'),
+      stamp: kept('stamp'),
+      mode: draft.mode ?? kept('mode'),
       notify: false,
     },
   }, 'saving the trip', options)
@@ -100,6 +108,7 @@ export async function importDraft(draft: Draft, replacing: boolean, options: Run
       lng: stop.lng,
       arriveOn: stop.arriveOn,
       departOn: stop.departOn,
+      arrivedBy: stop.arrivedBy,
       note: stop.note,
     })),
     add: `${path}/stops`,

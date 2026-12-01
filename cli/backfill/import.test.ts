@@ -13,6 +13,7 @@ const DRAFT: Draft = {
   startDate: '2024-10-11',
   endDate: '2024-10-20',
   visibility: 'private',
+  mode: null,
   stops: [
     {
       name: 'Kraków',
@@ -21,6 +22,7 @@ const DRAFT: Draft = {
       lng: 19.94,
       arriveOn: '2024-10-12',
       departOn: null,
+      arrivedBy: null,
       note: null,
     },
     {
@@ -30,6 +32,7 @@ const DRAFT: Draft = {
       lng: 21.01,
       arriveOn: null,
       departOn: '2024-10-20',
+      arrivedBy: 'train',
       note: null,
     },
   ],
@@ -41,12 +44,13 @@ const DRAFT: Draft = {
 interface Existing {
   created?: boolean
   visibility?: string
+  look?: Record<string, string>
   stops?: number[]
   entries?: number[]
 }
 
 // Answers like the API would for one trip, and keeps each call as "METHOD /path" with its body
-function server({ created = false, visibility = 'guests', stops = [], entries = [] }: Existing = {}, failOn?: string) {
+function server({ created = false, visibility = 'guests', look = {}, stops = [], entries = [] }: Existing = {}, failOn?: string) {
   const calls: { call: string, body: unknown }[] = []
 
   const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
@@ -77,6 +81,7 @@ function server({ created = false, visibility = 'guests', stops = [], entries = 
       return respond(200, {
         id: 1,
         visibility,
+        ...look,
         stops: stops.map(id => ({ id })),
         entries: entries.map(id => ({ id })),
       })
@@ -109,6 +114,9 @@ describe('importDraft', () => {
       startDate: '2024-10-11',
       endDate: '2024-10-20',
       visibility: 'private',
+      ink: null,
+      stamp: null,
+      mode: null,
       notify: false,
     })
     expect(calls[2].body).toEqual({
@@ -118,9 +126,10 @@ describe('importDraft', () => {
       lng: 19.94,
       arriveOn: '2024-10-12',
       departOn: null,
+      arrivedBy: null,
       note: null,
     })
-    expect(calls[3].body).toMatchObject({ name: 'Warsaw', departOn: '2024-10-20' })
+    expect(calls[3].body).toMatchObject({ name: 'Warsaw', departOn: '2024-10-20', arrivedBy: 'train' })
   })
 
   it('gives a new trip the draft\'s visibility', async () => {
@@ -139,6 +148,18 @@ describe('importDraft', () => {
       call: 'PUT /trips/poland-2024',
       body: expect.objectContaining({ visibility: 'public', notify: false }),
     })
+  })
+
+  it('keeps the look and mode an existing trip has, unless the draft names a mode', async () => {
+    const look = { ink: 'teal', stamp: 'hex', mode: 'road' }
+
+    const kept = server({ look })
+    await importDraft(DRAFT, false, kept.options)
+    expect(kept.calls[1].body).toMatchObject(look)
+
+    const named = server({ look })
+    await importDraft({ ...DRAFT, mode: 'train' }, false, named.options)
+    expect(named.calls[1].body).toMatchObject({ ink: 'teal', stamp: 'hex', mode: 'train' })
   })
 
   it('leaves existing stops alone without --replace-stops', async () => {

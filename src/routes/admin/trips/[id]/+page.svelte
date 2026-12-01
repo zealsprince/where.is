@@ -4,7 +4,7 @@
   import Stamp from '#lib/components/Stamp.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { INK_NAMES, STAMP_SHAPES, tripLook } from '#lib/look.ts'
+  import { INK_NAMES, isMode, MODES, STAMP_SHAPES, tripLook } from '#lib/look.ts'
   import { photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data, form }: PageProps = $props()
@@ -24,7 +24,8 @@
   // The pickers start on what's stored and the proof under them follows as I click, before anything is saved
   let ink = $derived(failed('trip')?.ink ?? data.trip.ink ?? '')
   let stamp = $derived(failed('trip')?.stamp ?? data.trip.stamp ?? '')
-  const look = $derived(tripLook({ id: data.trip.id, ink, stamp }))
+  let mode = $derived(failed('trip')?.mode ?? data.trip.mode ?? '')
+  const look = $derived(tripLook({ id: data.trip.id, ink, stamp, mode }))
 
   function confirmDelete(event: SubmitEvent) {
     // eslint-disable-next-line no-alert -- a native prompt is enough to guard the cascade
@@ -63,7 +64,7 @@
   {/if}
 {/snippet}
 
-{#snippet stopFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, arriveOn?: string | null, departOn?: string | null, note?: string | null })}
+{#snippet stopFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, arriveOn?: string | null, departOn?: string | null, arrivedBy?: string | null, note?: string | null })}
   <label>
     {t('admin.trips.fields.name')}
     <input name="name" required value={values.name ?? ''} />
@@ -87,6 +88,15 @@
   <label>
     {t('admin.trips.fields.departOn')}
     <input name="departOn" type="date" value={values.departOn ?? ''} />
+  </label>
+  <label>
+    {t('admin.trips.fields.arrivedBy')}
+    <select name="arrivedBy">
+      <option value="" selected={!values.arrivedBy}>{t('admin.trips.modeNone')}</option>
+      {#each MODES as option (option)}
+        <option value={option} selected={option === values.arrivedBy}>{t(`look.modes.${option}`)}</option>
+      {/each}
+    </select>
   </label>
   <label>
     {t('admin.trips.fields.note')}
@@ -340,8 +350,23 @@
           </label>
         {/each}
       </fieldset>
+      <fieldset class="look">
+        <legend>{t('admin.trips.fields.mode')}</legend>
+        <label class="swatch">
+          <input type="radio" name="mode" value="" bind:group={mode} />
+          <span class="auto">{t('admin.trips.modeNone')}</span>
+        </label>
+        {#each MODES as option (option)}
+          <label class="swatch">
+            <input type="radio" name="mode" value={option} bind:group={mode} />
+            <span class="auto">{t(`look.modes.${option}`)}</span>
+          </label>
+        {/each}
+      </fieldset>
       <div class="proof">
-        <TripStamp title={data.trip.title} startDate={data.trip.startDate} endDate={data.trip.endDate} shape={look.stamp} color={look.color} tilt={-3} />
+        <TripStamp title={data.trip.title} startDate={data.trip.startDate} endDate={data.trip.endDate} shape={look.stamp} color={look.color} mode={isMode(mode)
+          ? mode
+          : null} tilt={-3} />
       </div>
       {@render status('trip')}
       <button type="submit">{t('admin.trips.save')}</button>

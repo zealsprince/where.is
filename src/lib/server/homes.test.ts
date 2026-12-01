@@ -2,7 +2,7 @@ import type { MessageKey } from '#lib/i18n/index.ts'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
-import { createHome, deleteHome, homeOn, listHomes, updateHome } from './homes.ts'
+import { createHome, deleteHome, homeIn, homeOn, listHomes, updateHome } from './homes.ts'
 import { ValidationError } from './trips.ts'
 
 let db: ReturnType<typeof createDb>
@@ -59,6 +59,12 @@ describe('homes', () => {
     expect(homeOn(db, '2024-06-01')?.name).toBe('Calgary')
     expect(homeOn(db, '2026-11-29')?.name).toBe('Calgary')
     expect(listHomes(db).map(home => home.name)).toEqual(['Lisbon', 'Calgary', 'Bremen'])
+
+    // The same answers from a list already read
+    const moves = listHomes(db)
+    expect(homeIn(moves, '2018-01-01')).toBeUndefined()
+    expect(homeIn(moves, '2023-12-31')?.name).toBe('Bremen')
+    expect(homeIn(moves, '2026-11-29')?.name).toBe('Calgary')
   })
 
   it('edits and removes', () => {

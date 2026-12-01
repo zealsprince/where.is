@@ -13,12 +13,12 @@ import { db } from '#lib/server/db/index.ts'
 import { stops, trips } from '#lib/server/db/schema.ts'
 import { findDestination, visibleDestinations } from '#lib/server/destinations.ts'
 import { attempt, fields } from '#lib/server/form.ts'
-import { homeOn } from '#lib/server/homes.ts'
+import { homeIn, homeOn, listHomes } from '#lib/server/homes.ts'
 import { latestPing } from '#lib/server/pings.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
 import { tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
-import { whereabouts } from '#lib/server/whereabouts.ts'
+import { coarse, whereabouts } from '#lib/server/whereabouts.ts'
 
 const MAX_COUNTRIES = 3
 
@@ -44,6 +44,7 @@ export const load: PageServerLoad = ({ locals }) => {
     position: stops.position,
     arriveOn: stops.arriveOn,
     departOn: stops.departOn,
+    arrivedBy: stops.arrivedBy,
   })
     .from(stops)
     .innerJoin(trips, eq(trips.id, stops.tripId))
@@ -76,10 +77,34 @@ export const load: PageServerLoad = ({ locals }) => {
   const now = new Date()
   const day = today(now)
   const stopsOf = (trip: { id: number }) => stopsByTrip.get(trip.id) ?? []
+
+  // The dashed legs out from home and back. Home is only ever told to people who are signed in, and as coarsely as
+  // the at home line has it. The way back waits until the trip is over
+  const moves = locals.user
+    ? listHomes(db)
+    : []
+  const placed = (day: string | null) => {
+    const home = day === null
+      ? undefined
+      : homeIn(moves, day)
+    return home && home.lat !== null && home.lng !== null
+      ? {
+          lat: coarse(home.lat)!,
+          lng: coarse(home.lng)!,
+        }
+      : null
+  }
+
   const listed = visibleTrips.map(trip => ({
     ...trip,
     countries: countries.get(trip.id) ?? [],
     stops: stopsOf(trip),
+    homes: {
+      from: placed(trip.startDate),
+      to: trip.endDate && trip.endDate < day
+        ? placed(trip.endDate)
+        : null,
+    },
   }))
   const phases = byPhase(listed, day, stopsOf)
 

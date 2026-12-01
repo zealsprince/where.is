@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ResolvedPathname } from '$app/types'
+  import type { Mode } from '#lib/look.ts'
   import Flag from '#lib/components/Flag.svelte'
   import Mark from '#lib/components/postal/Mark.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
@@ -26,6 +27,7 @@
     endDate: string | null
     ink?: string | null
     stamp?: string | null
+    mode?: Mode | null
   }
 
   interface Props {
@@ -117,7 +119,7 @@
             <a href={href(trip)} data-sveltekit-reset={stay
               ? 'false'
               : undefined}>
-              <TripStamp title={trip.title} startDate={trip.startDate} endDate={trip.endDate} shape={look.stamp} color={look.color} tilt={tilts[index % tilts.length]} />
+              <TripStamp title={trip.title} startDate={trip.startDate} endDate={trip.endDate} shape={look.stamp} color={look.color} mode={trip.mode} tilt={tilts[index % tilts.length]} />
             </a>
           </li>
         {/each}

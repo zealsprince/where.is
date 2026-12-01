@@ -58,6 +58,12 @@ export const en = {
       ochre: 'Ochre',
       sepia: 'Sepia',
     },
+    modes: {
+      flight: 'By plane',
+      train: 'By train',
+      road: 'Road trip',
+      ship: 'By ship',
+    },
     stamps: {
       entry: 'Entry stamp',
       round: 'Round',
@@ -276,7 +282,10 @@ export const en = {
         dayTripDate: 'Date (optional)',
         ink: 'Ink',
         stamp: 'Passport stamp',
+        mode: 'How I got there',
+        arrivedBy: 'Got here by (if not the trip\'s way)',
       },
+      modeNone: 'Not set',
       visibility: {
         public: 'Public',
         guests: 'Guests',
@@ -489,6 +498,7 @@ export const en = {
     homeNotFound: 'I couldn\'t find that home.',
     invalidInk: 'That ink isn\'t in the drawer.',
     invalidStamp: 'There\'s no stamp of that shape.',
+    invalidMode: 'That isn\'t a way to travel I know.',
     suggestionTooLong: 'Just the place, in a few words.',
     tooManySuggestions: 'That\'s plenty for me to think about. Give me a while to answer.',
     suggestionNotFound: 'I couldn\'t find that suggestion.',

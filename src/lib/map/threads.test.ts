@@ -15,6 +15,72 @@ function stop(id: number, position: number, lat: number, lng: number, tripId = 1
 }
 
 describe('buildThreads', () => {
+  it('gives a leg the way I arrived at its far end', () => {
+    const threads = buildThreads([
+      {
+        ...stop(1, 1, 50, 20),
+        mode: 'flight' as const,
+      },
+      {
+        ...stop(2, 2, 52, 21),
+        mode: 'train' as const,
+      },
+    ], [])
+
+    expect(threads.map(thread => thread.mode)).toEqual(['train'])
+  })
+
+  it('ties home to the first stop and the last stop back home', () => {
+    const threads = buildThreads([
+      {
+        ...stop(1, 1, 50, 20),
+        mode: 'flight' as const,
+      },
+      stop(2, 2, 52, 21),
+    ], [], [
+      {
+        tripId: 1,
+        from: { lat: 51, lng: -114 },
+        to: { lat: 53.5, lng: 8.3 },
+        mode: 'train',
+      },
+    ])
+
+    expect(threads.filter(thread => thread.kind === 'home')).toEqual([
+      {
+        kind: 'home',
+        tripId: 1,
+        from: { lat: 51, lng: -114 },
+        to: { lat: 50, lng: 20 },
+        mode: 'flight',
+      },
+      {
+        kind: 'home',
+        tripId: 1,
+        from: { lat: 52, lng: 21 },
+        to: { lat: 53.5, lng: 8.3 },
+        mode: 'train',
+      },
+    ])
+  })
+
+  it('draws no home leg for a trip with no home on file, or one that isn\'t over', () => {
+    const threads = buildThreads([
+      stop(1, 1, 50, 20),
+      stop(2, 2, 52, 21),
+      stop(3, 1, 10, 10, 2),
+    ], [], [
+      { tripId: 1, from: null, to: null },
+      {
+        tripId: 9,
+        from: { lat: 1, lng: 1 },
+        to: null,
+      },
+    ])
+
+    expect(threads.every(thread => thread.kind === 'route')).toBe(true)
+  })
+
   it('ties consecutive stops of each trip, in position order', () => {
     const threads = buildThreads([
       stop(2, 2, 40, -8),
@@ -144,7 +210,7 @@ describe('threadPhysics', () => {
 
 describe('drawThreads', () => {
   function recorder() {
-    const strokes: { style: string, width: number, alpha: number }[] = []
+    const strokes: { style: string, width: number, alpha: number, dash?: number[] }[] = []
     const ctx = {
       canvas: { width: 200, height: 100 },
       strokeStyle: '',
@@ -163,8 +229,19 @@ describe('drawThreads', () => {
       moveTo() {},
       lineTo() {},
       quadraticCurveTo() {},
+      dash: [] as number[],
+      setLineDash(dash: number[]) {
+        this.dash = dash
+      },
       stroke() {
-        strokes.push({ style: this.strokeStyle, width: this.lineWidth, alpha: this.globalAlpha })
+        strokes.push({
+          style: this.strokeStyle,
+          width: this.lineWidth,
+          alpha: this.globalAlpha,
+          ...this.dash.length
+            ? { dash: this.dash }
+            : {},
+        })
       },
     }
     return { ctx, strokes }
@@ -187,6 +264,80 @@ describe('drawThreads', () => {
     expect(strokes).toEqual([
       { style: 'sepia', width: 1.2, alpha: 0.75 },
       { style: 'ink', width: 2, alpha: 0.2 },
+      { style: 'red', width: 2, alpha: 1 },
+    ])
+  })
+
+  const palette = {
+    route: 'red',
+    shadow: 'ink',
+    daytrip: 'sepia',
+    paper: 'paper',
+  }
+  const rope = (): Rope => createRope({ x: 0, y: 0 }, { x: 100, y: 0 })
+
+  it('dashes home legs under the routes and stops dashing after them', () => {
+    const { ctx, strokes } = recorder()
+    drawThreads(ctx as unknown as CanvasRenderingContext2D, [
+      {
+        kind: 'route',
+        rope: rope(),
+      },
+      {
+        kind: 'home',
+        rope: rope(),
+        color: 'teal',
+      },
+    ], palette, 1)
+
+    expect(strokes[0]).toEqual({
+      style: 'teal',
+      width: 1.4,
+      alpha: 0.6,
+      dash: [5, 5],
+    })
+    expect(strokes.slice(1).every(stroke => !stroke.dash)).toBe(true)
+  })
+
+  it('lays sleepers over a train and hollows a road with paper', () => {
+    const train = recorder()
+    drawThreads(train.ctx as unknown as CanvasRenderingContext2D, [
+      {
+        kind: 'route',
+        rope: rope(),
+        mode: 'train',
+      },
+    ], palette, 1)
+    expect(train.strokes.slice(1)).toEqual([
+      { style: 'red', width: 2, alpha: 1 },
+      { style: 'red', width: 1, alpha: 1 },
+    ])
+
+    const road = recorder()
+    drawThreads(road.ctx as unknown as CanvasRenderingContext2D, [
+      {
+        kind: 'route',
+        rope: rope(),
+        mode: 'road',
+      },
+    ], palette, 1)
+    expect(road.strokes.slice(1)).toEqual([
+      { style: 'red', width: 3.6, alpha: 1 },
+      { style: 'paper', width: 1.1, alpha: 1 },
+    ])
+  })
+
+  it('draws a ship as one wavy stroke', () => {
+    const { ctx, strokes } = recorder()
+    drawThreads(ctx as unknown as CanvasRenderingContext2D, [
+      {
+        kind: 'route',
+        rope: rope(),
+        mode: 'ship',
+      },
+    ], palette, 1)
+
+    expect(strokes.slice(1)).toEqual([
       { style: 'red', width: 2, alpha: 1 },
     ])
   })

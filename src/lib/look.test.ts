@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { DATE_EDGES, dateMark, INK_NAMES, inkColor, INKS, POSTMARKS, STAMP_SHAPES, tripLook } from './look.ts'
 
 describe('tripLook', () => {
+  it('keeps the airplane stamp for flights and skips it for a trip that went another way', () => {
+    // Id 9 is the first after 0 to land on the entry stamp
+    expect(STAMP_SHAPES[9 % STAMP_SHAPES.length]).toBe('entry')
+
+    expect(tripLook({ id: 9 }).stamp).toBe('entry')
+    expect(tripLook({ id: 9, mode: 'flight' }).stamp).toBe('entry')
+    expect(tripLook({ id: 9, mode: 'train' }).stamp).toBe(STAMP_SHAPES[1])
+    expect(tripLook({ id: 9, mode: 'road', stamp: 'entry' }).stamp).toBe('entry')
+  })
+
   it('uses what the trip says', () => {
     expect(tripLook({ id: 1, ink: 'plum', stamp: 'hex' })).toEqual({
       ...dateMark(1),

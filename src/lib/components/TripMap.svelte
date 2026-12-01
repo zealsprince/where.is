@@ -2,18 +2,20 @@
   import type { Marker as MapLibreMarker } from 'maplibre-gl'
   import type { Attachment } from 'svelte/attachments'
   import type { DayTripRoute, Marker, Pin, SomedayPin } from '#lib/map/bounds.ts'
+  import type { Strengths } from '#lib/map/emphasis.ts'
   import type { KeptMap } from '#lib/map/keep.ts'
   import type { ThreadOverlay } from '#lib/map/overlay.ts'
   import type { PinKind, PinTarget } from '#lib/map/pins.ts'
   import type { ScreenPoint } from '#lib/map/rope.ts'
   import type { Rect } from '#lib/map/sketch.ts'
-  import type { ThreadPalette } from '#lib/map/threads.ts'
+  import type { ThreadPalette, TripHome } from '#lib/map/threads.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
   import { mount, unmount, untrack } from 'svelte'
   import Compass from '#lib/components/postal/Compass.svelte'
   import PushPin from '#lib/components/PushPin.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { boundsFor, groupByTrip } from '#lib/map/bounds.ts'
+  import { SMALL_BELOW, strengthOf, tripStrengths } from '#lib/map/emphasis.ts'
   import { keepMap, takeMap } from '#lib/map/keep.ts'
   import { threadOverlay } from '#lib/map/overlay.ts'
   import { tiltFor } from '#lib/map/pins.ts'
@@ -25,6 +27,8 @@
     stops: Pin[]
     markers?: Marker[]
     dayTrips?: DayTripRoute[]
+    /** Where each trip left from and came back to, for the dashed legs. Left out, there are none */
+    homes?: TripHome[]
     someday?: SomedayPin[]
     interactive?: boolean
     letPageScroll?: boolean
@@ -33,6 +37,8 @@
     reserveLeft?: number
     /** The trip the map looks at: its pins are framed and the others fade. Null shows them all */
     focus?: number | null
+    /** How strongly each trip shows when nothing is in focus, from 0 to 1. A trip left out shows in full */
+    emphasis?: Strengths
     /** A point to go and look at. Hand over a new object each time, the same point twice in a row included */
     spot?: { lat: number, lng: number } | null
     /** Makes the pins clickable. They stay out of the tab order, so whatever lists the same places has to offer the same choice */
@@ -54,7 +60,7 @@
     color?: string
   }
 
-  const { stops, markers = [], dayTrips = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, spot = null, onselect, class: className = '', labelLocale }: Props = $props()
+  const { stops, markers = [], dayTrips = [], homes = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
   const NOW = '★'
@@ -114,7 +120,7 @@
     ...pin,
     tilt: tiltFor(index),
   })))
-  const threads = $derived(buildThreads(stops, dayTrips))
+  const threads = $derived(buildThreads(stops, dayTrips, homes))
   // Everything the live map draws, as text. A reload that brings the same places back hands over new objects,
   // and comparing what they say keeps that from setting the map up again
   const drawn = $derived(JSON.stringify([pins, threads]))
@@ -126,6 +132,7 @@
       route: styles.getPropertyValue('--stamp').trim() || '#b5402f',
       shadow: styles.getPropertyValue('--shade').trim() || '#1f3a5f',
       daytrip: styles.getPropertyValue('--sepia').trim() || '#6b4f3a',
+      paper: styles.getPropertyValue('--paper').trim() || '#f3ead8',
       ink: color => cssColor(styles, color),
     }
   }
@@ -137,10 +144,12 @@
   // What the live map hands back once it's built, for the effect that follows the focus and the reserves
   interface Stage {
     frame: (trip: number | null, bottom: number, left: number, animate: boolean) => void
-    highlight: (trip: number | null) => void
+    highlight: (strengths: Strengths) => void
     goTo: (point: { lat: number, lng: number }, bottom: number, left: number) => void
   }
   let stage = $state.raw<Stage>()
+  // The sketch's string, for the same reason
+  let sketchLayer = $state.raw<ThreadOverlay>()
 
   // More room on top, where the pin heads stand above their points
   function fitPadding(bottom: number, left: number) {
@@ -159,8 +168,27 @@
     return [(beside - right) / 2, (top - below) / 2]
   }
 
+  // A trip in focus outranks whatever the page asked for
+  const strengths = $derived(focus === null
+    ? emphasis ?? new Map<number, number>()
+    : tripStrengths({
+        order: groupByTrip(stops).map(group => group[0].tripId!),
+        focus,
+      }))
+
   // The check-in keeps its colour whatever is in focus, it's where I am and not part of any one trip's line
-  const faded = (pin: MapPin, trip: number | null) => trip !== null && pin.kind !== 'now' && pin.target.tripId !== trip
+  const pinStrength = (pin: MapPin, of: Strengths) => pin.kind === 'now'
+    ? 1
+    : strengthOf(of, pin.target.tripId)
+
+  // Faint trips step back and their pins shrink to a dot at the needle, so only the trips I'm looking at carry numbers
+  function dim(element: HTMLElement, strength: number) {
+    element.style.opacity = strength < 1
+      ? String(Math.max(strength, 0.3))
+      : ''
+    element.classList.toggle('faded', strength < 1)
+    element.classList.toggle('small', strength < SMALL_BELOW)
+  }
 
   const inFocus = (trip: number | null) => trip === null
     ? pins
@@ -347,10 +375,10 @@
             animate: !reducedMotion(),
           })
         },
-        highlight(trip) {
-          threadLayer.focus(trip)
+        highlight(of) {
+          threadLayer.emphasize(of)
           for (const [index, pin] of points.entries())
-            elements[index].classList.toggle('faded', faded(pin, trip))
+            dim(elements[index], pinStrength(pin, of))
         },
         frame(trip, bottom, left, animate) {
           const shown = inFocus(trip)
@@ -405,9 +433,14 @@
     if (!built)
       return
 
-    built.highlight(trip)
     built.frame(trip, bottom, left, framed === built)
     framed = built
+  })
+
+  // On its own, so scrolling the list only repaints and never moves the map
+  $effect(() => {
+    const of = strengths
+    stage?.highlight(of)
   })
 
   // Declared after the framing above, so a spot asked for along with a new focus has the last word
@@ -516,7 +549,6 @@
       return
     const points = inFrame
     const inset = padding
-    const trip = focus
     let cached = { width: -1, height: -1, project }
     const overlay = threadOverlay({
       target: element,
@@ -538,13 +570,20 @@
       palette: threadPalette(element),
       reducedMotion: reducedMotion(),
     })
-    overlay.focus(trip)
+    overlay.emphasize(untrack(() => strengths))
+    sketchLayer = overlay
     const unwatch = watchTheme(() => overlay.repaint(threadPalette(element)))
 
     return () => {
       unwatch()
       overlay.destroy()
+      sketchLayer = undefined
     }
+  })
+
+  $effect(() => {
+    const of = strengths
+    sketchLayer?.emphasize(of)
   })
 </script>
 
@@ -558,7 +597,10 @@
         {#each pins as pin, index (pin.key)}
           {@const spot = at(anchors[index])}
           {@const label = labels[index]}
-          <li class:faded={faded(pin, focus)}>
+          {@const strength = pinStrength(pin, strengths)}
+          <li class:faded={strength < 1} class:small={strength < SMALL_BELOW} style:opacity={strength < 1
+            ? Math.max(strength, 0.3)
+            : null}>
             <span class="spot" class:clickable={Boolean(onselect)} style:left={spot.left} style:top={spot.top} title={pin.title} {@attach clickable(pin.target)}>
               <PushPin kind={pin.kind} text={pin.text} tilt={pin.tilt} color={pin.color} />
             </span>
@@ -635,8 +677,19 @@
   // Pins of the trips that aren't in focus step back, on the live map and on the sketch
   .faded,
   .map :global(.trip-marker.faded) {
-    opacity: 0.35;
     filter: saturate(0.5);
+  }
+
+  // The push pin is a zero-size box at its needle tip, so scaling from its corner keeps the point where it was
+  .small :global(.push-pin),
+  .map :global(.trip-marker.small .push-pin) {
+    transform: scale(0.45);
+    transform-origin: 0 0;
+  }
+
+  .map :global(.trip-marker .push-pin),
+  .board :global(.push-pin) {
+    transition: transform 200ms ease-out;
   }
 
   .map :global(.trip-marker) {

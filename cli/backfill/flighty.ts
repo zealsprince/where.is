@@ -290,6 +290,7 @@ function stopAt(code: string, arriveOn: string | null, departOn: string | null):
     lng,
     arriveOn,
     departOn,
+    arrivedBy: null,
     note: null,
   }
 }
@@ -304,6 +305,7 @@ function finish(trip: OpenTrip, endDate: string | null): Draft {
     startDate: trip.startDate,
     endDate,
     visibility: 'private',
+    mode: 'flight',
     stops: trip.stops,
     entries: [],
     sources: { flights: trip.flights },

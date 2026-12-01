@@ -48,6 +48,7 @@ const TRIP_FIELDS = [
   'visibility',
   'ink',
   'stamp',
+  'mode',
 ] as const
 const STOP_FIELDS = [
   'name',
@@ -56,6 +57,7 @@ const STOP_FIELDS = [
   'lng',
   'arriveOn',
   'departOn',
+  'arrivedBy',
   'note',
 ] as const
 const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body'] as const

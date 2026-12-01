@@ -2,7 +2,7 @@ import type { MessageKey } from '#lib/i18n/index.ts'
 import type { Db } from './db/client.ts'
 import type { JournalEntry, Stop, Trip } from './db/schema.ts'
 import { and, asc, desc, eq, gt, lt, max } from 'drizzle-orm'
-import { INK_NAMES, STAMP_SHAPES } from '#lib/look.ts'
+import { INK_NAMES, MODES, STAMP_SHAPES } from '#lib/look.ts'
 import { journalEntries, stops, trips } from './db/schema.ts'
 import { slugify, uniqueSlug } from './slug.ts'
 
@@ -26,6 +26,7 @@ export interface TripInput {
   visibility?: Field
   ink?: Field
   stamp?: Field
+  mode?: Field
 }
 
 export interface StopInput {
@@ -35,6 +36,7 @@ export interface StopInput {
   lng?: Field | number
   arriveOn?: Field
   departOn?: Field
+  arrivedBy?: Field
   note?: Field
 }
 
@@ -113,6 +115,7 @@ function tripValues(input: TripInput) {
     visibility: visibility as Trip['visibility'],
     ink: choice(input.ink, INK_NAMES, 'errors.invalidInk'),
     stamp: choice(input.stamp, STAMP_SHAPES, 'errors.invalidStamp'),
+    mode: choice(input.mode, MODES, 'errors.invalidMode'),
   }
 }
 
@@ -133,6 +136,7 @@ function stopValues(input: StopInput) {
     lng,
     arriveOn,
     departOn,
+    arrivedBy: choice(input.arrivedBy, MODES, 'errors.invalidMode'),
     note: optional(input.note),
   }
 }

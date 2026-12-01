@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { StampShape } from '#lib/look.ts'
+  import type { Mode, StampShape } from '#lib/look.ts'
+  import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
   import PassportStamp from '#lib/components/postal/PassportStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { inked } from '#lib/ink.ts'
@@ -11,11 +12,16 @@
     shape: StampShape
     /** The trip's ink as a CSS colour */
     color: string
+    /** How I got there, struck where a star would otherwise go. The traced entry stamp has its airplane already */
+    mode?: Mode | null
     tilt?: number
     class?: string
   }
 
-  const { title, startDate, endDate, shape, color, tilt = 0, class: className = '' }: Props = $props()
+  const { title, startDate, endDate, shape, color, mode = null, tilt = 0, class: className = '' }: Props = $props()
+  const glyph = $derived(shape === 'entry'
+    ? null
+    : mode)
   const { formatDate, formatDateRange } = useI18n()
 
   // The tall stamps carry the arrival over the name and the departure under it, the wide ones have room for the range on one line
@@ -58,7 +64,9 @@
         <circle cx="100" cy="100" r="95" stroke-width="7" />
         <circle cx="100" cy="100" r="84" stroke-width="2" />
         <path d="M23 68H177M23 132H177" stroke-width="2" />
-        {@render star(100, 30, 0.9)}
+        {#if !glyph}
+          {@render star(100, 30, 0.9)}
+        {/if}
         {@render star(100, 172, 0.9)}
       {:else if shape === 'hex'}
         <polygon points="60,4 180,4 236,104 180,204 60,204 4,104" stroke-width="7" stroke-linejoin="round" />
@@ -68,7 +76,9 @@
         <ellipse cx="130" cy="85" rx="126" ry="81" stroke-width="7" />
         <ellipse cx="130" cy="85" rx="115" ry="70" stroke-width="2" />
         <path d="M44 93H216" stroke-width="2" stroke-dasharray="7 5" />
-        {@render star(130, 30, 0.8)}
+        {#if !glyph}
+          {@render star(130, 30, 0.8)}
+        {/if}
         {@render star(130, 143, 0.8)}
       {:else if shape === 'octagon'}
         <polygon points="37,4 223,4 256,37 256,123 223,156 37,156 4,123 4,37" stroke-width="7" stroke-linejoin="round" />
@@ -81,18 +91,24 @@
         <path d="M52 16V134" stroke-width="2" stroke-dasharray="6 5" />
         <path d="M70 89H250" stroke-width="2" />
         {@render star(29, 42, 0.6)}
-        {@render star(29, 75)}
+        {#if !glyph}
+          {@render star(29, 75)}
+        {/if}
         {@render star(29, 108, 0.6)}
       {:else if shape === 'arch'}
         <path d="M4 196V104A106 100 0 0 1 216 104V196Z" stroke-width="7" stroke-linejoin="round" />
         <path d="M14 186V104A96 90 0 0 1 206 104V186Z" stroke-width="2" />
         <path d="M26 80H194M26 144H194" stroke-width="2" />
-        {@render star(110, 36, 0.9)}
+        {#if !glyph}
+          {@render star(110, 36, 0.9)}
+        {/if}
       {:else if shape === 'scallop'}
         <path d={SCALLOPS} stroke-width="5" stroke-linejoin="round" />
         <circle cx="100" cy="100" r="74" stroke-width="2" />
         <path d="M34 70H166M34 130H166" stroke-width="2" />
-        {@render star(100, 38, 0.7)}
+        {#if !glyph}
+          {@render star(100, 38, 0.7)}
+        {/if}
         {@render star(100, 162, 0.7)}
       {:else}
         <rect x="3" y="3" width="254" height="144" stroke-width="7" />
@@ -106,6 +122,9 @@
     </svg>
   {/if}
 
+  {#if glyph}
+    <ModeGlyph mode={glyph} class="mode" />
+  {/if}
   {#if split}
     <span class="date start">{formatDate(startDate)}</span>
   {/if}
@@ -132,6 +151,16 @@
       height: auto;
       overflow: visible;
     }
+  }
+
+  // Seated by each shape below, in the same percentages as the text
+  .trip-stamp :global(.mode) {
+    position: absolute;
+    top: var(--glyph-y, 18%);
+    left: var(--glyph-x, 50%);
+    width: var(--glyph-size, 9%);
+    height: auto;
+    translate: -50% -50%;
   }
 
   // Placed in percentages of the frame, so the text keeps its seat at any size
@@ -184,6 +213,8 @@
 
   .round {
     --width: 9.5rem;
+    --glyph-y: 15%;
+    --glyph-size: 13%;
 
     .title {
       top: 50%;
@@ -203,6 +234,9 @@
 
   .hex {
     --width: 10.5rem;
+    --glyph-x: 10%;
+    --glyph-y: 50%;
+    --glyph-size: 10%;
 
     .title {
       top: 50%;
@@ -222,6 +256,8 @@
 
   .oval {
     --width: 14rem;
+    --glyph-y: 17.5%;
+    --glyph-size: 9%;
 
     .title {
       top: 38%;
@@ -236,6 +272,8 @@
 
   .box {
     --width: 13.5rem;
+    --glyph-y: 17%;
+    --glyph-size: 10%;
 
     .title {
       top: 36%;
@@ -250,6 +288,8 @@
 
   .octagon {
     --width: 13.5rem;
+    --glyph-y: 19%;
+    --glyph-size: 10%;
 
     .title {
       top: 36%;
@@ -265,6 +305,9 @@
   // The name and the dates share what's left of the ticket beside its stub
   .ticket {
     --width: 14.5rem;
+    --glyph-x: 10.7%;
+    --glyph-y: 50%;
+    --glyph-size: 9%;
 
     .title,
     .date {
@@ -284,6 +327,8 @@
 
   .arch {
     --width: 10.5rem;
+    --glyph-y: 18%;
+    --glyph-size: 12%;
 
     .title {
       top: 56%;
@@ -303,6 +348,8 @@
 
   .scallop {
     --width: 10rem;
+    --glyph-y: 19%;
+    --glyph-size: 11%;
 
     .title {
       top: 50%;

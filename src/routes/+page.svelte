@@ -1,23 +1,27 @@
 <script lang="ts">
   import type { ResolvedPathname } from '$app/types'
+  import type { Attachment } from 'svelte/attachments'
   import type { Marker, Pin } from '#lib/map/bounds.ts'
   import type { PinTarget } from '#lib/map/pins.ts'
+  import type { TripHome } from '#lib/map/threads.ts'
   import type { PageProps } from './$types'
   import { enhance } from '$app/forms'
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { onMount, tick } from 'svelte'
-  import { MediaQuery } from 'svelte/reactivity'
+  import { MediaQuery, SvelteSet } from 'svelte/reactivity'
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
   import Passport from '#lib/components/Passport.svelte'
+  import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { PHASES } from '#lib/itinerary.ts'
   import { tripLook } from '#lib/look.ts'
+  import { tripStrengths } from '#lib/map/emphasis.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
@@ -34,8 +38,8 @@
     }))
     .filter(group => group.trips.length))
 
-  // Every stop with coordinates, in its trip's ink
-  const pins = $derived(trips.flatMap(trip => trip.stops.flatMap(({ id, name, lat, lng, position }): Pin[] =>
+  // Every stop with coordinates, in its trip's ink and with the way I got there
+  const pins = $derived(trips.flatMap(trip => trip.stops.flatMap(({ id, name, lat, lng, position, arrivedBy }): Pin[] =>
     lat !== null && lng !== null
       ? [
           {
@@ -46,9 +50,18 @@
             lng,
             position,
             color: trip.look.color,
+            mode: arrivedBy ?? trip.mode ?? undefined,
           },
         ]
       : [])))
+
+  // Empty for a visitor, who isn't told where home is
+  const homes = $derived(trips.map((trip): TripHome => ({
+    tripId: trip.id,
+    from: trip.homes.from,
+    to: trip.homes.to,
+    mode: trip.mode ?? undefined,
+  })))
 
   const where = $derived(data.whereabouts)
 
@@ -90,6 +103,58 @@
   let open = $state(true)
   let drawer = $state<HTMLElement>()
   let body = $state<HTMLElement>()
+
+  // The cards on screen bring their trips forward on the map and the rest step back the further down the list they
+  // are. A card I point at or tab to has the map to itself until I leave it
+  const onScreen = new SvelteSet<number>()
+  let hovered = $state<number | null>(null)
+  let watcher = $state.raw<IntersectionObserver>()
+
+  $effect(() => {
+    // The drawer scrolls on its own when it's wide, the whole page does when it isn't
+    const root = wide.current
+      ? body
+      : null
+    if (root === undefined)
+      return
+
+    const next = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        const id = Number((target as HTMLElement).dataset.trip)
+        if (isIntersecting)
+          onScreen.add(id)
+        else
+          onScreen.delete(id)
+      }
+    }, { root, threshold: 0.5 })
+    watcher = next
+
+    return () => {
+      next.disconnect()
+      onScreen.clear()
+    }
+  })
+
+  function watched(id: number): Attachment<HTMLElement> {
+    return (node) => {
+      const observer = watcher
+      if (!observer)
+        return
+
+      node.dataset.trip = String(id)
+      observer.observe(node)
+      return () => {
+        observer.unobserve(node)
+        onScreen.delete(id)
+      }
+    }
+  }
+
+  const emphasis = $derived(tripStrengths({
+    order: trips.map(trip => trip.id),
+    hover: hovered,
+    inView: [...onScreen],
+  }))
   let drawerWidth = $state(0)
   // The card a pin pointed at, lit up for a moment
   let lit = $state<string>()
@@ -226,11 +291,13 @@
       stops={pins}
       {markers}
       dayTrips={data.dayTrips}
+      {homes}
       someday={data.somedayPins}
       letPageScroll={!wide.current}
       {reserveLeft}
       {reserveBottom}
       focus={selected?.id ?? null}
+      {emphasis}
       {spot}
       onselect={pick}
     />
@@ -281,7 +348,7 @@
           {/if}
 
           <div class="struck">
-            <TripStamp title={trip.title} startDate={trip.startDate} endDate={trip.endDate} shape={trip.look.stamp} color={trip.look.color} tilt={-4} />
+            <TripStamp title={trip.title} startDate={trip.startDate} endDate={trip.endDate} shape={trip.look.stamp} color={trip.look.color} mode={trip.mode} tilt={-4} />
           </div>
 
           {#if trip.phase !== 'past' || trip.visibility !== 'public'}
@@ -493,8 +560,22 @@
           <ul class="trips plain-list">
             {#each group.trips as trip (trip.id)}
               <li>
-                <a class="trip torn" href={tripHref(trip.slug)} data-sveltekit-reset="false">
-                  <h3><span class="pin" style:--trip={trip.look.color} aria-hidden="true"></span>{trip.title}</h3>
+                <a
+                  class="trip torn"
+                  href={tripHref(trip.slug)}
+                  data-sveltekit-reset="false"
+                  onpointerenter={() => hovered = trip.id}
+                  onpointerleave={() => hovered = null}
+                  onfocus={() => hovered = trip.id}
+                  onblur={() => hovered = null}
+                  {@attach watched(trip.id)}
+                >
+                  <h3>
+                    <span class="pin" style:--trip={trip.look.color} aria-hidden="true"></span>{trip.title}
+                    {#if trip.mode}
+                      <span class="card-mode" style:color={trip.look.color}><ModeGlyph mode={trip.mode} label={t(`look.modes.${trip.mode}`)} /></span>
+                    {/if}
+                  </h3>
                   {#if trip.summary}
                     <p class="summary">{trip.summary}</p>
                   {/if}
@@ -1120,6 +1201,15 @@
       -webkit-line-clamp: 2;
       line-clamp: 2;
     }
+  }
+
+  // Struck in the trip's ink after its name, small enough to read as part of the title
+  .card-mode {
+    flex: none;
+    margin-inline-start: auto;
+    font-size: 1.05rem;
+    line-height: 1;
+    opacity: 0.8;
   }
 
   // The head of the trip's pin, so a card and its pins on the map are one colour

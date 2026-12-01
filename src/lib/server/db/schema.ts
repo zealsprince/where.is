@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
-import { INK_NAMES, STAMP_SHAPES } from '../../look.ts'
+import { INK_NAMES, MODES, STAMP_SHAPES } from '../../look.ts'
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
 
@@ -17,6 +17,7 @@ export const trips = sqliteTable('trips', {
   // Both null until I pick them, and tripLook fills the gap from the id
   ink: text({ enum: INK_NAMES }),
   stamp: text({ enum: STAMP_SHAPES }),
+  mode: text({ enum: MODES }),
   createdAt: text().notNull().default(now),
   updatedAt: text().notNull().default(now),
 })
@@ -31,6 +32,8 @@ export const stops = sqliteTable('stops', {
   lng: real(),
   arriveOn: text(),
   departOn: text(),
+  // The leg that got me here, when it went differently from the trip's mode
+  arrivedBy: text({ enum: MODES }),
   note: text(),
 }, table => [
   index('stops_trip_position_idx').on(table.tripId, table.position),

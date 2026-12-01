@@ -85,6 +85,7 @@ const TRIP_FIELDS = [
   'visibility',
   'ink',
   'stamp',
+  'mode',
 ]
 const STOP_FIELDS = [
   'name',
@@ -93,6 +94,7 @@ const STOP_FIELDS = [
   'lng',
   'arriveOn',
   'departOn',
+  'arrivedBy',
   'note',
 ]
 const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body']
@@ -308,8 +310,8 @@ ${Object.values(COMMANDS).map(({ usage }) => `  ${usage}`).join('\n')}
   help
 
 Flags are the API fields in kebab-case:
-  trip     --title --slug --summary --start-date --end-date --visibility --ink --stamp
-  stop     --name --country --lat --lng --arrive-on --depart-on --note
+  trip     --title --slug --summary --start-date --end-date --visibility --ink --stamp --mode
+  stop     --name --country --lat --lng --arrive-on --depart-on --arrived-by --note
   entry    --date --title --stop-id --body
   photo    --caption --stop-id --visibility
   daytrip  --title --date --note

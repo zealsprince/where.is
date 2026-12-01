@@ -13,6 +13,7 @@ function sample(slug = 'porto-2024'): Draft {
     startDate: '2024-05-01',
     endDate: null,
     visibility: 'private',
+    mode: 'flight',
     stops: [
       {
         name: 'Porto',
@@ -21,6 +22,7 @@ function sample(slug = 'porto-2024'): Draft {
         lng: -8.611,
         arriveOn: '2024-05-01',
         departOn: null,
+        arrivedBy: null,
         note: null,
       },
     ],
@@ -88,6 +90,32 @@ describe('titleOf and slugOf', () => {
 describe('parseDraft', () => {
   it('reads back a draft it wrote', () => {
     expect(parseDraft(JSON.stringify(sample()))).toEqual(sample())
+  })
+
+  it('reads a draft from before modes as having none', () => {
+    const { mode: _mode, ...old } = sample()
+    const stops = old.stops.map(({ arrivedBy: _arrivedBy, ...stop }) => stop)
+
+    const draft = parseDraft(JSON.stringify({ ...old, stops }))
+
+    expect(draft.mode).toBeNull()
+    expect(draft.stops[0].arrivedBy).toBeNull()
+  })
+
+  it('refuses a mode it doesn\'t know', () => {
+    const stops = [
+      {
+        ...sample().stops[0],
+        arrivedBy: 'bike',
+      },
+    ]
+
+    expect(() => parseDraft(JSON.stringify({
+      ...sample(),
+      mode: 'teleport',
+      stops,
+    })))
+      .toThrow('mode must be flight, train, road, ship or null; stops[0].arrivedBy must be flight, train, road, ship or null')
   })
 
   it('lists every problem with its path', () => {

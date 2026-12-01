@@ -24,6 +24,8 @@ Dates are `YYYY-MM-DD`. `visibility` is `public`, `guests` or `private` and defa
 
 A trip's `ink` is `red`, `navy`, `green`, `plum`, `teal`, `ochre` or `sepia`, and its `stamp` is `entry`, `round`, `oval`, `box`, `hex`, `octagon`, `ticket`, `arch` or `scallop`. They colour the trip's stamps, pins and string and shape its passport stamp. Left out or `null`, the site picks both from the trip's id.
 
+A trip's `mode` is `flight`, `train`, `road` or `ship`: how I got there. It marks the passport stamp and styles every leg of the string. A stop's `arrivedBy` takes the same values and overrides the trip's mode for the leg into that stop. Both are optional.
+
 Path ids are positive integers. Anything else is a 404.
 
 ## Notifications
@@ -50,15 +52,15 @@ Errors are JSON:
 ### Trips
 
 - `GET /api/trips`: every trip as `id`, `slug`, `title`, `startDate`, `endDate`, `visibility`, `updatedAt`, newest start date first.
-- `POST /api/trips`: `title`, `startDate`, `endDate`, `summary`, `visibility`, `ink`, `stamp`, `slug`, `notify`. Without a `slug` it comes from the title.
+- `POST /api/trips`: `title`, `startDate`, `endDate`, `summary`, `visibility`, `ink`, `stamp`, `mode`, `slug`, `notify`. Without a `slug` it comes from the title.
 - `GET /api/trips/[slug]`: the trip with `stops` in order (each with its `dayTrips` and their `pins`), `entries` and `photos`.
-- `PUT /api/trips/[slug]`: `title`, `startDate`, `endDate`, `summary`, `visibility`, `ink`, `stamp`, `slug`, `notify`. Updates the trip with that slug, or creates it under that slug with a 201, so a script can run it again safely. A `slug` in the body is used in place of the path slug, so on an existing trip it renames it. The slug has to be lowercase letters, digits and single hyphens already.
+- `PUT /api/trips/[slug]`: `title`, `startDate`, `endDate`, `summary`, `visibility`, `ink`, `stamp`, `mode`, `slug`, `notify`. Updates the trip with that slug, or creates it under that slug with a 201, so a script can run it again safely. A `slug` in the body is used in place of the path slug, so on an existing trip it renames it. The slug has to be lowercase letters, digits and single hyphens already.
 - `PATCH /api/trips/[slug]`: the same fields as the PUT, `notify` included.
 - `DELETE /api/trips/[slug]`: the trip with everything in it, photo files and the pings tied to it included.
 
 ### Stops
 
-- `POST /api/trips/[slug]/stops`: `name`, `country`, `lat`, `lng`, `arriveOn`, `departOn`, `note`. Answers with `geocodeFailed`.
+- `POST /api/trips/[slug]/stops`: `name`, `country`, `lat`, `lng`, `arriveOn`, `departOn`, `arrivedBy`, `note`. Answers with `geocodeFailed`.
 - `PATCH /api/stops/[id]`: the same fields.
 - `DELETE /api/stops/[id]`
 - `POST /api/stops/[id]/move`: `direction`, either `up` or `down`.

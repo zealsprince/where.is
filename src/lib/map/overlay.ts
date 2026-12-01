@@ -1,5 +1,7 @@
+import type { Strengths } from './emphasis.ts'
 import type { Rope, ScreenPoint } from './rope.ts'
 import type { Thread, ThreadKind, ThreadPalette } from './threads.ts'
+import { strengthOf } from './emphasis.ts'
 import { createRope, distance, isSettled, restingShape, setAnchors, setRestLength, step } from './rope.ts'
 import { DAMPING, drawThreads, ITERATIONS, STEP_DT, SUBSTEPS, threadPhysics } from './threads.ts'
 
@@ -60,8 +62,8 @@ export function threadOverlay({ target, insert, threads, project, palette: first
   let carry = 0
   let moving = false
   let tailUntil = 0
-  // The trip the map is looking at, null for all of them
-  let focus: number | null = null
+  // How strongly each trip shows. Empty shows them all in full
+  let strengths: Strengths = new Map()
 
   function size() {
     dpr = window.devicePixelRatio || 1
@@ -94,7 +96,8 @@ export function threadOverlay({ target, insert, threads, project, palette: first
               kind,
               rope,
               color: inks[index],
-              faded: focus !== null && thread.tripId !== focus,
+              mode: thread.mode,
+              strength: strengthOf(strengths, thread.tripId),
             },
           ]
         : []), palette, dpr)
@@ -187,11 +190,9 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       wake()
     },
     redraw: wake,
-    // Fades every thread that isn't part of this trip. Nothing moved, so one repaint does it
-    focus(tripId: number | null) {
-      if (focus === tripId)
-        return
-      focus = tripId
+    // Brings some trips forward and lets the rest step back. Nothing moved, so one repaint does it
+    emphasize(next: Strengths) {
+      strengths = next
       draw()
     },
     // The theme changed under the canvas. Nothing moved, so one repaint in the new colours does it

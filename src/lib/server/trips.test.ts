@@ -129,6 +129,19 @@ describe('trips', () => {
     expectInvalid(() => createTrip(db, { title: 'x', startDate: '2026-01-01', stamp: 'star' }), 'errors.invalidStamp')
   })
 
+  it('keeps how I travelled on the trip and on a stop that went differently', () => {
+    const trip = createTrip(db, { title: 'Czechia', startDate: '2022-04-11', mode: 'train' })
+    expect(trip.mode).toBe('train')
+    expect(createTrip(db, { title: 'Porto', startDate: '2026-05-01' }).mode).toBeNull()
+
+    const ferry = addStop(db, trip.id, { name: 'Gdańsk', arrivedBy: 'ship' })
+    expect(ferry.arrivedBy).toBe('ship')
+    expect(addStop(db, trip.id, { name: 'Brno', arrivedBy: '' }).arrivedBy).toBeNull()
+
+    expectInvalid(() => createTrip(db, { title: 'x', startDate: '2026-01-01', mode: 'teleport' }), 'errors.invalidMode')
+    expectInvalid(() => addStop(db, trip.id, { name: 'x', arrivedBy: 'bike' }), 'errors.invalidMode')
+  })
+
   it('deletes with its stops and journal entries', () => {
     const trip = createTrip(db, { title: 'Gone', startDate: '2026-01-01' })
     addStop(db, trip.id, { name: 'A' })

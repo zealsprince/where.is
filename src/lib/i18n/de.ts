@@ -60,6 +60,12 @@ export const de: Messages = {
       ochre: 'Ocker',
       sepia: 'Sepia',
     },
+    modes: {
+      flight: 'Mit dem Flugzeug',
+      train: 'Mit dem Zug',
+      road: 'Roadtrip',
+      ship: 'Mit dem Schiff',
+    },
     stamps: {
       entry: 'Einreisestempel',
       round: 'Rund',
@@ -278,7 +284,10 @@ export const de: Messages = {
         dayTripDate: 'Datum (optional)',
         ink: 'Tinte',
         stamp: 'Passstempel',
+        mode: 'Wie ich hingekommen bin',
+        arrivedBy: 'Hierher per (falls anders als die Reise)',
       },
+      modeNone: 'Nicht gesetzt',
       visibility: {
         public: 'Öffentlich',
         guests: 'Gäste',
@@ -491,6 +500,7 @@ export const de: Messages = {
     homeNotFound: 'Dieses Zuhause hab ich nicht gefunden.',
     invalidInk: 'Diese Tinte ist nicht in der Schublade.',
     invalidStamp: 'Einen Stempel in dieser Form gibt es nicht.',
+    invalidMode: 'So zu reisen kenne ich nicht.',
     suggestionTooLong: 'Nur der Ort, in ein paar Worten.',
     tooManySuggestions: 'Das reicht mir erstmal zum Nachdenken. Gib mir etwas Zeit für eine Antwort.',
     suggestionNotFound: 'Diesen Vorschlag konnte ich nicht finden.',

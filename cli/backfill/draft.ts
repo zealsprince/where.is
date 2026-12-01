@@ -31,6 +31,10 @@ const date = check<string>('a date like 2026-05-01', isDate)
 const slug = check<string>('lowercase letters, digits and single hyphens', value => typeof value === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value))
 const visibility = check<'public' | 'guests' | 'private'>('public, guests or private', value => value === 'public' || value === 'guests' || value === 'private')
 
+// A copy of MODES in src/lib/look.ts, which the CLI can't import. Change both together.
+const MODES = ['flight', 'train', 'road', 'ship'] as const
+const mode = check<typeof MODES[number]>(MODES.join(', '), value => MODES.includes(value as typeof MODES[number]))
+
 function nullable<T>(inner: Check<T>): Check<T | null> {
   const wants = `${inner.wants} or null`
 
@@ -45,6 +49,13 @@ function nullable<T>(inner: Check<T>): Check<T | null> {
 
     return result
   }, { wants })
+}
+
+// Drafts written before a field existed leave it out, which reads the same as null
+function omittable<T>(inner: Check<T | null>): Check<T | null> {
+  return Object.assign((value: unknown, path: string, problems: string[]) => value === undefined
+    ? null
+    : inner(value, path, problems), { wants: inner.wants })
 }
 
 function list<T>(item: Check<T>): Check<T[]> {
@@ -66,8 +77,9 @@ function record<S extends Record<string, Check<unknown>>>(shape: S): Check<{ [K 
     }
 
     const fields = value as Record<string, unknown>
+    // Writing the result back is what turns a field an older draft leaves out into null
     for (const [key, field] of Object.entries(shape)) {
-      field(fields[key], path
+      fields[key] = field(fields[key], path
         ? `${path}.${key}`
         : key, problems)
     }
@@ -83,6 +95,7 @@ const DRAFT = record({
   startDate: date,
   endDate: nullable(date),
   visibility,
+  mode: omittable(nullable(mode)),
   stops: list(record({
     name: text,
     country: nullable(text),
@@ -90,6 +103,7 @@ const DRAFT = record({
     lng: nullable(number),
     arriveOn: nullable(date),
     departOn: nullable(date),
+    arrivedBy: omittable(nullable(mode)),
     note: nullable(text),
   })),
   entries: list(record({

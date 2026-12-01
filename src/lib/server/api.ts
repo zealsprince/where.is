@@ -25,6 +25,7 @@ export const TRIP_FIELDS = [
   'visibility',
   'ink',
   'stamp',
+  'mode',
 ] as const satisfies readonly (keyof TripInput)[]
 export const STOP_FIELDS = [
   'name',
@@ -33,6 +34,7 @@ export const STOP_FIELDS = [
   'lng',
   'arriveOn',
   'departOn',
+  'arrivedBy',
   'note',
 ] as const satisfies readonly (keyof StopInput)[]
 export const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body'] as const satisfies readonly (keyof JournalInput)[]

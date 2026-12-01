@@ -19,7 +19,7 @@
 
   const look = $derived(tripLook(data.trip))
 
-  const pins = $derived(data.stops.flatMap(({ id, name, lat, lng, position }): Pin[] =>
+  const pins = $derived(data.stops.flatMap(({ id, name, lat, lng, position, arrivedBy }): Pin[] =>
     lat !== null && lng !== null
       ? [
           {
@@ -29,6 +29,7 @@
             lng,
             position,
             color: look.color,
+            mode: arrivedBy ?? data.trip.mode ?? undefined,
           },
         ]
       : []))

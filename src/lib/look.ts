@@ -30,6 +30,13 @@ export const STAMP_SHAPES = [
 
 export type StampShape = typeof STAMP_SHAPES[number]
 
+// How I got there. A trip's mode marks its stamp and is the way every leg went unless a stop says otherwise
+export const MODES = ['flight', 'train', 'road', 'ship'] as const
+
+export type Mode = typeof MODES[number]
+
+export const isMode = (value: unknown): value is Mode => MODES.includes(value as Mode)
+
 // What cancels a date stamp, and the border the date is struck in. Nobody picks these: they come from an id, so a
 // row of cards doesn't wear the same mark all the way down
 export const POSTMARKS = ['wave', 'bars', 'ring', 'oval', 'dots'] as const
@@ -65,13 +72,22 @@ interface Styled {
   id: number
   ink?: string | null
   stamp?: string | null
+  mode?: string | null
 }
 
 const isInk = (value: unknown): value is Ink => INK_NAMES.includes(value as Ink)
 const isStamp = (value: unknown): value is StampShape => STAMP_SHAPES.includes(value as StampShape)
 
+// The entry stamp is a tracing with an airplane in it, so a trip that went another way skips to the next shape
+function fallbackStamp(id: number, mode: string | null | undefined): StampShape {
+  const shape = STAMP_SHAPES[id % STAMP_SHAPES.length]
+  return shape === 'entry' && isMode(mode) && mode !== 'flight'
+    ? STAMP_SHAPES[(id + 1) % STAMP_SHAPES.length]
+    : shape
+}
+
 // A trip I haven't styled takes its look from its id. Seven inks against nine shapes means 63 trips go by before a pair repeats
-export function tripLook({ id, ink, stamp }: Styled): Look {
+export function tripLook({ id, ink, stamp, mode }: Styled): Look {
   const chosen = isInk(ink)
     ? ink
     : INK_NAMES[id % INK_NAMES.length]
@@ -82,6 +98,6 @@ export function tripLook({ id, ink, stamp }: Styled): Look {
     color: inkColor(chosen),
     stamp: isStamp(stamp)
       ? stamp
-      : STAMP_SHAPES[id % STAMP_SHAPES.length],
+      : fallbackStamp(id, mode),
   }
 }

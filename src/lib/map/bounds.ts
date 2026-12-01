@@ -1,3 +1,5 @@
+import type { Mode } from '../look.ts'
+
 export interface Pin {
   id: number
   tripId?: number
@@ -7,6 +9,8 @@ export interface Pin {
   position: number
   // The trip's ink as a CSS colour, the site's red when left out
   color?: string
+  // How I got to this stop: its own way when it went differently, otherwise the trip's
+  mode?: Mode
 }
 
 // Where I am, drawn in gold on top of the trip pins: a check-in by default, or home with its own glyph and title

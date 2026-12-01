@@ -29,7 +29,7 @@ export interface WhereaboutsInput {
 
 // Guests are told the town I live in. Two decimals put its pin within a kilometre of whatever I typed for home and
 // no closer, so a street address entered there never reaches the map
-function coarse(value: number | null) {
+export function coarse(value: number | null) {
   return value === null
     ? null
     : Math.round(value * 100) / 100

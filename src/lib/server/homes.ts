@@ -49,6 +49,11 @@ export function listHomes(db: Db) {
   return db.select().from(homes).orderBy(desc(homes.since), desc(homes.id)).all()
 }
 
+// homeOn over moves I've already read, newest first, for when I need it for many days at once
+export function homeIn(moves: readonly Home[], day: string): Home | undefined {
+  return moves.find(home => home.since <= day)
+}
+
 // Where I lived on a given day: the last place I'd moved to by then. A move I've only planned doesn't count until its day comes
 export function homeOn(db: Db, day: string): Home | undefined {
   return db.select().from(homes).where(lte(homes.since, day)).orderBy(desc(homes.since), desc(homes.id)).limit(1).get()
