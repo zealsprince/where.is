@@ -1,23 +1,50 @@
 import type { Actions, PageServerLoad } from './$types'
-import { error, fail } from '@sveltejs/kit'
+import { resolve } from '$app/paths'
+import { error, fail, redirect } from '@sveltejs/kit'
+import { eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
+import { setSessionCookie } from '#lib/server/auth/cookies.ts'
 import { getInvite, redeemInvite } from '#lib/server/auth/invites.ts'
 import { isEmail, normalizeEmail } from '#lib/server/auth/login.ts'
+import { createSession } from '#lib/server/auth/sessions.ts'
 import { db } from '#lib/server/db/index.ts'
+import { users } from '#lib/server/db/schema.ts'
 import { sendLoginLink } from '#lib/server/email.ts'
 import { allowSubmission } from '#lib/server/ratelimit.ts'
 
 export const load: PageServerLoad = ({ params, request, locals }) => {
+  const invite = getInvite(db, params.token)
+
   // After a successful redeem the invite's used, so the load that follows the action has to let it through
-  if (request.method !== 'POST' && !getInvite(db, params.token))
+  if (request.method !== 'POST' && !invite)
     error(404, createT(locals.locale)('errors.notFound'))
+
+  return {
+    // One I sent to an address myself. Whose it is stays off the page, the link is all a stranger would need
+    addressed: Boolean(invite?.email),
+  }
 }
 
 export const actions: Actions = {
-  default: async ({ params, request, locals, getClientAddress }) => {
+  default: async ({ params, request, locals, cookies, getClientAddress }) => {
     const t = createT(locals.locale)
-    if (!getInvite(db, params.token))
+    const invite = getInvite(db, params.token)
+    if (!invite)
       error(404, t('errors.notFound'))
+
+    // The link came out of their own inbox, which is all a sign-in link proves too, so there's no second email to
+    // wait for. It takes this press and not the visit, because mail scanners follow every link in a message
+    if (invite.email) {
+      const guest = redeemInvite(db, params.token, invite.email)
+      if (!guest)
+        error(404, t('errors.notFound'))
+
+      if (!guest.locale)
+        db.update(users).set({ locale: locals.locale }).where(eq(users.id, guest.id)).run()
+
+      setSessionCookie(cookies, createSession(db, guest.id))
+      redirect(303, resolve('/'))
+    }
 
     const form = await request.formData()
     const email = normalizeEmail(String(form.get('email') ?? ''))

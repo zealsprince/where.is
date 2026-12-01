@@ -1,13 +1,27 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import { onMount } from 'svelte'
+  import Stamp from '#lib/components/Stamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { LOCALES } from '#lib/i18n/index.ts'
 
   const { data, form }: PageProps = $props()
-  const { t, formatDate } = useI18n()
+  const i18n = useI18n()
+  const { t, formatDate } = i18n
+
+  type Invite = PageProps['data']['invites'][number]
 
   const day = (timestamp: string) => formatDate(timestamp.slice(0, 10))
 
-  function status(invite: PageProps['data']['invites'][number]) {
+  const spent = (invite: Invite) => Boolean(invite.usedAt) || Boolean(invite.expiresAt && invite.expiresAt <= data.now)
+
+  const open = $derived(data.invites.filter(invite => !spent(invite)))
+  const past = $derived(data.invites.filter(spent))
+
+  // My note first, then the address it went to. One of the two is usually all there is
+  const who = (invite: Invite) => invite.note ?? invite.email ?? t('admin.invites.noNote')
+
+  function status(invite: Invite) {
     if (invite.usedAt) {
       return t('admin.invites.usedBy', {
         who: invite.usedBy ?? t('admin.invites.someone'),
@@ -25,53 +39,198 @@
         })
       : t('admin.invites.openForever')
   }
+
+  // Copying takes scripts. Without them the field still selects itself when it's clicked
+  let hydrated = $state(false)
+  let copied = $state(false)
+
+  onMount(() => {
+    hydrated = true
+  })
+
+  async function copy(link: string) {
+    await navigator.clipboard.writeText(link)
+    copied = true
+  }
 </script>
 
 <svelte:head>
   <title>{t('admin.invites.title')}</title>
 </svelte:head>
 
-<main class="page">
+<main class="page split">
   <h1>{t('admin.invites.title')}</h1>
 
-  {#if form?.inviteUrl}
-    <p>{t('admin.invites.linkReady')}</p>
-    <p><input readonly value={form.inviteUrl} style="width: 100%;" onfocus={event => event.currentTarget.select()} /></p>
+  {#if form?.sentTo}
+    <p class="fresh torn" role="status">{t('admin.invites.sent', { email: form.sentTo })}</p>
+  {:else if form?.inviteUrl}
+    {@const link = form.inviteUrl}
+    <div class="fresh torn">
+      {#if form.sendFailed}
+        <p role="alert">{t('admin.invites.sendFailed', form.sendFailed)}</p>
+      {:else}
+        <p>{t('admin.invites.linkReady')}</p>
+      {/if}
+      <p class="link">
+        <input readonly value={link} aria-label={t('admin.invites.byLink')} onfocus={event => event.currentTarget.select()} />
+        {#if hydrated}
+          <button type="button" onclick={() => copy(link)}>{copied
+            ? t('admin.invites.copied')
+            : t('admin.invites.copy')}</button>
+        {/if}
+      </p>
+    </div>
   {/if}
 
-  <form method="POST" action="?/create" class="form">
-    <label>
-      {t('admin.invites.note')}
-      <input name="note" value={form?.note ?? ''} />
-    </label>
-    <label>
-      {t('admin.invites.days')}
-      <input name="days" type="number" min="1" step="1" value={form?.days ?? ''} />
-    </label>
-    {#if form?.error}
-      <p role="alert">{form.error}</p>
-    {/if}
-    <button type="submit">{t('admin.invites.create')}</button>
-  </form>
+  <section>
+    <h2>{t('admin.invites.new')}</h2>
+    <form method="POST" action="?/create" class="form">
+      <label>
+        {t('admin.invites.note')}
+        <input name="note" value={form?.note ?? ''} />
+      </label>
+      <label>
+        {t('admin.invites.email')}
+        <input name="email" type="email" autocomplete="off" value={form?.email ?? ''} />
+      </label>
+      <small>{t('admin.invites.emailHint')}</small>
+      <label>
+        {t('admin.invites.language')}
+        <select name="locale">
+          {#each LOCALES as locale (locale)}
+            <option value={locale} selected={locale === (form?.locale ?? i18n.locale)}>{t(`passport.languages.${locale}`)}</option>
+          {/each}
+        </select>
+      </label>
+      <label>
+        {t('admin.invites.days')}
+        <input name="days" type="number" min="1" step="1" value={form?.days ?? ''} />
+      </label>
+      {#if form?.error}
+        <p role="alert">{form.error}</p>
+      {/if}
+      <button type="submit">{t('admin.invites.create')}</button>
+    </form>
+  </section>
 
-  <h2>{t('admin.invites.all')}</h2>
-  {#if data.invites.length}
-    <ul class="ledger">
-      {#each data.invites as invite (invite.id)}
-        <li>
-          <strong>{invite.note ?? t('admin.invites.noNote')}</strong>, {t('admin.invites.created', {
-            date: day(invite.createdAt),
-          })}. {status(invite)}
-          {#if !invite.usedAt && !(invite.expiresAt && invite.expiresAt <= data.now)}
-            <form method="POST" action="?/revoke" class="inline">
+  <section>
+    <h2>{t('admin.invites.open')}</h2>
+    {#if open.length}
+      <ul class="ledger">
+        {#each open as invite (invite.id)}
+          <li>
+            <p class="who">
+              <strong>{who(invite)}</strong>
+              <Stamp size="small" tone={invite.email
+                ? 'stamp'
+                : 'ink'} tilt={-2}>{invite.email
+                  ? t('admin.invites.byEmail')
+                  : t('admin.invites.byLink')}</Stamp>
+            </p>
+            {#if invite.note && invite.email}
+              <p>{invite.email}</p>
+            {/if}
+            <p class="muted">{status(invite)}, {t('admin.invites.created', {
+              date: day(invite.createdAt),
+            })}</p>
+            <form method="POST" action="?/revoke">
               <input type="hidden" name="id" value={invite.id} />
               <button type="submit">{t('admin.invites.revoke')}</button>
             </form>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  {:else}
-    <p>{t('admin.invites.empty')}</p>
-  {/if}
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="muted">{data.invites.length
+        ? t('admin.invites.noneOpen')
+        : t('admin.invites.empty')}</p>
+    {/if}
+
+    {#if past.length}
+      <details>
+        <summary>{t('admin.invites.past', { count: past.length })}</summary>
+        <ul class="past plain-list">
+          {#each past as invite (invite.id)}
+            <li>
+              <strong>{who(invite)}</strong>
+              <span class="muted">{status(invite)}</span>
+            </li>
+          {/each}
+        </ul>
+      </details>
+    {/if}
+  </section>
 </main>
+
+<style lang="scss">
+  // What the form just made, laid on top of the page until the next one
+  .fresh {
+    margin: 0 0 1.5rem;
+    padding: 0.9rem 1rem;
+
+    p {
+      margin: 0;
+    }
+  }
+
+  .link {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    padding-top: 0.6rem;
+
+    input {
+      font-family: var(--font-type);
+      font-size: 0.85rem;
+    }
+  }
+
+  .ledger {
+    p {
+      margin: 0;
+    }
+
+    form {
+      margin-top: 0.6rem;
+    }
+
+    button {
+      padding: 0.3rem 0.75rem;
+      font-size: 0.85rem;
+    }
+  }
+
+  .who {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+    align-items: center;
+    justify-content: space-between;
+
+    strong {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  // The ones that are done with, a line each
+  .past {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0.75rem 0 0;
+
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.15rem 0.75rem;
+      justify-content: space-between;
+      padding-bottom: 0.5rem;
+      border-bottom: 1.5px dashed var(--line);
+      font-size: 0.95rem;
+    }
+
+    strong {
+      overflow-wrap: anywhere;
+    }
+  }
+</style>

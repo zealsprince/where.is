@@ -2,10 +2,12 @@ import type { Actions, PageServerLoad } from './$types'
 import { ORIGIN } from '$app/env/private'
 import { error, fail } from '@sveltejs/kit'
 import { and, desc, eq, isNull } from 'drizzle-orm'
-import { createT } from '#lib/i18n/index.ts'
+import { createT, isLocale } from '#lib/i18n/index.ts'
 import { createInvite } from '#lib/server/auth/invites.ts'
+import { isEmail, normalizeEmail } from '#lib/server/auth/login.ts'
 import { db } from '#lib/server/db/index.ts'
 import { invites, users } from '#lib/server/db/schema.ts'
+import { sendInvite } from '#lib/server/email.ts'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -14,6 +16,7 @@ export const load: PageServerLoad = () => {
     invites: db.select({
       id: invites.id,
       note: invites.note,
+      email: invites.email,
       createdAt: invites.createdAt,
       expiresAt: invites.expiresAt,
       usedAt: invites.usedAt,
@@ -36,22 +39,47 @@ export const actions: Actions = {
     const form = await request.formData()
     const note = String(form.get('note') ?? '').trim() || null
     const days = String(form.get('days') ?? '').trim()
+    const email = normalizeEmail(String(form.get('email') ?? ''))
+
+    // The language is the reader's, which I know and the site can't
+    const language = form.get('locale')
+    const locale = isLocale(language)
+      ? language
+      : locals.locale
+    const values = { note, days, email, locale }
+
+    if (email && !isEmail(email)) {
+      return fail(400, {
+        ...values,
+        error: t('errors.invalidEmail'),
+      })
+    }
 
     let expiresAt: string | null = null
     if (days) {
       const count = Number(days)
       if (!Number.isInteger(count) || count < 1) {
         return fail(400, {
-          note,
-          days,
+          ...values,
           error: t('errors.invalidDays'),
         })
       }
       expiresAt = new Date(Date.now() + count * DAY_MS).toISOString()
     }
 
-    const token = createInvite(db, locals.user.id, note, expiresAt)
-    return { inviteUrl: `${ORIGIN}/invite/${token}` }
+    const token = createInvite(db, locals.user.id, note, expiresAt, email || null)
+    const inviteUrl = `${ORIGIN}/invite/${token}`
+    if (!email)
+      return { inviteUrl }
+
+    // The invite exists either way. If the email doesn't go out, the link is still mine to pass on
+    const { error: failure } = await sendInvite(email, locale, token, expiresAt)
+    return failure
+      ? {
+          inviteUrl,
+          sendFailed: { email, error: failure.message },
+        }
+      : { sentTo: email }
   },
   revoke: async ({ request }) => {
     const form = await request.formData()

@@ -5,11 +5,14 @@ import { invites, users } from '../db/schema.ts'
 import { normalizeEmail } from './login.ts'
 import { generateToken, hashToken } from './tokens.ts'
 
-export function createInvite(db: Db, ownerId: number, note: string | null, expiresAt?: string | null) {
+export function createInvite(db: Db, ownerId: number, note: string | null, expiresAt?: string | null, email?: string | null) {
   const token = generateToken()
   db.insert(invites).values({
     tokenHash: hashToken(token),
     note,
+    email: email
+      ? normalizeEmail(email)
+      : null,
     createdBy: ownerId,
     expiresAt: expiresAt ?? null,
   }).run()

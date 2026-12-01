@@ -112,6 +112,13 @@ describe('invites', () => {
     expect(redeemInvite(db, token, 'owner@example.com')?.id).toBe(owner.id)
   })
 
+  it('keeps the address I sent it to, lowercased', () => {
+    const token = createInvite(db, owner.id, 'Sam', null, ' Sam@Example.com ')
+    expect(getInvite(db, token)?.email).toBe('sam@example.com')
+
+    expect(getInvite(db, createInvite(db, owner.id, null))?.email).toBeNull()
+  })
+
   it('doesn\'t return an expired invite', () => {
     const token = createInvite(db, owner.id, null, past())
     expect(getInvite(db, token)).toBeNull()

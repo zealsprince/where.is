@@ -179,6 +179,8 @@ export const invites = sqliteTable('invites', {
   id: integer().primaryKey({ autoIncrement: true }),
   tokenHash: text().notNull().unique(),
   note: text(),
+  // Set when I sent it to an address myself. The link then lets that address in without asking who's there
+  email: text(),
   createdBy: integer().notNull().references(() => users.id),
   createdAt: text().notNull().default(now),
   expiresAt: text(),

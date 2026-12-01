@@ -3,7 +3,7 @@ import type { Db } from './db/client.ts'
 import type { Letter } from './letter.ts'
 import { EMAIL_FROM, ORIGIN, RESEND_API_KEY } from '$app/env/private'
 import { Resend } from 'resend'
-import { createT } from '#lib/i18n/index.ts'
+import { createT, formatDate } from '#lib/i18n/index.ts'
 import { issueLoginToken } from './auth/login.ts'
 import { letterHtml, letterText } from './letter.ts'
 
@@ -63,5 +63,24 @@ export function sendLoginLink(db: Db, email: string, locale: Locale, welcome = f
       url: `${ORIGIN}/login/verify?token=${token}`,
     },
     note: t(`email.${kind}.note`),
+  }))
+}
+
+// The link is the invite itself. It reached their inbox, so opening it is all the proof a sign-in link asks for too
+export function sendInvite(email: string, locale: Locale, token: string, expiresAt: string | null) {
+  const t = createT(locale)
+
+  return sendEmail(letterEmail(email, t('email.invite.subject'), {
+    locale,
+    intro: t('email.invite.intro'),
+    action: {
+      label: t('email.invite.button'),
+      url: `${ORIGIN}/invite/${token}`,
+    },
+    note: expiresAt
+      ? t('email.invite.noteUntil', {
+          date: formatDate(locale, expiresAt.slice(0, 10)),
+        })
+      : t('email.invite.note'),
   }))
 }
