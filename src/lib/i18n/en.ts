@@ -50,6 +50,12 @@ export const en = {
     requestAccess: 'Request access',
   },
   trip: {
+    edit: 'Edit',
+    save: 'Save',
+    cancel: 'Cancel',
+    addEntry: 'Add an entry',
+    deleteEntry: 'Delete',
+    confirmDeleteEntry: 'Delete this entry?',
     base: 'Base: where the trip ran from',
     allTrips: 'All trips',
     stops: 'Stops',
@@ -489,6 +495,7 @@ export const en = {
   },
   errors: {
     notFound: 'Not Found',
+    forbidden: 'Only I can change this trip.',
     tripNotFound: 'Trip not found',
     invalidLocale: 'That language isn\'t available.',
     invalidTheme: 'That theme isn\'t available.',

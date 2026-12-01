@@ -1,7 +1,9 @@
 <script lang="ts">
+  import type { SubmitFunction } from '$app/forms'
   import type { Marker, Pin } from '#lib/map/bounds.ts'
   import type { PinTarget } from '#lib/map/pins.ts'
   import type { PageProps } from './$types'
+  import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
@@ -10,12 +12,34 @@
   import Stamp from '#lib/components/Stamp.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { dateMark, tripLook } from '#lib/look.ts'
+  import { dateMark, MODES, tripLook } from '#lib/look.ts'
   import { dayTripRoutes, stopNumbers } from '#lib/map/bounds.ts'
   import { photoUrl, thumbSize } from '#lib/photos.ts'
 
-  const { data }: PageProps = $props()
+  const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
+
+  // Editing in place, mine alone: the header, or one entry at a time
+  let editingTrip = $state(false)
+  let editingEntry = $state<number | null>(null)
+  let addingEntry = $state(false)
+
+  // A save that went through closes its form, one that didn't keeps it open with the error under it
+  const closeOnSave = (close: () => void): SubmitFunction => () => async ({ result, update }) => {
+    await update({ reset: false })
+    if (result.type === 'success')
+      close()
+  }
+
+  function guardDelete(event: MouseEvent) {
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard one entry
+    if (!confirm(t('trip.confirmDeleteEntry')))
+      event.preventDefault()
+  }
+
+  const failed = (scope: string) => form?.scope === scope && 'error' in form
+    ? form
+    : null
 
   const look = $derived(tripLook(data.trip))
   // A base has no number, so the stops count up past it
@@ -26,6 +50,8 @@
       ? [
           {
             id,
+            // Ties the pins to the trip, which is how its legs and its way from home find them
+            tripId: data.trip.id,
             name,
             lat,
             lng,
@@ -97,9 +123,51 @@
   <p class="back"><a href={resolve('/')}>{t('trip.allTrips')}</a></p>
 
   <Postcard tag="header" tilt={false} class="trip-header">
-    <h1>{data.trip.title}</h1>
-    {#if data.trip.summary}
-      <p class="summary">{data.trip.summary}</p>
+    {#if editingTrip}
+      <form method="POST" action="?/saveTrip" class="edit" use:enhance={closeOnSave(() => editingTrip = false)}>
+        <label>
+          {t('admin.trips.fields.title')}
+          <input name="title" required value={data.trip.title} />
+        </label>
+        <label>
+          {t('admin.trips.fields.summary')}
+          <textarea name="summary" rows="2">{data.trip.summary ?? ''}</textarea>
+        </label>
+        <div class="row">
+          <label>
+            {t('admin.trips.fields.startDate')}
+            <input name="startDate" type="date" required value={data.trip.startDate} />
+          </label>
+          <label>
+            {t('admin.trips.fields.endDate')}
+            <input name="endDate" type="date" value={data.trip.endDate ?? ''} />
+          </label>
+          <label>
+            {t('admin.trips.fields.mode')}
+            <select name="mode">
+              <option value="" selected={!data.trip.mode}>{t('admin.trips.modeNone')}</option>
+              {#each MODES as option (option)}
+                <option value={option} selected={option === data.trip.mode}>{t(`look.modes.${option}`)}</option>
+              {/each}
+            </select>
+          </label>
+        </div>
+        {#if failed('trip')}
+          <p class="error">{failed('trip')?.error}</p>
+        {/if}
+        <div class="actions">
+          <button type="submit">{t('trip.save')}</button>
+          <button type="button" onclick={() => editingTrip = false}>{t('trip.cancel')}</button>
+        </div>
+      </form>
+    {:else}
+      <h1>{data.trip.title}</h1>
+      {#if data.trip.summary}
+        <p class="summary">{data.trip.summary}</p>
+      {/if}
+      {#if data.owner}
+        <button type="button" class="edit-toggle" onclick={() => editingTrip = true}>{t('trip.edit')}</button>
+      {/if}
     {/if}
     {#snippet address()}
       <Stamp color={look.color} tilt={3} postmark={look.postmark} edge={look.edge}>
@@ -210,13 +278,62 @@
     </section>
   {/if}
 
-  {#if data.entries.length}
+  {#snippet entryForm(values: { date?: string | null, title?: string | null, body?: string | null })}
+    <label>
+      {t('admin.trips.fields.date')}
+      <input name="date" type="date" required value={values.date ?? data.trip.startDate} />
+    </label>
+    <label>
+      {t('admin.trips.fields.entryTitle')}
+      <input name="title" value={values.title ?? ''} />
+    </label>
+    <label>
+      {t('admin.trips.fields.body')}
+      <textarea name="body" rows="6" required>{values.body ?? ''}</textarea>
+    </label>
+  {/snippet}
+
+  {#if data.entries.length || data.owner}
     <section>
       <h2>{t('trip.journal')}</h2>
+      {#if data.owner}
+        {#if addingEntry}
+          <form method="POST" action="?/addEntry" class="edit" use:enhance={closeOnSave(() => addingEntry = false)}>
+            {@render entryForm({})}
+            {#if failed('newEntry')}
+              <p class="error">{failed('newEntry')?.error}</p>
+            {/if}
+            <div class="actions">
+              <button type="submit">{t('trip.save')}</button>
+              <button type="button" onclick={() => addingEntry = false}>{t('trip.cancel')}</button>
+            </div>
+          </form>
+        {:else}
+          <button type="button" class="edit-toggle" onclick={() => addingEntry = true}>{t('trip.addEntry')}</button>
+        {/if}
+      {/if}
       <div class="entries">
         {#each data.entries as entry (entry.id)}
           {@const mark = dateMark(entry.id)}
+          {@const scope = `entry-${entry.id}`}
+          {#if editingEntry === entry.id}
+            <form method="POST" action="?/updateEntry" class="edit" use:enhance={closeOnSave(() => editingEntry = null)}>
+              <input type="hidden" name="id" value={entry.id} />
+              {@render entryForm(entry)}
+              {#if failed(scope)}
+                <p class="error">{failed(scope)?.error}</p>
+              {/if}
+              <div class="actions">
+                <button type="submit">{t('trip.save')}</button>
+                <button type="button" onclick={() => editingEntry = null}>{t('trip.cancel')}</button>
+                <button type="submit" formaction="?/deleteEntry" class="danger" onclick={guardDelete}>{t('trip.deleteEntry')}</button>
+              </div>
+            </form>
+          {:else}
           <Postcard>
+            {#if data.owner}
+              <button type="button" class="edit-toggle entry-edit" onclick={() => editingEntry = entry.id}>{t('trip.edit')}</button>
+            {/if}
             <h3>
               {#if entry.title}
                 {entry.title}
@@ -237,6 +354,7 @@
               </Stamp>
             {/snippet}
           </Postcard>
+          {/if}
         {/each}
       </div>
     </section>
@@ -316,6 +434,64 @@
     p {
       margin: 0 0 0.25rem;
     }
+  }
+
+  // Editing in place: plain forms on the same paper, and quiet buttons that only I ever see
+  .edit {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0 0 1rem;
+
+    label {
+      display: grid;
+      gap: 0.2rem;
+      font-family: var(--font-type);
+      font-size: 0.8rem;
+    }
+
+    input,
+    textarea,
+    select {
+      font: inherit;
+      font-family: var(--font-body, inherit);
+      font-size: 0.95rem;
+    }
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  .actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  .error {
+    margin: 0;
+    color: var(--stamp);
+  }
+
+  .danger {
+    margin-inline-start: auto;
+    color: var(--stamp);
+  }
+
+  .edit-toggle {
+    padding: 0.15rem 0.5rem;
+    border: 1px dashed var(--line);
+    border-radius: 4px;
+    background: none;
+    color: var(--ink-soft);
+    font-family: var(--font-type);
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+
+  .entry-edit {
+    float: inline-end;
   }
 
   .base-note {

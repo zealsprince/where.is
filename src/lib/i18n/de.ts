@@ -52,6 +52,12 @@ export const de: Messages = {
     requestAccess: 'Zugang anfragen',
   },
   trip: {
+    edit: 'Bearbeiten',
+    save: 'Speichern',
+    cancel: 'Abbrechen',
+    addEntry: 'Eintrag hinzufügen',
+    deleteEntry: 'Löschen',
+    confirmDeleteEntry: 'Diesen Eintrag löschen?',
     base: 'Basis: von hier aus ging die Reise',
     allTrips: 'Alle Reisen',
     stops: 'Stationen',
@@ -491,6 +497,7 @@ export const de: Messages = {
   },
   errors: {
     notFound: 'Nicht gefunden',
+    forbidden: 'Nur ich kann diese Reise ändern.',
     tripNotFound: 'Reise nicht gefunden',
     invalidLocale: 'Diese Sprache gibt es hier nicht.',
     invalidTheme: 'Dieses Farbschema gibt es hier nicht.',

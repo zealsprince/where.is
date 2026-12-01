@@ -2,19 +2,22 @@ import type { Locale } from '#lib/i18n/index.ts'
 import type { Trip, User } from '#lib/server/db/schema.ts'
 import type { Actions, PageServerLoad } from './$types'
 import { resolve } from '$app/paths'
-import { error, redirect } from '@sveltejs/kit'
+import { error, fail, redirect } from '@sveltejs/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
+import { addJournalEntryCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
+import { attempt, fields } from '#lib/server/form.ts'
 import { listHomes, placedHome } from '#lib/server/homes.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
 import { photosForTrip } from '#lib/server/photos.ts'
 import { visiblePings } from '#lib/server/pings.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
+import { deleteJournalEntry, updateJournalEntry } from '#lib/server/trips.ts'
 import { tripVisibleTo } from '#lib/server/visibility.ts'
 
 function visibleTrip(slug: string, user: User | null, locale: Locale) {
@@ -52,6 +55,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
     .orderBy(asc(journalEntries.date), asc(journalEntries.id))
     .all()
 
+  const owner = locals.user?.role === 'owner'
   const itinerary = db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position)).all()
   const now = new Date()
   const day = today(now)
@@ -66,10 +70,15 @@ export const load: PageServerLoad = ({ params, locals }) => {
       ? currentStop(itinerary, day)?.id ?? null
       : null,
     dayTrips: dayTripsForTrip(db, trip.id),
+    // The Markdown itself only goes to me, for editing in place
     entries: entries.map(({ body, ...entry }) => ({
       ...entry,
       html: renderMarkdown(body),
+      body: owner
+        ? body
+        : null,
     })),
+    owner,
     photos: photosForTrip(db, trip.id, locals.user),
     checkIns: visiblePings(db, locals.user, { tripId: trip.id }),
     now: now.toISOString(),
@@ -102,7 +111,74 @@ function guest(locals: App.Locals) {
   return locals.user
 }
 
+// Editing on the page is mine alone. Anyone else gets a 403, whatever they post
+function ownedTrip(params: { slug: string }, locals: App.Locals) {
+  if (locals.user?.role !== 'owner')
+    error(403, createT(locals.locale)('errors.forbidden'))
+  return visibleTrip(params.slug, locals.user, locals.locale)
+}
+
+function ownEntry(tripId: number, id: number) {
+  return db.select().from(journalEntries).where(and(eq(journalEntries.id, id), eq(journalEntries.tripId, tripId))).get()
+}
+
+const TRIP_EDITS = [
+  'title',
+  'summary',
+  'startDate',
+  'endDate',
+  'mode',
+] as const
+const ENTRY_EDITS = ['date', 'title', 'body'] as const
+
 export const actions: Actions = {
+  // A save replaces every field, so what the page doesn't edit goes back as it is
+  saveTrip: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const values = fields(await request.formData(), TRIP_EDITS)
+    const saved = await attempt(locals.locale, 'trip', values, () => updateTripCommand(db, trip.id, {
+      ...values,
+      visibility: trip.visibility,
+      ink: trip.ink,
+      stamp: trip.stamp,
+    }))
+    if (!saved.ok)
+      return saved.failure
+    return { scope: 'trip', saved: true }
+  },
+  addEntry: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const values = fields(await request.formData(), ENTRY_EDITS)
+    const added = await attempt(locals.locale, 'newEntry', values, () => addJournalEntryCommand(db, trip.id, values))
+    if (!added.ok)
+      return added.failure
+    return { scope: 'newEntry', saved: true }
+  },
+  updateEntry: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const entry = ownEntry(trip.id, Number(form.get('id')))
+    const scope = `entry-${form.get('id')}`
+    if (!entry) {
+      return fail(404, {
+        scope,
+        error: createT(locals.locale)('errors.entryNotFound'),
+      })
+    }
+
+    const values = fields(form, ENTRY_EDITS)
+    const updated = await attempt(locals.locale, scope, values, () => updateJournalEntry(db, entry.id, { ...values, stopId: entry.stopId }))
+    if (!updated.ok)
+      return updated.failure
+    return { scope, saved: true }
+  },
+  deleteEntry: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const entry = ownEntry(trip.id, Number(form.get('id')))
+    if (entry)
+      deleteJournalEntry(db, entry.id)
+  },
   follow: ({ params, locals }) => {
     const user = guest(locals)
     const trip = visibleTrip(params.slug, user, locals.locale)
