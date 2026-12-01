@@ -102,7 +102,7 @@
   </form>
 {/snippet}
 
-<main class="page">
+<main class="page split">
   <h1>{t('admin.someday.title')}</h1>
 
   <section>

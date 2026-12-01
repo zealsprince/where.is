@@ -56,7 +56,7 @@
   {/if}
 {/snippet}
 
-<main class="page">
+<main class="page split">
   <h1>{t('admin.homes.title')}</h1>
   <p class="muted">{t('admin.homes.intro')}</p>
 

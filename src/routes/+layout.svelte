@@ -87,7 +87,7 @@
         {/if}
         <a href={resolve('/me')} title={data.user.email}>{t('nav.passport')}</a>
         <form method="POST" action={resolve('/logout')}>
-          <button class="link" type="submit">{t('nav.signOut')}</button>
+          <button class="out" type="submit">{t('nav.signOut')}</button>
         </form>
       {:else}
         <a href={resolve('/login')}>{t('nav.signIn')}</a>
@@ -153,15 +153,14 @@
     backdrop-filter: blur(4px);
   }
 
+  // The mark holds the left edge and everything else the right. Short of room, the nav wraps under itself and
+  // stays on its side
   .inner {
     display: flex;
-    flex-wrap: wrap;
     gap: 0.5rem 1rem;
     align-items: center;
     justify-content: space-between;
-    max-width: 62rem;
-    margin: 0 auto;
-    padding: 0.6rem 1rem;
+    padding: 0.6rem 1.25rem;
   }
 
   // The mark leans like a stamp and straightens up under the pointer
@@ -187,6 +186,7 @@
     flex-wrap: wrap;
     gap: 0.4rem 1rem;
     align-items: center;
+    justify-content: flex-end;
     font-size: 0.95rem;
 
     form {
@@ -246,20 +246,8 @@
     }
   }
 
-  .link {
-    padding: 0;
-    border: 0;
-    font-family: var(--font-body);
-    font-size: inherit;
-    letter-spacing: normal;
-    text-decoration: underline;
-    text-decoration-color: var(--stamp);
-    text-decoration-thickness: 1px;
-    text-underline-offset: 0.2em;
-
-    &:hover:not(:disabled) {
-      background: none;
-      color: var(--stamp);
-    }
+  .out {
+    padding: 0.25rem 0.7rem;
+    font-size: 0.8rem;
   }
 </style>
