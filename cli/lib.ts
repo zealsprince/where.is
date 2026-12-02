@@ -112,7 +112,12 @@ const LEG_FIELDS = [
   'label',
 ]
 const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body']
-const PHOTO_FIELDS = ['caption', 'stopId', 'visibility']
+const PHOTO_FIELDS = [
+  'caption',
+  'stopId',
+  'entryId',
+  'visibility',
+]
 const DAY_TRIP_FIELDS = ['title', 'date', 'note']
 const PIN_FIELDS = ['name', 'lat', 'lng', 'note']
 const PING_FIELDS = [
@@ -339,7 +344,7 @@ Flags are the API fields in kebab-case:
   stop     --name --country --lat --lng --arrive-on --depart-on --arrived-by --base --note
   leg      --segment --stop-id --from-name --from-lat --from-lng --to-name --to-lat --to-lng --mode --date --label
   entry    --date --title --stop-id --body
-  photo    --caption --stop-id --visibility
+  photo    --caption --stop-id --entry-id --visibility
   daytrip  --title --date --note
   pin      --name --lat --lng --note
   ping     --place --country --lat --lng --note --visibility --pinged-at --trip-id --stop-id

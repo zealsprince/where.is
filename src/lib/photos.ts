@@ -15,3 +15,18 @@ export function thumbSize(photo: { width: number, height: number }) {
     height: Math.round(photo.height * scale),
   }
 }
+
+// A trip's photos gathered under the entries they go with, in the trip's order. index is the photo's place in the
+// whole list, which is what the viewer opens at
+export function photosByEntry<Photo extends { entryId: number | null }>(photos: readonly Photo[]) {
+  const byEntry = new Map<number, (Photo & { index: number })[]>()
+  photos.forEach((photo, index) => {
+    if (photo.entryId !== null) {
+      byEntry.set(photo.entryId, [
+        ...byEntry.get(photo.entryId) ?? [],
+        { ...photo, index },
+      ])
+    }
+  })
+  return byEntry
+}

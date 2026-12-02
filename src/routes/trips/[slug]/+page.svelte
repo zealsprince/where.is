@@ -14,7 +14,7 @@
   import { useI18n } from '#lib/i18n/context.ts'
   import { dateMark, MODES, tripLook } from '#lib/look.ts'
   import { dayTripRoutes, stopNumbers } from '#lib/map/bounds.ts'
-  import { photoUrl, thumbSize } from '#lib/photos.ts'
+  import { photosByEntry, photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
@@ -80,6 +80,10 @@
   const routes = $derived(dayTripRoutes(data.dayTrips))
 
   let viewing: number | null = $state(null)
+
+  // Each entry's photos, in the trip's order, with where they sit in the viewer's list
+  const byEntry = $derived(photosByEntry(data.photos))
+  const photosOf = (entryId: number) => byEntry.get(entryId) ?? []
 
   // Without scripts the thumbnail is a plain link to the large file. A click with a modifier is someone asking for a new tab, so that stays a link too
   function view(event: MouseEvent, index: number) {
@@ -278,7 +282,7 @@
     </section>
   {/if}
 
-  {#snippet entryForm(values: { date?: string | null, title?: string | null, body?: string | null })}
+  {#snippet entryForm(values: { id?: number, date?: string | null, title?: string | null, body?: string | null })}
     <label>
       {t('admin.trips.fields.date')}
       <input name="date" type="date" required value={values.date ?? data.trip.startDate} />
@@ -291,6 +295,19 @@
       {t('admin.trips.fields.body')}
       <textarea name="body" rows="6" required>{values.body ?? ''}</textarea>
     </label>
+    {#if data.photos.length}
+      <!-- A photo already with another entry is dimmed, ticking it here moves it over -->
+      <fieldset class="picker">
+        <legend>{t('trip.entryPhotos')}</legend>
+        <input type="hidden" name="photos" value="on" />
+        {#each data.photos as photo (photo.id)}
+          <label class:taken={photo.entryId !== null && photo.entryId !== values.id}>
+            <input type="checkbox" name="photoIds" value={photo.id} checked={values.id !== undefined && photo.entryId === values.id} />
+            <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" />
+          </label>
+        {/each}
+      </fieldset>
+    {/if}
   {/snippet}
 
   {#if data.entries.length || data.owner}
@@ -349,6 +366,16 @@
               {@html entry.html}
             </div>
             {#snippet address()}
+              {@const pictures = photosOf(entry.id)}
+              {#if pictures.length}
+                <!-- The first photo as a print on the card, the rest one click away in the viewer -->
+                <a class="entry-photo" href={photoUrl(pictures[0].id, 'large')} onclick={event => view(event, pictures[0].index)}>
+                  <img src={photoUrl(pictures[0].id, 'thumb')} alt={pictures[0].caption ?? ''} loading="lazy" />
+                  {#if pictures.length > 1}
+                    <span class="more">+{pictures.length - 1}</span>
+                  {/if}
+                </a>
+              {/if}
               <Stamp tone="sepia" size="small" tilt={4} postmark={mark.postmark} edge={mark.edge}>
                 <time datetime={entry.date}>{formatDate(entry.date)}</time>
               </Stamp>
@@ -492,6 +519,76 @@
 
   .entry-edit {
     float: inline-end;
+  }
+
+  // A print pinned to the card's right half, slightly askew like a photo slipped under a clip
+  .entry-photo {
+    position: relative;
+    display: block;
+    width: min(100%, 11rem);
+    margin: 0 auto 0.75rem;
+    padding: 0.35rem 0.35rem 1.1rem;
+    background: var(--paper-light);
+    box-shadow: var(--shadow);
+    rotate: -2deg;
+
+    img {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+    }
+  }
+
+  .more {
+    position: absolute;
+    right: 0.4rem;
+    bottom: 0.15rem;
+    font-family: var(--font-type);
+    font-size: 0.75rem;
+    color: var(--ink-soft);
+  }
+
+  .picker {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr));
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0.5rem;
+    border: 1px dashed var(--line);
+
+    legend {
+      font-family: var(--font-type);
+      font-size: 0.8rem;
+    }
+
+    label {
+      position: relative;
+      display: block;
+    }
+
+    input {
+      position: absolute;
+      top: 0.2rem;
+      left: 0.2rem;
+    }
+
+    img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1;
+      object-fit: cover;
+      border-radius: 2px;
+    }
+
+    label:has(input:checked) img {
+      outline: 2px solid var(--stamp);
+    }
+
+    .taken img {
+      opacity: 0.45;
+    }
   }
 
   .base-note {

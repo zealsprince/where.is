@@ -108,6 +108,8 @@ export const photos = sqliteTable('photos', {
   id: integer().primaryKey({ autoIncrement: true }),
   tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
   stopId: integer().references(() => stops.id, { onDelete: 'set null' }),
+  // The journal entry it belongs with, shown on that entry's postcard
+  entryId: integer().references(() => journalEntries.id, { onDelete: 'set null' }),
   position: integer().notNull(),
   caption: text(),
   width: integer().notNull(),

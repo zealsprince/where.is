@@ -5,11 +5,11 @@ import type { Photo } from './db/schema.ts'
 import type { Storage } from './storage/client.ts'
 import type { Field } from './trips.ts'
 import type { Viewer } from './visibility.ts'
-import { and, asc, desc, eq, gt, lt, max } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, lt, max } from 'drizzle-orm'
 import exifReader from 'exif-reader'
 import sharp from 'sharp'
 import { photos, stops } from './db/schema.ts'
-import { choice, touch, tripStopId, ValidationError } from './trips.ts'
+import { choice, touch, tripEntryId, tripStopId, ValidationError } from './trips.ts'
 import { photoVisibleTo } from './visibility.ts'
 
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
@@ -29,6 +29,7 @@ export interface PhotoFile {
 export interface PhotoInput {
   caption?: Field
   stopId?: Field | number
+  entryId?: Field | number
   /** Empty leaves the photo to its trip's visibility */
   visibility?: Field
 }
@@ -103,6 +104,7 @@ function photoValues(db: Db, tripId: number, input: PhotoInput) {
   return {
     caption: input.caption?.trim() || null,
     stopId: tripStopId(db, tripId, input.stopId),
+    entryId: tripEntryId(db, tripId, input.entryId),
     visibility: choice(input.visibility, PHOTO_VISIBILITIES, 'errors.invalidVisibility'),
   }
 }
@@ -221,6 +223,7 @@ export function photosForTrip(db: Db, tripId: number, viewer: Viewer) {
     id: photos.id,
     stopId: photos.stopId,
     stopName: stops.name,
+    entryId: photos.entryId,
     position: photos.position,
     caption: photos.caption,
     width: photos.width,
@@ -233,4 +236,21 @@ export function photosForTrip(db: Db, tripId: number, viewer: Viewer) {
     .where(and(eq(photos.tripId, tripId), photoVisibleTo(viewer)))
     .orderBy(asc(photos.position))
     .all()
+}
+
+// Sets which of a trip's photos go with one entry: the given ones join it, any others it had go back to none
+export function assignEntryPhotos(db: Db, tripId: number, entryId: number, photoIds: readonly number[]) {
+  db.transaction((tx) => {
+    tx.update(photos)
+      .set({ entryId: null })
+      .where(and(eq(photos.tripId, tripId), eq(photos.entryId, entryId)))
+      .run()
+    if (photoIds.length) {
+      tx.update(photos)
+        .set({ entryId })
+        .where(and(eq(photos.tripId, tripId), inArray(photos.id, [...photoIds])))
+        .run()
+    }
+    touch(tx, tripId)
+  })
 }

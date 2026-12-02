@@ -52,6 +52,7 @@ export const de: Messages = {
     requestAccess: 'Zugang anfragen',
   },
   trip: {
+    entryPhotos: 'Fotos zu diesem Eintrag',
     edit: 'Bearbeiten',
     save: 'Speichern',
     cancel: 'Abbrechen',
@@ -288,6 +289,7 @@ export const de: Messages = {
       saved: 'Gespeichert.',
       geocodeFailed: 'Das hab ich auf der Karte nicht gefunden, trag die Koordinaten selbst ein.',
       noStop: 'Keine Station',
+      noEntry: 'Kein Eintrag',
       fields: {
         title: 'Titel',
         slug: 'Slug',
@@ -308,6 +310,7 @@ export const de: Messages = {
         body: 'Text (Markdown)',
         photos: 'Fotos',
         photoStop: 'Station für alle (optional)',
+        photoEntry: 'Tagebucheintrag (optional)',
         caption: 'Bildunterschrift (optional)',
         photoVisibility: 'Wer es sehen darf',
         photosVisibility: 'Wer sie sehen darf',
@@ -518,6 +521,7 @@ export const de: Messages = {
     slugRequired: 'Der Slug darf nicht leer sein.',
     slugTaken: 'Diesen Slug hat schon eine andere Reise.',
     invalidStop: 'Diese Station gehört nicht zu dieser Reise.',
+    invalidEntry: 'Dieser Eintrag gehört nicht zu dieser Reise.',
     stopNotFound: 'Diese Station hab ich nicht gefunden.',
     legNotFound: 'Diesen Abschnitt gibt es nicht mehr.',
     entryNotFound: 'Diesen Eintrag hab ich nicht gefunden.',

@@ -14,7 +14,7 @@ import { attempt, fields } from '#lib/server/form.ts'
 import { listHomes, placedHome } from '#lib/server/homes.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
-import { photosForTrip } from '#lib/server/photos.ts'
+import { assignEntryPhotos, photosForTrip } from '#lib/server/photos.ts'
 import { visiblePings } from '#lib/server/pings.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, updateJournalEntry } from '#lib/server/trips.ts'
@@ -131,6 +131,13 @@ const TRIP_EDITS = [
 ] as const
 const ENTRY_EDITS = ['date', 'title', 'body'] as const
 
+// Only a form that showed the photo picker says which photos go with the entry, so one without it can't clear them
+function pickedPhotos(form: FormData) {
+  return form.has('photos')
+    ? form.getAll('photoIds').map(Number).filter(Number.isInteger)
+    : null
+}
+
 export const actions: Actions = {
   // A save replaces every field, so what the page doesn't edit goes back as it is
   saveTrip: async ({ request, params, locals }) => {
@@ -148,10 +155,15 @@ export const actions: Actions = {
   },
   addEntry: async ({ request, params, locals }) => {
     const trip = ownedTrip(params, locals)
-    const values = fields(await request.formData(), ENTRY_EDITS)
+    const form = await request.formData()
+    const values = fields(form, ENTRY_EDITS)
     const added = await attempt(locals.locale, 'newEntry', values, () => addJournalEntryCommand(db, trip.id, values))
     if (!added.ok)
       return added.failure
+
+    const picked = pickedPhotos(form)
+    if (picked)
+      assignEntryPhotos(db, trip.id, added.result.id, picked)
     return { scope: 'newEntry', saved: true }
   },
   updateEntry: async ({ request, params, locals }) => {
@@ -170,6 +182,10 @@ export const actions: Actions = {
     const updated = await attempt(locals.locale, scope, values, () => updateJournalEntry(db, entry.id, { ...values, stopId: entry.stopId }))
     if (!updated.ok)
       return updated.failure
+
+    const picked = pickedPhotos(form)
+    if (picked)
+      assignEntryPhotos(db, trip.id, entry.id, picked)
     return { scope, saved: true }
   },
   deleteEntry: async ({ request, params, locals }) => {

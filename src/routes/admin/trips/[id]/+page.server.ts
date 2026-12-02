@@ -76,7 +76,12 @@ const LEG_FIELDS = [
   'date',
   'label',
 ] as const
-const PHOTO_FIELDS = ['caption', 'stopId', 'visibility'] as const
+const PHOTO_FIELDS = [
+  'caption',
+  'stopId',
+  'entryId',
+  'visibility',
+] as const
 const DAY_TRIP_FIELDS = ['title', 'date', 'note'] as const
 const PIN_FIELDS = ['name', 'lat', 'lng', 'note'] as const
 

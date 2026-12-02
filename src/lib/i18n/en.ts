@@ -50,6 +50,7 @@ export const en = {
     requestAccess: 'Request access',
   },
   trip: {
+    entryPhotos: 'Photos with this entry',
     edit: 'Edit',
     save: 'Save',
     cancel: 'Cancel',
@@ -286,6 +287,7 @@ export const en = {
       saved: 'Saved.',
       geocodeFailed: 'Couldn\'t find that on the map, add coordinates by hand.',
       noStop: 'No stop',
+      noEntry: 'No entry',
       fields: {
         title: 'Title',
         slug: 'Slug',
@@ -306,6 +308,7 @@ export const en = {
         body: 'Text (Markdown)',
         photos: 'Photos',
         photoStop: 'Stop for all of them (optional)',
+        photoEntry: 'Journal entry (optional)',
         caption: 'Caption (optional)',
         photoVisibility: 'Who can see it',
         photosVisibility: 'Who can see them',
@@ -516,6 +519,7 @@ export const en = {
     slugRequired: 'The slug can\'t be empty.',
     slugTaken: 'Another trip already uses that slug.',
     invalidStop: 'That stop isn\'t part of this trip.',
+    invalidEntry: 'That entry isn\'t part of this trip.',
     stopNotFound: 'I couldn\'t find that stop.',
     legNotFound: 'That leg isn\'t there anymore.',
     entryNotFound: 'I couldn\'t find that entry.',

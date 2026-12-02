@@ -271,6 +271,23 @@ export function tripStopId(db: Db, tripId: number, value: Field | number) {
   return stopId
 }
 
+// Like tripStopId for journal entries: empty means none, anything else has to be an entry of this trip
+export function tripEntryId(db: Db, tripId: number, value: Field | number) {
+  const raw = typeof value === 'number'
+    ? value
+    : optional(value)
+  if (raw === null)
+    return null
+  const entryId = Number(raw)
+  const entry = db.select({ id: journalEntries.id })
+    .from(journalEntries)
+    .where(and(eq(journalEntries.id, entryId), eq(journalEntries.tripId, tripId)))
+    .get()
+  if (!entry)
+    throw new ValidationError('errors.invalidEntry')
+  return entryId
+}
+
 function journalValues(db: Db, tripId: number, input: JournalInput) {
   const day = date(input.date)
   if (!day)

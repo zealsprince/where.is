@@ -1,0 +1,1 @@
+ALTER TABLE `photos` ADD `entryId` integer REFERENCES journal_entries(id) ON DELETE SET NULL;

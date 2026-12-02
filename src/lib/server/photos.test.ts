@@ -8,9 +8,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
 import { photos, trips } from './db/schema.ts'
-import { addPhoto, deletePhoto, deleteTripPhotos, movePhoto, photoKey, photosForTrip, processImage, updatePhoto } from './photos.ts'
+import { addPhoto, assignEntryPhotos, deletePhoto, deleteTripPhotos, movePhoto, photoKey, photosForTrip, processImage, updatePhoto } from './photos.ts'
 import { createLocalStorage } from './storage/client.ts'
-import { addStop, createTrip, ValidationError } from './trips.ts'
+import { addJournalEntry, addStop, createTrip, deleteJournalEntry, ValidationError } from './trips.ts'
 
 let db: ReturnType<typeof createDb>
 let root: string
@@ -234,5 +234,54 @@ describe('photos', () => {
     const file = await storage().get(key)
     expect(file?.contentType).toBe('image/webp')
     expect(await storage().get('photos/1/999-thumb.webp')).toBeNull()
+  })
+})
+
+describe('photos on journal entries', () => {
+  let db: ReturnType<typeof createDb>
+
+  beforeEach(() => {
+    db = createDb(':memory:')
+    runMigrations(db)
+  })
+
+  // Rows straight in: these tests are about which entry a photo sits with, not about the files
+  function photoRow(tripId: number, position: number) {
+    return db.insert(photos).values({
+      tripId,
+      position,
+      width: 1200,
+      height: 900,
+    }).returning().get()
+  }
+
+  it('gives an entry the photos I tick and takes back the ones I untick', () => {
+    const trip = createTrip(db, { title: 'Helsinki', startDate: '2024-09-17' })
+    const entry = addJournalEntry(db, trip.id, { date: '2024-09-26', body: 'Coastal hiking with the boys' })
+    const [a, b, c] = [1, 2, 3].map(position => photoRow(trip.id, position))
+
+    assignEntryPhotos(db, trip.id, entry.id, [a.id, b.id])
+    expect(photosForTrip(db, trip.id, null).map(photo => photo.entryId)).toEqual([entry.id, entry.id, null])
+
+    assignEntryPhotos(db, trip.id, entry.id, [c.id])
+    expect(photosForTrip(db, trip.id, null).map(photo => photo.entryId)).toEqual([null, null, entry.id])
+  })
+
+  it('only takes an entry of the photo\'s own trip, and lets go when the entry goes', () => {
+    const trip = createTrip(db, { title: 'Helsinki', startDate: '2024-09-17' })
+    const other = createTrip(db, { title: 'Glasgow', startDate: '2023-07-20' })
+    const entry = addJournalEntry(db, trip.id, { date: '2024-09-26', body: 'Assorted Helsinki moments' })
+    const foreign = addJournalEntry(db, other.id, { date: '2023-07-21', body: 'Edinburgh quiet sights' })
+    const photo = photoRow(trip.id, 1)
+
+    expect(updatePhoto(db, photo.id, {
+      entryId: String(entry.id),
+    })?.entryId).toBe(entry.id)
+    expect(() => updatePhoto(db, photo.id, {
+      entryId: String(foreign.id),
+    })).toThrow(ValidationError)
+
+    deleteJournalEntry(db, entry.id)
+    expect(photosForTrip(db, trip.id, null)[0].entryId).toBeNull()
   })
 })

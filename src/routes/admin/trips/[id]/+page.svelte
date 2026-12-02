@@ -315,12 +315,23 @@
   </label>
 {/snippet}
 
-{#snippet photoFields(values: { caption?: string | null, stopId?: string | number | null, visibility?: string | null })}
+{#snippet photoFields(values: { caption?: string | null, stopId?: string | number | null, entryId?: string | number | null, visibility?: string | null })}
   <label>
     {t('admin.trips.fields.caption')}
     <input name="caption" value={values.caption ?? ''} />
   </label>
   {@render stopSelect(values.stopId, t('admin.trips.fields.stop'))}
+  <label>
+    {t('admin.trips.fields.photoEntry')}
+    <select name="entryId">
+      <option value="" selected={!values.entryId}>{t('admin.trips.noEntry')}</option>
+      {#each data.entries as entry (entry.id)}
+        <option value={entry.id} selected={String(entry.id) === String(values.entryId ?? '')}>{formatDate(entry.date)}{entry.title
+          ? `: ${entry.title}`
+          : ''}</option>
+      {/each}
+    </select>
+  </label>
   {@render photoVisibility(values.visibility, t('admin.trips.fields.photoVisibility'))}
 {/snippet}
 
