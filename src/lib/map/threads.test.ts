@@ -416,3 +416,118 @@ describe('drawThreads', () => {
     ])
   })
 })
+
+describe('drawThreads zoomed in close', () => {
+  // A 400 by 300 canvas, counting every path command
+  function counter() {
+    const calls = {
+      moveTo: 0,
+      lineTo: 0,
+      quadraticCurveTo: 0,
+      stroke: 0,
+    }
+    const offsets: number[] = []
+    const ctx = {
+      canvas: { width: 400, height: 300 },
+      strokeStyle: '',
+      lineWidth: 1,
+      globalAlpha: 1,
+      lineDashOffset: 0,
+      save() {},
+      restore() {},
+      setTransform() {},
+      clearRect() {},
+      beginPath() {},
+      setLineDash() {},
+      moveTo() {
+        calls.moveTo++
+      },
+      lineTo() {
+        calls.lineTo++
+      },
+      quadraticCurveTo() {
+        calls.quadraticCurveTo++
+      },
+      stroke() {
+        calls.stroke++
+        offsets.push(this.lineDashOffset)
+      },
+    }
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, calls, offsets }
+  }
+
+  const palette = {
+    route: 'red',
+    shadow: 'ink',
+    daytrip: 'sepia',
+    paper: 'paper',
+  }
+  // A leg a million pixels long that crosses the canvas
+  const long = (): Rope => createRope({ x: -500000, y: 150 }, { x: 500000, y: 150 })
+
+  it('lays only the sleepers that land on the canvas', () => {
+    const { ctx, calls } = counter()
+    drawThreads(ctx, [
+      {
+        kind: 'route',
+        rope: long(),
+        mode: 'train',
+      },
+    ], palette, 1)
+
+    // About 460 pixels of line across the canvas and its margin, a sleeper every 7
+    expect(calls.lineTo).toBeGreaterThan(50)
+    expect(calls.lineTo).toBeLessThan(120)
+  })
+
+  it('keeps a ship\'s wave to the canvas', () => {
+    const { ctx, calls } = counter()
+    drawThreads(ctx, [
+      {
+        kind: 'route',
+        rope: long(),
+        mode: 'ship',
+      },
+    ], palette, 1)
+    expect(calls.quadraticCurveTo).toBeLessThan(400)
+  })
+
+  it('dashes only the stretch on the canvas, in step with the whole leg', () => {
+    const { ctx, calls, offsets } = counter()
+    drawThreads(ctx, [
+      {
+        kind: 'home',
+        rope: long(),
+      },
+    ], palette, 1)
+
+    expect(calls.stroke).toBe(1)
+    expect(calls.quadraticCurveTo).toBeLessThan(10)
+    // The run starts a little left of the canvas, nearly half a million pixels along the leg
+    expect(offsets[0]).toBeGreaterThan(498000)
+    expect(offsets[0]).toBeLessThan(500100)
+  })
+
+  it('draws nothing of a thread that misses the canvas', () => {
+    const { ctx, calls } = counter()
+    const away = createRope({ x: -500000, y: 9000 }, { x: 500000, y: 9000 })
+    drawThreads(ctx, [
+      { kind: 'route', rope: away, mode: 'train' },
+      { kind: 'daytrip', rope: away },
+    ], palette, 1)
+    expect(calls.moveTo + calls.lineTo + calls.quadraticCurveTo).toBe(0)
+  })
+
+  it('draws a thread that fits the canvas as one whole subpath', () => {
+    const { ctx, calls } = counter()
+    drawThreads(ctx, [
+      {
+        kind: 'daytrip',
+        rope: createRope({ x: 10, y: 10 }, { x: 300, y: 200 }),
+      },
+    ], palette, 1)
+    // Thirteen curves through the midpoints and the straight end
+    expect(calls.moveTo).toBe(1)
+    expect(calls.quadraticCurveTo).toBe(14)
+  })
+})

@@ -190,50 +190,238 @@ export function threadPhysics(chord: number) {
   }
 }
 
-function trace(ctx: CanvasRenderingContext2D, points: readonly ScreenPoint[], dx = 0, dy = 0) {
-  ctx.beginPath()
-  ctx.moveTo(points[0].x + dx, points[0].y + dy)
-  // Quadratic curves through the midpoints, with the rope points as control points
+// Adds the points to the current path: quadratic curves through the midpoints, with the points as control points
+function traceInto(ctx: CanvasRenderingContext2D, points: readonly ScreenPoint[]) {
+  ctx.moveTo(points[0].x, points[0].y)
   for (let index = 1; index < points.length - 1; index++) {
     const point = points[index]
     const next = points[index + 1]
-    ctx.quadraticCurveTo(point.x + dx, point.y + dy, (point.x + next.x) / 2 + dx, (point.y + next.y) / 2 + dy)
+    ctx.quadraticCurveTo(point.x, point.y, (point.x + next.x) / 2, (point.y + next.y) / 2)
   }
   const last = points.at(-1)!
-  ctx.lineTo(last.x + dx, last.y + dy)
+  ctx.lineTo(last.x, last.y)
+}
+
+// The canvas in CSS pixels, grown on every side by enough to hide a stroke's width and a sleeper's reach
+interface View {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+const VIEW_MARGIN = 32
+
+function viewOf(ctx: CanvasRenderingContext2D, dpr: number): View {
+  return {
+    left: -VIEW_MARGIN,
+    top: -VIEW_MARGIN,
+    right: ctx.canvas.width / dpr + VIEW_MARGIN,
+    bottom: ctx.canvas.height / dpr + VIEW_MARGIN,
+  }
+}
+
+// One curve of a traced rope: from start, bent toward control, to end. A straight stretch has its control halfway
+type Piece = [ScreenPoint, ScreenPoint, ScreenPoint]
+
+interface Run {
+  // How far along the whole rope this run starts, so a dash pattern picks up where it would have been
+  at: number
+  pieces: Piece[]
+}
+
+const mid = (a: ScreenPoint, b: ScreenPoint) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+
+// The same curve trace draws: quadratics through the midpoints with the rope points as controls, then straight on
+function piecesOf(points: readonly ScreenPoint[], dx: number, dy: number): Piece[] {
+  const at = (point: ScreenPoint) => ({ x: point.x + dx, y: point.y + dy })
+  const pieces: Piece[] = []
+  let start = at(points[0])
+  for (let index = 1; index < points.length - 1; index++) {
+    const end = at(mid(points[index], points[index + 1]))
+    pieces.push([
+      start,
+      at(points[index]),
+      end,
+    ])
+    start = end
+  }
+
+  const last = at(points[points.length - 1])
+  pieces.push([
+    start,
+    mid(start, last),
+    last,
+  ])
+  return pieces
+}
+
+// Gravesen's estimate, close to exact for the nearly straight pieces that zooming in leaves
+function pieceLength([a, c, b]: Piece) {
+  return (2 * Math.hypot(b.x - a.x, b.y - a.y) + Math.hypot(c.x - a.x, c.y - a.y) + Math.hypot(b.x - c.x, b.y - c.y)) / 3
+}
+
+// Halves a quadratic exactly, so the halves draw the same curve
+function split([a, c, b]: Piece): [Piece, Piece] {
+  const ac = mid(a, c)
+  const cb = mid(c, b)
+  const middle = mid(ac, cb)
+  return [
+    [a, ac, middle],
+    [middle, cb, b],
+  ]
+}
+
+// Zoomed in close, a thread runs far past the canvas on both sides, a million pixels and more. Stroked whole, a
+// dashed leg walks every dash of that and a train lays every sleeper, each frame, and the page locks up.
+// So each piece is halved until it's about canvas-sized and only the halves that land on the canvas are kept
+function visibleRuns(points: readonly ScreenPoint[], view: View, dx = 0, dy = 0): Run[] {
+  const runs: Run[] = []
+  const limit = 2 * Math.max(view.right - view.left, view.bottom - view.top)
+  let at = 0
+  let current: Run | undefined
+
+  const visit = (piece: Piece, depth: number) => {
+    const xs = piece.map(point => point.x)
+    const ys = piece.map(point => point.y)
+    const left = Math.min(...xs)
+    const right = Math.max(...xs)
+    const top = Math.min(...ys)
+    const bottom = Math.max(...ys)
+
+    // The curve stays inside the box of its three points, so a box off the canvas is a curve off the canvas
+    if (right < view.left || left > view.right || bottom < view.top || top > view.bottom) {
+      current = undefined
+      at += pieceLength(piece)
+      return
+    }
+
+    if (depth < 40 && Math.max(right - left, bottom - top) > limit) {
+      const [first, second] = split(piece)
+      visit(first, depth + 1)
+      visit(second, depth + 1)
+      return
+    }
+
+    if (!current) {
+      current = { at, pieces: [] }
+      runs.push(current)
+    }
+    current.pieces.push(piece)
+    at += pieceLength(piece)
+  }
+
+  for (const piece of piecesOf(points, dx, dy))
+    visit(piece, 0)
+
+  return runs
+}
+
+function traceRun(ctx: CanvasRenderingContext2D, { pieces }: Run) {
+  ctx.moveTo(pieces[0][0].x, pieces[0][0].y)
+  for (const [, control, end] of pieces)
+    ctx.quadraticCurveTo(control.x, control.y, end.x, end.y)
+}
+
+// The rope as trace draws it, minus whatever falls off the canvas
+function traceVisible(ctx: CanvasRenderingContext2D, points: readonly ScreenPoint[], view: View, dx = 0, dy = 0) {
+  ctx.beginPath()
+  for (const run of visibleRuns(points, view, dx, dy))
+    traceRun(ctx, run)
+}
+
+// Where the segment from a to b is inside the view, as a range of 0 to 1 along it. Liang-Barsky
+function clipRange(a: ScreenPoint, b: ScreenPoint, view: View): [number, number] | undefined {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  let low = 0
+  let high = 1
+  const edges: [number, number][] = [
+    [-dx, a.x - view.left],
+    [dx, view.right - a.x],
+    [-dy, a.y - view.top],
+    [dy, view.bottom - a.y],
+  ]
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0)
+        return undefined
+      continue
+    }
+
+    const t = q / p
+    if (p < 0)
+      low = Math.max(low, t)
+    else
+      high = Math.min(high, t)
+    if (low > high)
+      return undefined
+  }
+
+  return [low, high]
 }
 
 interface Step extends ScreenPoint {
   // Which way the line runs here, as a unit vector
   dx: number
   dy: number
+  // Counted from the start of the rope, so a wave keeps its phase however much of the rope is off the canvas
+  index: number
 }
 
-// Points every spacing pixels along the rope, so ticks and waves sit evenly whatever the rope's segments do
-function along(points: readonly ScreenPoint[], spacing: number): Step[] {
+// Points every spacing pixels along the rope, so ticks and waves sit evenly whatever the rope's segments do. Only the
+// ones on the canvas, for the same reason as visibleRuns
+function along(points: readonly ScreenPoint[], spacing: number, view: View): Step[] {
   const steps: Step[] = []
-  let next = spacing / 2
+  let travelled = 0
+  // A step right on the joint between two stretches belongs to the first
+  let taken = -1
   for (let index = 1; index < points.length; index++) {
     const a = points[index - 1]
     const b = points[index]
     const length = Math.hypot(b.x - a.x, b.y - a.y)
-    if (!length)
-      continue
+    const range = length
+      ? clipRange(a, b, view)
+      : undefined
 
-    const dx = (b.x - a.x) / length
-    const dy = (b.y - a.y) / length
-    for (; next <= length; next += spacing) {
-      steps.push({
-        x: a.x + dx * next,
-        y: a.y + dy * next,
-        dx,
-        dy,
-      })
+    if (range) {
+      const dx = (b.x - a.x) / length
+      const dy = (b.y - a.y) / length
+
+      // The steps sit at spacing / 2 + k * spacing from the start, so the first and last k on this stretch fall out
+      const first = Math.ceil((travelled + range[0] * length - spacing / 2) / spacing)
+      const last = Math.floor((travelled + range[1] * length - spacing / 2) / spacing)
+      for (let k = Math.max(first, taken + 1); k <= last; k++) {
+        const offset = spacing / 2 + k * spacing - travelled
+        steps.push({
+          x: a.x + dx * offset,
+          y: a.y + dy * offset,
+          dx,
+          dy,
+          index: k,
+        })
+        taken = k
+      }
     }
-    next -= length
+
+    travelled += length
   }
 
   return steps
+}
+
+// Cuts the steps where they leave the canvas, so a wave that goes off and comes back isn't joined across the gap
+function stretches(steps: readonly Step[]): Step[][] {
+  const runs: Step[][] = []
+  for (const step of steps) {
+    const run = runs.at(-1)
+    if (run && run.at(-1)!.index === step.index - 1)
+      run.push(step)
+    else
+      runs.push([step])
+  }
+
+  return runs
 }
 
 const SLEEPER_GAP = 7
@@ -242,17 +430,17 @@ const WAVE_LENGTH = 10
 const WAVE_HEIGHT = 1.6
 
 // A route in its mode. A flight, or a leg I haven't said anything about, is the plain string
-function strokeRoute(ctx: CanvasRenderingContext2D, points: readonly ScreenPoint[], mode: Mode | undefined, paper: string | undefined) {
+function strokeRoute(ctx: CanvasRenderingContext2D, points: readonly ScreenPoint[], mode: Mode | undefined, paper: string | undefined, view: View) {
   switch (mode) {
     case 'train': {
-      trace(ctx, points)
+      traceVisible(ctx, points, view)
       ctx.stroke()
 
       // Sleepers across the line
       const width = ctx.lineWidth
       ctx.lineWidth = 1
       ctx.beginPath()
-      for (const { x, y, dx, dy } of along(points, SLEEPER_GAP)) {
+      for (const { x, y, dx, dy } of along(points, SLEEPER_GAP, view)) {
         ctx.moveTo(x + dy * SLEEPER_HALF, y - dx * SLEEPER_HALF)
         ctx.lineTo(x - dy * SLEEPER_HALF, y + dx * SLEEPER_HALF)
       }
@@ -266,12 +454,12 @@ function strokeRoute(ctx: CanvasRenderingContext2D, points: readonly ScreenPoint
       const width = ctx.lineWidth
       const ink = ctx.strokeStyle
       ctx.lineWidth = width + 1.6
-      trace(ctx, points)
+      traceVisible(ctx, points, view)
       ctx.stroke()
       if (paper) {
         ctx.strokeStyle = paper
         ctx.lineWidth = 1.1
-        trace(ctx, points)
+        traceVisible(ctx, points, view)
         ctx.stroke()
         ctx.strokeStyle = ink
       }
@@ -280,24 +468,35 @@ function strokeRoute(ctx: CanvasRenderingContext2D, points: readonly ScreenPoint
     }
 
     case 'ship': {
-      const wave = along(points, 2).map(({ x, y, dx, dy }, index) => {
+      const waves = stretches(along(points, 2, view)).map(run => run.map(({ x, y, dx, dy, index }) => {
         const lift = Math.sin(index * 2 / WAVE_LENGTH * Math.PI * 2) * WAVE_HEIGHT
         return { x: x + dy * lift, y: y - dx * lift }
-      })
-      trace(ctx, wave.length > 1
-        ? wave
-        : points)
+      }))
+
+      // A rope too short to carry a wave is drawn plain
+      if (!waves.some(wave => wave.length > 1)) {
+        traceVisible(ctx, points, view)
+        ctx.stroke()
+        break
+      }
+
+      ctx.beginPath()
+      for (const wave of waves) {
+        if (wave.length > 1)
+          traceInto(ctx, wave)
+      }
       ctx.stroke()
       break
     }
 
     default:
-      trace(ctx, points)
+      traceVisible(ctx, points, view)
       ctx.stroke()
   }
 }
 
 export function drawThreads(ctx: CanvasRenderingContext2D, ropes: readonly DrawnThread[], palette: ThreadPalette, dpr: number) {
+  const view = viewOf(ctx, dpr)
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
@@ -310,7 +509,7 @@ export function drawThreads(ctx: CanvasRenderingContext2D, ropes: readonly Drawn
   for (const { kind, rope, strength = 1 } of ropes) {
     if (kind === 'daytrip') {
       ctx.globalAlpha = 0.75 * strength
-      trace(ctx, rope.points)
+      traceVisible(ctx, rope.points, view)
       ctx.stroke()
     }
   }
@@ -323,10 +522,17 @@ export function drawThreads(ctx: CanvasRenderingContext2D, ropes: readonly Drawn
     for (const { rope, color, strength = 1 } of homeLegs) {
       ctx.strokeStyle = color ?? palette.route
       ctx.globalAlpha = 0.6 * strength
-      trace(ctx, rope.points)
-      ctx.stroke()
+
+      // Each stretch on the canvas is stroked on its own, its dashes offset to fall where the whole leg's would
+      for (const run of visibleRuns(rope.points, view)) {
+        ctx.lineDashOffset = run.at
+        ctx.beginPath()
+        traceRun(ctx, run)
+        ctx.stroke()
+      }
     }
     ctx.setLineDash([])
+    ctx.lineDashOffset = 0
   }
 
   for (const { kind, rope, color, mode, strength = 1 } of ropes) {
@@ -336,11 +542,11 @@ export function drawThreads(ctx: CanvasRenderingContext2D, ropes: readonly Drawn
     ctx.strokeStyle = palette.shadow
     ctx.globalAlpha = 0.2 * strength
     ctx.lineWidth = 2
-    trace(ctx, rope.points, 1, 1)
+    traceVisible(ctx, rope.points, view, 1, 1)
     ctx.stroke()
     ctx.strokeStyle = color ?? palette.route
     ctx.globalAlpha = strength
-    strokeRoute(ctx, rope.points, mode, palette.paper)
+    strokeRoute(ctx, rope.points, mode, palette.paper, view)
   }
 
   ctx.restore()

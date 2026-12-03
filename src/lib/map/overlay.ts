@@ -2,7 +2,7 @@ import type { Strengths } from './emphasis.ts'
 import type { Rope, ScreenPoint } from './rope.ts'
 import type { Thread, ThreadKind, ThreadPalette } from './threads.ts'
 import { strengthOf } from './emphasis.ts'
-import { createRope, distance, isSettled, restingShape, setAnchors, setRestLength, step } from './rope.ts'
+import { createRope, distance, follow, isSettled, restingShape, setRestLength, step } from './rope.ts'
 import { DAMPING, drawThreads, ITERATIONS, STEP_DT, SUBSTEPS, threadPhysics } from './threads.ts'
 
 export interface OverlayOptions {
@@ -132,7 +132,7 @@ export function threadOverlay({ target, insert, threads, project, palette: first
         restingShape(strand.rope, 4000, { ...SETTLE, gravity: strand.physics.gravity, epsilon: strand.physics.epsilon })
         continue
       }
-      setAnchors(strand.rope, a, b)
+      follow(strand.rope, a, b, { x: width / 2, y: height / 2 })
       setRestLength(strand.rope, chord * (1 + strand.physics.slack))
     }
   }

@@ -72,6 +72,47 @@ export function setAnchors(rope: Rope, a: ScreenPoint, b: ScreenPoint) {
   pin(rope, rope.points.length - 1, b)
 }
 
+// Moves the ends and carries the rest of the rope through the zoom and turn that moved them, so only a pan is left for
+// the string to swing to. Without it a zoom out leaves the middle where the old zoom put it, far off the canvas, and
+// the whole thread whips back across the map
+export function follow(rope: Rope, a: ScreenPoint, b: ScreenPoint, centre: ScreenPoint) {
+  const { points, previous } = rope
+  const from = points[0]
+  const to = points[points.length - 1]
+  if (from.x === a.x && from.y === a.y && to.x === b.x && to.y === b.y)
+    return
+
+  const ox = to.x - from.x
+  const oy = to.y - from.y
+  const span = ox * ox + oy * oy
+  if (span > 1e-9) {
+    // The map's move as a complex scale and turn m, taking the old ends to the new ones: p -> a + m (p - from)
+    const nx = b.x - a.x
+    const ny = b.y - a.y
+    const mr = (nx * ox + ny * oy) / span
+    const mi = (ny * ox - nx * oy) / span
+    const carry = (point: ScreenPoint) => ({
+      x: a.x + mr * (point.x - from.x) - mi * (point.y - from.y),
+      y: a.y + mi * (point.x - from.x) + mr * (point.y - from.y),
+    })
+
+    // What the move did to the middle of the canvas is the pan, and that part stays with the swing
+    const moved = carry(centre)
+    const panX = moved.x - centre.x
+    const panY = moved.y - centre.y
+
+    for (let index = 1; index < points.length - 1; index++) {
+      for (const list of [points, previous]) {
+        const next = carry(list[index])
+        list[index].x = next.x - panX
+        list[index].y = next.y - panY
+      }
+    }
+  }
+
+  setAnchors(rope, a, b)
+}
+
 export function step(rope: Rope, { gravity = 300, damping = 0.985, iterations = 3, dt = 1 / 60 }: StepOptions = {}) {
   const { points, previous, segment } = rope
   const last = points.length - 1

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRope, isSettled, restingShape, restLength, ropeLength, setAnchors, setRestLength, step } from './rope.ts'
+import { createRope, follow, isSettled, restingShape, restLength, ropeLength, setAnchors, setRestLength, step } from './rope.ts'
 
 const a = { x: 0, y: 0 }
 const b = { x: 300, y: 0 }
@@ -74,5 +74,52 @@ describe('setRestLength', () => {
     expect(isSettled(rope, options.epsilon)).toBe(false)
     restingShape(rope, 5000, options)
     expect(rope.points[7].y).toBeGreaterThan(before)
+  })
+})
+
+describe('follow', () => {
+  const centre = { x: 150, y: 50 }
+
+  it('leaves the middle where it was on a pan, so the string swings', () => {
+    const rope = restingShape(createRope(a, b), 5000, options)
+    const before = rope.points.map(point => ({ ...point }))
+    follow(rope, { x: 40, y: 10 }, { x: 340, y: 10 }, centre)
+
+    expect(rope.points[0]).toEqual({ x: 40, y: 10 })
+    expect(rope.points.at(-1)).toEqual({ x: 340, y: 10 })
+    for (let index = 1; index < 14; index++) {
+      expect(rope.points[index].x).toBeCloseTo(before[index].x)
+      expect(rope.points[index].y).toBeCloseTo(before[index].y)
+    }
+  })
+
+  it('scales the middle with a zoom about the centre, keeping its shape', () => {
+    const rope = restingShape(createRope(a, b), 5000, options)
+    const zoom = (point: { x: number, y: number }) => ({ x: centre.x + (point.x - centre.x) / 4, y: centre.y + (point.y - centre.y) / 4 })
+    const before = rope.points.map(zoom)
+    follow(rope, zoom(a), zoom(b), centre)
+
+    for (let index = 0; index < 15; index++) {
+      expect(rope.points[index].x).toBeCloseTo(before[index].x)
+      expect(rope.points[index].y).toBeCloseTo(before[index].y)
+    }
+  })
+
+  it('keeps a rope from a close zoom on the canvas when the map zooms far out', () => {
+    // A leg a million pixels long at street level, then the whole thing fits in 300 pixels
+    const far = restingShape(createRope({ x: -500000, y: 0 }, { x: 500000, y: 0 }), 5000, options)
+    follow(far, { x: 0, y: 50 }, { x: 300, y: 50 }, centre)
+
+    for (const point of far.points) {
+      expect(point.x).toBeGreaterThanOrEqual(-1)
+      expect(point.x).toBeLessThanOrEqual(301)
+      expect(Math.abs(point.y - 50)).toBeLessThan(100)
+    }
+  })
+
+  it('changes nothing when the ends stay put', () => {
+    const rope = restingShape(createRope(a, b), 5000, options)
+    follow(rope, a, b, centre)
+    expect(isSettled(rope, options.epsilon)).toBe(true)
   })
 })
