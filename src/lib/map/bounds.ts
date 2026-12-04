@@ -13,6 +13,9 @@ export interface Pin {
   mode?: Mode
   // Somewhere the trip ran from: on the map, but without a number
   base?: boolean
+  // Its number in the list beside the map. A stop without coordinates still takes a number there, so the map can't
+  // count its own pins and match
+  number?: number | null
 }
 
 // What each stop of one trip is called, in position order: a base gets no number and the rest count up past it

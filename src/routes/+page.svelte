@@ -97,23 +97,29 @@
     }))
     .filter(group => group.trips.length))
 
-  // Every stop with coordinates, in its trip's ink and with the way I got there
-  const pins = $derived(trips.flatMap(trip => trip.stops.flatMap(({ id, name, lat, lng, position, arrivedBy, base }): Pin[] =>
-    lat !== null && lng !== null
-      ? [
-          {
-            id,
-            tripId: trip.id,
-            name,
-            lat,
-            lng,
-            position,
-            color: trip.look.color,
-            mode: arrivedBy ?? trip.mode ?? undefined,
-            base,
-          },
-        ]
-      : [])))
+  // Every stop with coordinates, in its trip's ink and with the way I got there. Numbered over all the trip's stops, the
+  // way the panel's list numbers them
+  const pins = $derived(trips.flatMap((trip) => {
+    const numbers = stopNumbers(trip.stops)
+
+    return trip.stops.flatMap(({ id, name, lat, lng, position, arrivedBy, base }): Pin[] =>
+      lat !== null && lng !== null
+        ? [
+            {
+              id,
+              tripId: trip.id,
+              name,
+              lat,
+              lng,
+              position,
+              color: trip.look.color,
+              mode: arrivedBy ?? trip.mode ?? undefined,
+              base,
+              number: numbers.get(id),
+            },
+          ]
+        : [])
+  }))
 
   // Empty for a visitor, who isn't told where home is. Only the card I'm pointing at draws its legs
   const homes = $derived(trips.map((trip): TripHome => ({

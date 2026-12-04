@@ -104,7 +104,9 @@
       const numbers = stopNumbers(group)
       return group.map(stop => ({
         stop,
-        number: numbers.get(stop.id),
+        number: stop.number === undefined
+          ? numbers.get(stop.id)
+          : stop.number,
       }))
     }).map(({ stop, number }) => ({
       key: `stop-${stop.id}`,

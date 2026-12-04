@@ -102,6 +102,7 @@
             color: look.color,
             mode: arrivedBy ?? data.trip.mode ?? undefined,
             base,
+            number: numbers.get(id),
           },
         ]
       : []))
