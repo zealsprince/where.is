@@ -129,6 +129,9 @@ export const de: Messages = {
     next: 'Weiter',
     close: 'Schließen',
     count: '{n} von {total}',
+    turnOver: 'Umdrehen',
+    turnBack: 'Zurück zum Foto',
+    blank: 'Auf der Rückseite steht nichts.',
   },
   follow: {
     follow: 'Dieser Reise folgen',

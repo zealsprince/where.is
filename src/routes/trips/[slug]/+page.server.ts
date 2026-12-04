@@ -6,7 +6,7 @@ import { error, fail, redirect } from '@sveltejs/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
-import { LEG_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
+import { LEG_FIELDS, PHOTO_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
 import { addJournalEntryCommand, addLegCommand, addStopCommand, setStationsCommand, updateLegCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip, stopInTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
@@ -15,7 +15,7 @@ import { attempt, fields } from '#lib/server/form.ts'
 import { listHomes, placedHome } from '#lib/server/homes.ts'
 import { deleteLeg, drawableLeg, legInTrip, legsOf, moveLeg } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
-import { assignEntryPhotos, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
+import { assignEntryPhotos, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { visiblePings } from '#lib/server/pings.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
@@ -316,6 +316,25 @@ export const actions: Actions = {
       entryId: photo.entryId,
       visibility: values.visibility,
     }))
+    if (!updated.ok)
+      return updated.failure
+    return { scope, saved: true }
+  },
+  // Everything written on the back of a print in the viewer at once: caption, stop, entry and who sees it
+  updatePhoto: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    const scope = `photo-${form.get('id')}`
+    if (!photoInTrip(db, id, trip.id)) {
+      return fail(404, {
+        scope,
+        error: createT(locals.locale)('errors.photoNotFound'),
+      })
+    }
+
+    const values = fields(form, PHOTO_FIELDS)
+    const updated = await attempt(locals.locale, scope, values, () => updatePhoto(db, id, values))
     if (!updated.ok)
       return updated.failure
     return { scope, saved: true }

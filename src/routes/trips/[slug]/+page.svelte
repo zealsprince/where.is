@@ -945,9 +945,30 @@
             {/if}
             {#if data.owner}
               <!-- Saves as soon as it's picked. Without scripts the button does it -->
+              <!-- An icon in the corner for who sees it. The select lies invisible over it, so a tap opens the usual picker -->
               <form method="POST" action="?/photoVisibility" class="seen" use:enhance={() => async ({ update }) => update({ reset: false })}>
                 <input type="hidden" name="id" value={photo.id} />
-                <select name="visibility" aria-label={t('admin.trips.fields.photoVisibility')} onchange={event => event.currentTarget.form?.requestSubmit()}>
+                <span class="seen-glyph" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    {#if photo.visibility === 'private'}
+                      <rect x="5" y="11" width="14" height="10" rx="2" />
+                      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                    {:else if photo.visibility === 'guests'}
+                      <circle cx="9" cy="8" r="3.5" />
+                      <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" />
+                      <path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.4c2 .8 3.5 2.8 3.5 5.6" />
+                    {:else}
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                      <circle cx="12" cy="12" r="3" />
+                    {/if}
+                  </svg>
+                </span>
+                <select
+                  name="visibility"
+                  aria-label={t('admin.trips.fields.photoVisibility')}
+                  title={t(`admin.trips.photoVisibility.${photo.visibility ?? 'all'}`)}
+                  onchange={event => event.currentTarget.form?.requestSubmit()}
+                >
                   <option value="" selected={!photo.visibility}>{t('admin.trips.photoVisibility.all')}</option>
                   {#each photoVisibilities as visibility (visibility)}
                     <option value={visibility} selected={photo.visibility === visibility}>{t(`admin.trips.photoVisibility.${visibility}`)}</option>
@@ -970,7 +991,7 @@
       {/if}
     </section>
 
-    <PhotoViewer photos={data.photos} bind:index={viewing} />
+    <PhotoViewer photos={data.photos} bind:index={viewing} owner={data.owner} stops={data.stops} entries={data.entries} />
   {/if}
 </main>
 
@@ -1443,9 +1464,12 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
     gap: 1.25rem;
+    // Each print as tall as its own photo, so a landscape one next to a portrait doesn't sit in a stretched frame
+    align-items: start;
   }
 
   figure {
+    position: relative;
     margin: 0;
     padding: 0.5rem 0.5rem 0;
     border: 1px solid var(--line);
@@ -1490,18 +1514,39 @@
     border-color: var(--ink-soft);
   }
 
+  // A small paper disc in the photo's top corner
   .seen {
-    padding: 0 0 0.45rem;
+    position: absolute;
+    top: 0.85rem;
+    right: 0.85rem;
+    width: 1.9rem;
+    height: 1.9rem;
+
+    .seen-glyph {
+      display: grid;
+      place-items: center;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: color-mix(in srgb, var(--paper-light) 90%, transparent);
+      color: var(--ink);
+      box-shadow: var(--shadow);
+      pointer-events: none;
+    }
 
     select {
+      position: absolute;
+      inset: 0;
       width: 100%;
-      padding: 0.15rem 0.25rem;
-      border: 1px dashed var(--line);
-      border-radius: 4px;
-      background: none;
-      color: var(--ink-soft);
-      font-family: var(--font-type);
-      font-size: 0.75rem;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    // The invisible select takes the focus, so its ring goes on the disc that shows
+    &:has(select:focus-visible) .seen-glyph {
+      outline: 2px solid var(--ink);
+      outline-offset: 2px;
     }
   }
 

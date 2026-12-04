@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { SubmitFunction } from '$app/forms'
+  import { enhance } from '$app/forms'
   import { cubicIn, cubicOut } from 'svelte/easing'
   import { useI18n } from '#lib/i18n/context.ts'
   import { photoUrl, stackPrint } from '#lib/photos.ts'
@@ -10,16 +12,25 @@
     takenAt: string | null
     width: number
     height: number
+    stopId?: number | null
+    entryId?: number | null
+    visibility?: string | null
   }
 
   interface Props {
     photos: Shot[]
     /** The photo on show, null while the viewer is shut */
     index: number | null
+    /** Turns the back of the print into a form for its caption, stop, entry and who sees it */
+    owner?: boolean
+    stops?: readonly { id: number, name: string }[]
+    entries?: readonly { id: number, title: string | null, date: string }[]
   }
 
-  let { photos, index = $bindable() }: Props = $props()
+  let { photos, index = $bindable(), owner = false, stops = [], entries = [] }: Props = $props()
   const { t, formatDate } = useI18n()
+
+  const PHOTO_VISIBILITIES = ['guests', 'private'] as const
 
   // The print on top and two under it, enough for their corners to show
   const DEPTH = 3
@@ -34,6 +45,15 @@
   let dialog: HTMLDialogElement | undefined = $state()
   let drag: { x: number, y: number } | null = $state(null)
   let grip: { x: number, y: number, at: number } | null = null
+
+  // The top print turned over to read what's written on its back. Any step puts it face up again
+  let turned = $state(false)
+  let saved = $state(false)
+  let failure: string | null = $state(null)
+
+  // A tap that barely moves turns the print over, anything longer is a drag
+  const TAP_DISTANCE = 6
+  const TAP_TIME = 400
 
   const photo = $derived(index === null
     ? null
@@ -93,11 +113,30 @@
   })
 
   function step(by: number) {
+    turned = false
+    saved = false
+    failure = null
     if (index !== null)
       index = (index + by + photos.length) % photos.length
   }
 
+  // Stays on the back after saving, with the page's data reloaded under it so the front shows the new caption
+  const save: SubmitFunction = () => async ({ result, update }) => {
+    await update({ reset: false })
+    saved = result.type === 'success'
+    if (result.type === 'failure')
+      failure = String(result.data?.error ?? '')
+    else if (result.type === 'error')
+      failure = String(result.error?.message ?? result.error ?? '')
+    else
+      failure = null
+  }
+
   function onkeydown(event: KeyboardEvent) {
+    // Arrows move the cursor while writing on the back, not the stack
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement)
+      return
+
     if (event.key === 'ArrowLeft')
       step(-1)
     else if (event.key === 'ArrowRight')
@@ -110,8 +149,9 @@
       index = null
   }
 
+  // Turned over it stays put, so the back can be read and written on
   function grab(event: PointerEvent) {
-    if (event.button !== 0)
+    if (event.button !== 0 || turned)
       return
 
     // Captured, so the print keeps following when the pointer runs off it
@@ -148,10 +188,14 @@
     const y = event.clientY - grip.y
     const speed = Math.abs(x) / Math.max(event.timeStamp - grip.at, 1)
     const sideways = Math.abs(x) > Math.abs(y)
+    const tapped = Math.abs(x) < TAP_DISTANCE && Math.abs(y) < TAP_DISTANCE && event.timeStamp - grip.at < TAP_TIME
     grip = null
     drag = null
 
-    if (y > CLOSE && !sideways) {
+    if (tapped) {
+      turned = true
+    }
+    else if (y > CLOSE && !sideways) {
       index = null
     }
     else if (photos.length > 1 && sideways && (Math.abs(x) > THROW || (speed > FLICK && Math.abs(x) > MIN_FLICK))) {
@@ -191,7 +235,16 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-label={t('trip.photos')} onclose={() => index = null} {onkeydown} {onclick}>
+<dialog
+  bind:this={dialog}
+  aria-label={t('trip.photos')}
+  onclose={() => {
+    index = null
+    turned = false
+  }}
+  {onkeydown}
+  {onclick}
+>
   {#if photo && index !== null}
     <button type="button" class="round close" aria-label={t('viewer.close')} title={t('viewer.close')} onclick={() => index = null}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -209,6 +262,7 @@
           class="print"
           class:top
           class:held={held !== null}
+          class:turned={top && turned}
           style:z-index={DEPTH - depth}
           style:translate={held
             ? `${held.x}px ${held.y}px`
@@ -255,12 +309,73 @@
               {/if}
             </figcaption>
           {/if}
+          {#if top}
+            <!-- What's written on the back. Out of reach until it's turned over, so tabbing never lands in it unseen -->
+            <div class="back" inert={!turned}>
+              <button type="button" class="turn-back" aria-label={t('viewer.turnBack')} title={t('viewer.turnBack')} onclick={() => turned = false}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+              {#if details}
+                <p class="where">{details}</p>
+              {/if}
+              {#if owner}
+                <form method="POST" action="?/updatePhoto" use:enhance={save}>
+                  <input type="hidden" name="id" value={shot.id} />
+                  <label>
+                    {t('admin.trips.fields.caption')}
+                    <textarea name="caption" rows="2" value={shot.caption ?? ''}></textarea>
+                  </label>
+                  <label>
+                    {t('admin.trips.fields.stop')}
+                    <select name="stopId">
+                      <option value="" selected={!shot.stopId}>{t('admin.trips.noStop')}</option>
+                      {#each stops as stop (stop.id)}
+                        <option value={stop.id} selected={shot.stopId === stop.id}>{stop.name}</option>
+                      {/each}
+                    </select>
+                  </label>
+                  <label>
+                    {t('admin.trips.fields.photoEntry')}
+                    <select name="entryId">
+                      <option value="" selected={!shot.entryId}>{t('admin.trips.noEntry')}</option>
+                      {#each entries as entry (entry.id)}
+                        <option value={entry.id} selected={shot.entryId === entry.id}>{entry.title ?? formatDate(entry.date)}</option>
+                      {/each}
+                    </select>
+                  </label>
+                  <label>
+                    {t('admin.trips.fields.photoVisibility')}
+                    <select name="visibility">
+                      <option value="" selected={!shot.visibility}>{t('admin.trips.photoVisibility.all')}</option>
+                      {#each PHOTO_VISIBILITIES as visibility (visibility)}
+                        <option value={visibility} selected={shot.visibility === visibility}>{t(`admin.trips.photoVisibility.${visibility}`)}</option>
+                      {/each}
+                    </select>
+                  </label>
+                  <p class="save">
+                    <button type="submit">{t('trip.save')}</button>
+                    {#if saved}
+                      <span role="status">{t('admin.trips.saved')}</span>
+                    {:else if failure}
+                      <span role="alert">{failure}</span>
+                    {/if}
+                  </p>
+                </form>
+              {:else if shot.caption}
+                <p class="written">{shot.caption}</p>
+              {:else if !details}
+                <p class="blank">{t('viewer.blank')}</p>
+              {/if}
+            </div>
+          {/if}
         </figure>
       {/each}
     </div>
 
-    {#if photos.length > 1}
-      <nav>
+    <nav>
+      {#if photos.length > 1}
         <button type="button" class="round" aria-label={t('viewer.previous')} title={t('viewer.previous')} onclick={() => step(-1)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M15 5l-7 7 7 7" />
@@ -272,8 +387,25 @@
             <path d="M9 5l7 7-7 7" />
           </svg>
         </button>
-      </nav>
-    {/if}
+      {/if}
+      <button
+        type="button"
+        class="round turn"
+        aria-pressed={turned}
+        aria-label={t('viewer.turnOver')}
+        title={turned
+          ? t('viewer.turnBack')
+          : t('viewer.turnOver')}
+        onclick={() => turned = !turned}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" />
+          <path d="M21 3v5h-5" />
+          <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" />
+          <path d="M3 21v-5h5" />
+        </svg>
+      </button>
+    </nav>
   {/if}
 </dialog>
 
@@ -312,6 +444,7 @@
     align-self: center;
     max-width: 100%;
     min-height: 0;
+    perspective: 2400px;
   }
 
   // The same print as the thumbnails, just held up closer. It wraps the photo, so a portrait shot doesn't sit in a landscape frame
@@ -327,8 +460,15 @@
     background-size: auto, 512px;
     background-blend-mode: normal, var(--grain-blend);
     box-shadow: var(--shadow);
-    transition: translate 280ms cubic-bezier(0.2, 0.8, 0.3, 1), rotate 280ms cubic-bezier(0.2, 0.8, 0.3, 1), filter 280ms ease-out;
+    transition: translate 280ms cubic-bezier(0.2, 0.8, 0.3, 1), rotate 280ms cubic-bezier(0.2, 0.8, 0.3, 1), filter 280ms ease-out, transform 560ms cubic-bezier(0.3, 0.7, 0.2, 1);
+    transform-style: preserve-3d;
     user-select: none;
+
+    // Face down, the photo and its caption are hidden and the back shows through
+    > img,
+    > figcaption {
+      backface-visibility: hidden;
+    }
 
     &:not(.top) {
       filter: brightness(0.88);
@@ -363,6 +503,118 @@
       box-shadow: 0 1px 2px rgb(0 0 0 / 15%);
       pointer-events: none;
     }
+  }
+
+  .turned {
+    transform: rotateY(180deg);
+    cursor: auto;
+  }
+
+  // The back of an old print: plain paper with ruled lines, written on in typewriter ink. Turned the other way from the
+  // front and lifted a hair off it, so it only shows once the print is face down
+  .back {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    align-content: start;
+    gap: 0.6rem;
+    padding: 1.1rem 1.25rem 1rem;
+    overflow: auto;
+    background-color: color-mix(in srgb, var(--paper) 80%, var(--paper-deep));
+    background-image:
+      repeating-linear-gradient(transparent 0 1.75rem, color-mix(in srgb, var(--line) 70%, transparent) 1.75rem calc(1.75rem + 1px)),
+      var(--grain-paper);
+    background-size: auto, 512px;
+    background-blend-mode: normal, var(--grain-blend);
+    color: var(--ink);
+    font-family: var(--font-type);
+    font-size: 0.9rem;
+    line-height: 1.75rem;
+    transform: rotateY(180deg) translateZ(1px);
+    backface-visibility: hidden;
+    touch-action: pan-y;
+    user-select: text;
+
+    p {
+      margin: 0;
+    }
+
+    .where {
+      padding-right: 2.5rem;
+      color: var(--sepia);
+    }
+
+    .written {
+      font-size: 1.05rem;
+    }
+
+    .blank {
+      color: var(--ink-soft);
+      font-style: italic;
+    }
+
+    form {
+      display: grid;
+      gap: 0.5rem;
+    }
+
+    label {
+      display: grid;
+      color: var(--sepia);
+      font-size: 0.75rem;
+      line-height: 1.3;
+    }
+
+    // Written straight onto the paper: no boxes, just a dashed line to write along
+    textarea,
+    select {
+      width: 100%;
+      padding: 0.2rem 0;
+      border: 0;
+      border-bottom: 1px dashed var(--ink-soft);
+      border-radius: 0;
+      background: transparent;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+
+    textarea {
+      resize: vertical;
+    }
+
+    .save {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+      margin-top: 0.25rem;
+      font-size: 0.8rem;
+    }
+
+    button[type='submit'] {
+      background: var(--paper-light);
+      color: var(--ink);
+    }
+  }
+
+  .turn-back {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--paper-light);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+
+  .turn[aria-pressed='true'] {
+    background: var(--ink);
+    color: var(--paper-light);
   }
 
   // In the hand it follows the pointer straight away, and only eases when it's let go

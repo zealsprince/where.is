@@ -127,6 +127,9 @@ export const en = {
     next: 'Next',
     close: 'Close',
     count: '{n} of {total}',
+    turnOver: 'Turn it over',
+    turnBack: 'Back to the photo',
+    blank: 'Nothing written on the back.',
   },
   follow: {
     follow: 'Follow this trip',
