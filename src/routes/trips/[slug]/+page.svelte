@@ -330,7 +330,7 @@
 <LinkPreview title={data.trip.title} description={blurb} image={cover} />
 
 <main class="page wide">
-  <p class="back"><a href={resolve('/')}>{t('trip.allTrips')}</a></p>
+  <p class="back"><a class="return" href={resolve('/')}>{t('trip.allTrips')}</a></p>
 
   <Postcard tag="header" tilt={false} class="trip-header">
     {#if editingTrip}
@@ -974,10 +974,13 @@
 </main>
 
 <style lang="scss">
+  // The paragraph keeps the page's measure, so the tab sits at the column's left edge and not in the middle
   .back {
     margin: 0.5rem 0 1.25rem;
-    font-family: var(--font-type);
-    font-size: 0.95rem;
+
+    .return {
+      margin: 0;
+    }
   }
 
   h1 {

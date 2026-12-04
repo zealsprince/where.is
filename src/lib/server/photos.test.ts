@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
 import { photos, trips } from './db/schema.ts'
-import { addPhoto, assignEntryPhotos, deletePhoto, deleteTripPhotos, movePhoto, photoKey, photosForTrip, processImage, updatePhoto } from './photos.ts'
+import { addPhoto, assignEntryPhotos, deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photoKey, photosForTrip, processImage, updatePhoto } from './photos.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { addJournalEntry, addStop, createTrip, deleteJournalEntry, ValidationError } from './trips.ts'
 
@@ -126,6 +126,15 @@ describe('photos', () => {
   async function add(input = {}) {
     return addPhoto(db, storage(), tripId, { buffer: await png(300), type: 'image/png', name: 'a.png' }, input)
   }
+
+  it('knows a photo only on its own trip', async () => {
+    const photo = await add()
+    const other = createTrip(db, { title: 'Elsewhere', startDate: '2026-06-01' })
+
+    expect(photoInTrip(db, photo.id, tripId)).toBe(true)
+    expect(photoInTrip(db, photo.id, other.id)).toBe(false)
+    expect(photoInTrip(db, photo.id + 1, tripId)).toBe(false)
+  })
 
   it('adds a row and two files, then deletes both', async () => {
     const photo = await add()

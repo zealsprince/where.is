@@ -460,6 +460,40 @@ form.inline {
   list-style: none;
 }
 
+// The way back to every trip, a dashed tab with an arrow, on the home page's panel and on each trip's page
+.return {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  width: fit-content;
+  min-height: 2.4rem;
+  margin: 0 0 1rem;
+  padding: 0.3rem 0.9rem 0.3rem 0.75rem;
+  border: 1.5px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--ink-soft);
+  font-family: var(--font-type);
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+
+  &::before {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    border: solid currentcolor;
+    border-width: 0 0 2px 2px;
+    translate: 0.12rem 0;
+    rotate: 45deg;
+  }
+
+  &:hover,
+  &:focus-visible {
+    background: var(--paper-light);
+    color: var(--ink);
+  }
+}
+
 // Uneven rubber-stamp coverage for anything inked. inked() in ink.ts sets the grain position per element
 .inked {
   // A flat layer under the grunge, so the wear never takes more than the floor allows

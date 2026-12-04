@@ -1515,40 +1515,8 @@
 
   // ── One trip ──
 
-  // A paper tab like the sidebar's own, its chevron pointing back out of the trip. Not .back, which the passport's
-  // loose sheet already answers to on wide screens
-  .return {
-    display: flex;
-    gap: 0.6rem;
-    align-items: center;
-    width: fit-content;
-    min-height: 2.4rem;
-    margin: 0 0 1rem;
-    padding: 0.3rem 0.9rem 0.3rem 0.75rem;
-    border: 1.5px dashed var(--line);
-    border-radius: var(--radius);
-    color: var(--ink-soft);
-    font-family: var(--font-type);
-    font-size: 1rem;
-    letter-spacing: 0.04em;
-    text-decoration: none;
-
-    &::before {
-      content: '';
-      width: 0.5rem;
-      height: 0.5rem;
-      border: solid currentcolor;
-      border-width: 0 0 2px 2px;
-      translate: 0.12rem 0;
-      rotate: 45deg;
-    }
-
-    &:hover,
-    &:focus-visible {
-      background: var(--paper-light);
-      color: var(--ink);
-    }
-  }
+  // The way back out is .return in app.scss, shared with the trip page. Not .back, which the passport's loose sheet
+  // already answers to on wide screens
 
   // The panel's main way on, struck in the trip's ink with the same arrow as the rows on the list
   .whole {

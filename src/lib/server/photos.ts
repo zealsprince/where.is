@@ -216,6 +216,10 @@ export function movePhoto(db: Db, id: number, direction: 'up' | 'down') {
   })
 }
 
+export function photoInTrip(db: Db, id: number, tripId: number) {
+  return Boolean(db.select({ id: photos.id }).from(photos).where(and(eq(photos.id, id), eq(photos.tripId, tripId))).get())
+}
+
 // The viewer isn't optional, so no page can list a trip's photos without saying who is looking. Whether they may see
 // the trip at all is for the caller to have checked
 export function photosForTrip(db: Db, tripId: number, viewer: Viewer) {

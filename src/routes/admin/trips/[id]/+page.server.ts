@@ -28,8 +28,8 @@ import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 import { homeIn, listHomes } from '#lib/server/homes.ts'
-import { addLeg, deleteLeg, legsOf, moveLeg, updateLeg } from '#lib/server/legs.ts'
-import { deletePhoto, deleteTripPhotos, movePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
+import { addLeg, deleteLeg, legInTrip, legsOf, moveLeg, updateLeg } from '#lib/server/legs.ts'
+import { deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { deleteTrip } from '#lib/server/trips.ts'
 
@@ -128,9 +128,12 @@ export const actions: Actions = {
       : added.failure
   },
   updateLeg: async ({ request, params, locals }) => {
-    tripId(params, locals.locale)
+    const id = tripId(params, locals.locale)
     const form = await request.formData()
     const scope = `leg-${form.get('id')}`
+    if (!legInTrip(db, Number(form.get('id')), id))
+      return notFound(locals.locale, scope, 'errors.legNotFound')
+
     const values = fields(form, LEG_FIELDS)
     const updated = await attempt(locals.locale, scope, values, () => updateLeg(db, Number(form.get('id')), values))
     if (!updated.ok)
@@ -140,16 +143,19 @@ export const actions: Actions = {
       : notFound(locals.locale, scope, 'errors.legNotFound')
   },
   moveLeg: async ({ request, params, locals }) => {
-    tripId(params, locals.locale)
+    const id = tripId(params, locals.locale)
     const form = await request.formData()
+    if (!legInTrip(db, Number(form.get('id')), id))
+      return notFound(locals.locale, `leg-${form.get('id')}`, 'errors.legNotFound')
+
     const direction = form.get('direction')
     if (direction === 'up' || direction === 'down')
       moveLeg(db, Number(form.get('id')), direction)
   },
   deleteLeg: async ({ request, params, locals }) => {
-    tripId(params, locals.locale)
+    const id = tripId(params, locals.locale)
     const form = await request.formData()
-    if (!deleteLeg(db, Number(form.get('id'))))
+    if (!legInTrip(db, Number(form.get('id')), id) || !deleteLeg(db, Number(form.get('id'))))
       return notFound(locals.locale, `leg-${form.get('id')}`, 'errors.legNotFound')
   },
   addPhotos: async ({ request, params, locals }) => {
@@ -180,9 +186,12 @@ export const actions: Actions = {
       : fail(400, result)
   },
   updatePhoto: async ({ request, params, locals }) => {
-    tripId(params, locals.locale)
+    const id = tripId(params, locals.locale)
     const form = await request.formData()
     const scope = `photo-${form.get('id')}`
+    if (!photoInTrip(db, Number(form.get('id')), id))
+      return notFound(locals.locale, scope, 'errors.photoNotFound')
+
     const values = fields(form, PHOTO_FIELDS)
     const updated = await attempt(locals.locale, scope, values, () => updatePhoto(db, Number(form.get('id')), values))
     if (!updated.ok)
@@ -192,16 +201,19 @@ export const actions: Actions = {
       : notFound(locals.locale, scope, 'errors.photoNotFound')
   },
   movePhoto: async ({ request, params, locals }) => {
-    tripId(params, locals.locale)
+    const id = tripId(params, locals.locale)
     const form = await request.formData()
+    if (!photoInTrip(db, Number(form.get('id')), id))
+      return notFound(locals.locale, `photo-${form.get('id')}`, 'errors.photoNotFound')
+
     const direction = form.get('direction')
     if (direction === 'up' || direction === 'down')
       movePhoto(db, Number(form.get('id')), direction)
   },
   deletePhoto: async ({ request, params, locals }) => {
-    tripId(params, locals.locale)
+    const id = tripId(params, locals.locale)
     const form = await request.formData()
-    if (!await deletePhoto(db, storage, Number(form.get('id'))))
+    if (!photoInTrip(db, Number(form.get('id')), id) || !await deletePhoto(db, storage, Number(form.get('id'))))
       return notFound(locals.locale, `photo-${form.get('id')}`, 'errors.photoNotFound')
   },
   addDayTrip: async ({ request, params, locals }) => {
