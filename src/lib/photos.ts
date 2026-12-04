@@ -16,6 +16,57 @@ export function thumbSize(photo: { width: number, height: number }) {
   }
 }
 
+// How many prints an entry lays on its card. The rest wait in the viewer
+export const PILE = 3
+
+export interface Print {
+  // From where the pile sits, in rem
+  x: number
+  y: number
+  // Degrees
+  rotate: number
+}
+
+// Mulberry32. A seed always gives the same run, so a card keeps its pile from one visit to the next
+function random(seed: number) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6D2B79F5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+// Prints dropped on a card by hand, top one first: each its own tilt, the ones under it pushed out to a side so a
+// corner shows, and the whole pile nudged off the middle. Nobody picks these, they come from the entry's id
+export function scatter(seed: number, count: number): { shift: number, prints: Print[] } {
+  const next = random(seed)
+  const between = (low: number, high: number) => low + (high - low) * next()
+  const side = () => next() < 0.5
+    ? -1
+    : 1
+
+  // Kept small enough that a pile stays on the address half of the card
+  const shift = between(-1, 1)
+  const prints = Array.from({
+    length: Math.min(count, PILE),
+  }, (_, index) => index === 0
+    ? {
+        x: 0,
+        y: 0,
+        rotate: between(-4, 4),
+      }
+    : {
+        x: side() * between(0.5, 1.2) * index,
+        y: side() * between(0.2, 0.7) * index,
+        rotate: side() * between(3, 8),
+      })
+
+  return { shift, prints }
+}
+
 // A trip's photos gathered under the entries they go with, in the trip's order. index is the photo's place in the
 // whole list, which is what the viewer opens at
 export function photosByEntry<Photo extends { entryId: number | null }>(photos: readonly Photo[]) {

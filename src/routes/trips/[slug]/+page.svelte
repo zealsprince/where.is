@@ -21,7 +21,7 @@
   import { tiltFor } from '#lib/map/pins.ts'
   import { strung } from '#lib/map/strung.ts'
   import { buildThreads } from '#lib/map/threads.ts'
-  import { photosByEntry, photoUrl, thumbSize } from '#lib/photos.ts'
+  import { photosByEntry, photoUrl, PILE, scatter, thumbSize } from '#lib/photos.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
@@ -401,13 +401,26 @@
             {#snippet address()}
               {@const pictures = photosOf(entry.id)}
               {#if pictures.length}
-                <!-- The first photo as a print on the card, the rest one click away in the viewer -->
-                <a class="entry-photo" href={photoUrl(pictures[0].id, 'large')} onclick={event => view(event, pictures[0].index)}>
-                  <img src={photoUrl(pictures[0].id, 'thumb')} alt={pictures[0].caption ?? ''} loading="lazy" />
-                  {#if pictures.length > 1}
-                    <span class="more">+{pictures.length - 1}</span>
-                  {/if}
-                </a>
+                {@const pile = scatter(entry.id, pictures.length)}
+                <!-- A few of the photos dropped on the card, the rest one click away in the viewer -->
+                <div class="prints" style:--shift="{pile.shift}rem">
+                  {#each pile.prints as print, index (pictures[index].id)}
+                    {@const picture = pictures[index]}
+                    <a
+                      class="entry-photo"
+                      href={photoUrl(picture.id, 'large')}
+                      onclick={event => view(event, picture.index)}
+                      style:translate="{print.x}rem {print.y}rem"
+                      style:rotate="{print.rotate}deg"
+                      style:--depth={PILE - index}
+                    >
+                      <img src={photoUrl(picture.id, 'thumb')} alt={picture.caption ?? ''} loading="lazy" />
+                      {#if index === 0 && pictures.length > PILE}
+                        <span class="more">+{pictures.length - PILE}</span>
+                      {/if}
+                    </a>
+                  {/each}
+                </div>
               {/if}
               <Stamp tone="sepia" size="small" tilt={4} postmark={mark.postmark} edge={mark.edge}>
                 <time datetime={entry.date}>{formatDate(entry.date)}</time>
@@ -912,16 +925,29 @@
     float: inline-end;
   }
 
-  // A print pinned to the card's right half, slightly askew like a photo slipped under a clip
+  // The prints share one spot on the card's right half and scatter() pushes each off it, so the pile is as tall as one
+  // print and the ones underneath show a corner
+  .prints {
+    display: grid;
+    width: min(100%, 11rem);
+    margin: 0.5rem auto 1.25rem;
+    translate: var(--shift) 0;
+  }
+
   .entry-photo {
     position: relative;
+    z-index: var(--depth);
     display: block;
-    width: min(100%, 11rem);
-    margin: 0 auto 0.75rem;
+    grid-area: 1 / 1;
     padding: 0.35rem 0.35rem 1.1rem;
     background: var(--paper-light);
     box-shadow: var(--shadow);
-    rotate: -2deg;
+
+    // One under the others comes up to be looked at
+    &:hover,
+    &:focus-visible {
+      z-index: 10;
+    }
 
     img {
       display: block;
