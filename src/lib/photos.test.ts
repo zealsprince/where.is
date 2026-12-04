@@ -43,11 +43,13 @@ describe('scatter', () => {
     }
   })
 
-  it('centres the pile\'s spread on its spot', () => {
+  it('centres the pile\'s spread on its spot both ways', () => {
     for (let seed = 1; seed <= 50; seed++) {
-      const { shift, prints } = scatter(seed, 3)
+      const { shift, rise, prints } = scatter(seed, 3)
       const xs = prints.map(print => print.x + shift)
       expect(Math.min(...xs) + Math.max(...xs)).toBeCloseTo(0)
+      const ys = prints.map(print => print.y + rise)
+      expect(Math.min(...ys) + Math.max(...ys)).toBeCloseTo(0)
     }
     expect(scatter(1, 1).shift).toBeCloseTo(0)
   })

@@ -144,7 +144,9 @@
     .address {
       flex-direction: column;
       align-items: flex-end;
-      align-content: flex-start;
+      // One line the column's full width. Wrapped, the line only grew as wide as its widest item and sat at the left,
+      // which pulled the photo piles and stamps off to that side
+      flex-wrap: nowrap;
       margin: calc(var(--top) * -1) -1.25rem -1rem 0;
       padding: var(--top) 1.25rem 1rem 1.5rem;
       border-top: 0;

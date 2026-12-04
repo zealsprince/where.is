@@ -40,9 +40,9 @@ function random(seed: number) {
 }
 
 // Prints dropped on a card by hand, top one first: each its own tilt, and the ones under it pushed out to a side so a
-// corner shows. The whole pile then moves back so its spread sits in the middle. Nobody picks these, they come from the
-// entry's id
-export function scatter(seed: number, count: number): { shift: number, prints: Print[] } {
+// corner shows. The whole pile then moves back so its spread sits in the middle both ways. Nobody picks these, they come
+// from the entry's id
+export function scatter(seed: number, count: number): { shift: number, rise: number, prints: Print[] } {
   const next = random(seed)
   const between = (low: number, high: number) => low + (high - low) * next()
   const side = () => next() < 0.5
@@ -65,8 +65,10 @@ export function scatter(seed: number, count: number): { shift: number, prints: P
 
   const xs = prints.map(print => print.x)
   const shift = -(Math.min(...xs) + Math.max(...xs)) / 2
+  const ys = prints.map(print => print.y)
+  const rise = -(Math.min(...ys) + Math.max(...ys)) / 2
 
-  return { shift, prints }
+  return { shift, rise, prints }
 }
 
 // Where a print lies in the viewer's stack, depth 0 on top. It comes from the photo's id, so each print keeps its own

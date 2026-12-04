@@ -25,7 +25,7 @@
 </script>
 
 <!-- A few photos dropped on the paper, the rest a click away -->
-<div class="prints {className}" style:--shift="{pile.shift}rem">
+<div class="prints {className}" style:--shift="{pile.shift}rem" style:--rise="{pile.rise}rem">
   {#each pile.prints as print, index (photos[index].id)}
     {@const photo = photos[index]}
     <a
@@ -53,7 +53,7 @@
     display: grid;
     width: var(--print-width, min(100%, 11rem));
     margin: 0.5rem auto 1.25rem;
-    translate: var(--shift) 0;
+    translate: var(--shift) var(--rise);
   }
 
   .print {
