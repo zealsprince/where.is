@@ -4,11 +4,10 @@ import { resolve } from '$app/paths'
 import { error, fail, redirect } from '@sveltejs/kit'
 import { asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
+import { DAY_TRIP_FIELDS, LEG_FIELDS, PHOTO_FIELDS, PIN_FIELDS } from '#lib/server/api.ts'
 import {
   addDayTripPinCommand,
-  addJournalEntryCommand,
   addPhotosCommand,
-  addStopCommand,
   updateTripCommand,
 } from '#lib/server/commands.ts'
 import {
@@ -28,62 +27,14 @@ import {
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
+import { homeIn, listHomes } from '#lib/server/homes.ts'
 import { addLeg, deleteLeg, legsOf, moveLeg, updateLeg } from '#lib/server/legs.ts'
 import { deletePhoto, deleteTripPhotos, movePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { storage } from '#lib/server/storage/index.ts'
-import {
-  deleteJournalEntry,
-  deleteStop,
-  deleteTrip,
-  moveStop,
-  updateJournalEntry,
-  updateStop,
-} from '#lib/server/trips.ts'
+import { deleteTrip } from '#lib/server/trips.ts'
 
-const TRIP_FIELDS = [
-  'title',
-  'slug',
-  'summary',
-  'startDate',
-  'endDate',
-  'visibility',
-  'ink',
-  'stamp',
-  'mode',
-] as const
-const STOP_FIELDS = [
-  'name',
-  'country',
-  'lat',
-  'lng',
-  'arriveOn',
-  'departOn',
-  'arrivedBy',
-  'base',
-  'note',
-] as const
-const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body'] as const
-const LEG_FIELDS = [
-  'segment',
-  'stopId',
-  'fromName',
-  'fromLat',
-  'fromLng',
-  'toName',
-  'toLat',
-  'toLng',
-  'mode',
-  'date',
-  'label',
-] as const
-const PHOTO_FIELDS = [
-  'caption',
-  'stopId',
-  'entryId',
-  'visibility',
-] as const
-const DAY_TRIP_FIELDS = ['title', 'date', 'note'] as const
-const PIN_FIELDS = ['name', 'lat', 'lng', 'note'] as const
+// The title, dates and the way I travelled are edited on the trip page, so only these stay here
+const SETTINGS = ['slug', 'visibility', 'ink', 'stamp'] as const
 
 function tripId(params: { id: string }, locale: Locale) {
   const id = Number(params.id)
@@ -95,7 +46,7 @@ function tripId(params: { id: string }, locale: Locale) {
   return trip.id
 }
 
-type NotFoundKey = 'errors.legNotFound' | 'errors.stopNotFound' | 'errors.entryNotFound' | 'errors.photoNotFound' | 'errors.dayTripNotFound' | 'errors.pinNotFound'
+type NotFoundKey = 'errors.legNotFound' | 'errors.stopNotFound' | 'errors.photoNotFound' | 'errors.dayTripNotFound' | 'errors.pinNotFound'
 
 function notFound(locale: Locale, scope: string, key: NotFoundKey) {
   return fail(404, {
@@ -106,10 +57,28 @@ function notFound(locale: Locale, scope: string, key: NotFoundKey) {
 
 export const load: PageServerLoad = ({ params, locals }) => {
   const id = tripId(params, locals.locale)
+  const trip = db.select().from(trips).where(eq(trips.id, id)).get()!
+
+  // Where home was when I set off and when I got back, to name the ends of the way out and back
+  const moves = listHomes(db)
+  const homeAt = (day: string | null) => {
+    const home = day === null
+      ? undefined
+      : homeIn(moves, day)
+    return home
+      ? { name: home.name, country: home.country }
+      : null
+  }
+
   return {
-    trip: db.select().from(trips).where(eq(trips.id, id)).get()!,
+    trip,
     stops: db.select().from(stops).where(eq(stops.tripId, id)).orderBy(asc(stops.position)).all(),
-    entries: db.select()
+    entries: db.select({
+      id: journalEntries.id,
+      date: journalEntries.date,
+      title: journalEntries.title,
+      stopId: journalEntries.stopId,
+    })
       .from(journalEntries)
       .where(eq(journalEntries.tripId, id))
       .orderBy(asc(journalEntries.date), asc(journalEntries.id))
@@ -117,14 +86,27 @@ export const load: PageServerLoad = ({ params, locals }) => {
     photos: photosForTrip(db, id, locals.user),
     dayTrips: dayTripsForTrip(db, id),
     legs: legsOf(db, [id]),
+    home: {
+      from: homeAt(trip.startDate),
+      to: homeAt(trip.endDate),
+    },
   }
 }
 
 export const actions: Actions = {
+  // A save replaces every field, so what the trip page edits goes back as it is
   saveTrip: async ({ request, params, locals }) => {
     const id = tripId(params, locals.locale)
-    const values = fields(await request.formData(), TRIP_FIELDS)
-    const saved = await attempt(locals.locale, 'trip', values, () => updateTripCommand(db, id, values))
+    const trip = db.select().from(trips).where(eq(trips.id, id)).get()!
+    const values = fields(await request.formData(), SETTINGS)
+    const saved = await attempt(locals.locale, 'trip', values, () => updateTripCommand(db, id, {
+      ...values,
+      title: trip.title,
+      summary: trip.summary,
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      mode: trip.mode,
+    }))
     if (!saved.ok)
       return saved.failure
     return { scope: 'trip', saved: true }
@@ -135,45 +117,14 @@ export const actions: Actions = {
     deleteTrip(db, id)
     redirect(303, resolve('/admin/trips'))
   },
-  addStop: async ({ request, params, locals }) => {
-    const id = tripId(params, locals.locale)
-    const values = fields(await request.formData(), STOP_FIELDS)
-    const added = await attempt(locals.locale, 'newStop', values, () => addStopCommand(db, id, values))
-    return added.ok
-      ? { scope: 'newStop', saved: true, geocodeFailed: added.result.geocodeFailed }
-      : added.failure
-  },
-  updateStop: async ({ request, params, locals }) => {
-    tripId(params, locals.locale)
-    const form = await request.formData()
-    const scope = `stop-${form.get('id')}`
-    const values = fields(form, STOP_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updateStop(db, Number(form.get('id')), values))
-    if (!updated.ok)
-      return updated.failure
-    return updated.result
-      ? { scope, saved: true }
-      : notFound(locals.locale, scope, 'errors.stopNotFound')
-  },
-  moveStop: async ({ request, params, locals }) => {
-    tripId(params, locals.locale)
-    const form = await request.formData()
-    const direction = form.get('direction')
-    if (direction === 'up' || direction === 'down')
-      moveStop(db, Number(form.get('id')), direction)
-  },
-  deleteStop: async ({ request, params, locals }) => {
-    tripId(params, locals.locale)
-    const form = await request.formData()
-    if (!deleteStop(db, Number(form.get('id'))))
-      return notFound(locals.locale, `stop-${form.get('id')}`, 'errors.stopNotFound')
-  },
   addLeg: async ({ request, params, locals }) => {
     const id = tripId(params, locals.locale)
     const values = fields(await request.formData(), LEG_FIELDS)
-    const added = await attempt(locals.locale, 'newLeg', values, () => addLeg(db, id, values))
+    // Each stretch has its own form for adding to it
+    const scope = `newLeg-${values.segment}-${values.stopId}`
+    const added = await attempt(locals.locale, scope, values, () => addLeg(db, id, values))
     return added.ok
-      ? { scope: 'newLeg', saved: true }
+      ? { scope, saved: true }
       : added.failure
   },
   updateLeg: async ({ request, params, locals }) => {
@@ -200,32 +151,6 @@ export const actions: Actions = {
     const form = await request.formData()
     if (!deleteLeg(db, Number(form.get('id'))))
       return notFound(locals.locale, `leg-${form.get('id')}`, 'errors.legNotFound')
-  },
-  addEntry: async ({ request, params, locals }) => {
-    const id = tripId(params, locals.locale)
-    const values = fields(await request.formData(), ENTRY_FIELDS)
-    const added = await attempt(locals.locale, 'newEntry', values, () => addJournalEntryCommand(db, id, values))
-    if (!added.ok)
-      return added.failure
-    return { scope: 'newEntry', saved: true }
-  },
-  updateEntry: async ({ request, params, locals }) => {
-    tripId(params, locals.locale)
-    const form = await request.formData()
-    const scope = `entry-${form.get('id')}`
-    const values = fields(form, ENTRY_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updateJournalEntry(db, Number(form.get('id')), values))
-    if (!updated.ok)
-      return updated.failure
-    return updated.result
-      ? { scope, saved: true }
-      : notFound(locals.locale, scope, 'errors.entryNotFound')
-  },
-  deleteEntry: async ({ request, params, locals }) => {
-    tripId(params, locals.locale)
-    const form = await request.formData()
-    if (!deleteJournalEntry(db, Number(form.get('id'))))
-      return notFound(locals.locale, `entry-${form.get('id')}`, 'errors.entryNotFound')
   },
   addPhotos: async ({ request, params, locals }) => {
     const id = tripId(params, locals.locale)
