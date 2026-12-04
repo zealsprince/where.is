@@ -92,6 +92,13 @@ export const en = {
     stationsHint: 'Commas or new lines between them. Each one is looked up on the map and joined from {from} to {to}, in place of the legs above. Left empty, it goes straight there.',
     saveStations: 'Save the stations',
     lookingUp: 'Looking them up, a second each',
+    onMap: 'On the map',
+    routeHint: 'Drag the ends to where they belong. Grab the road to pull it through somewhere, double-click a bend to take it out.',
+    routeHintEnds: 'Drag the ends to where they belong.',
+    routing: 'Finding the roads',
+    straighten: 'Straighten',
+    doneOnMap: 'Done',
+    rerouteFailed: 'That didn\'t save. The map shows the leg as it was.',
   },
   look: {
     auto: 'Pick for me',
@@ -169,6 +176,7 @@ export const en = {
     gestureWindows: 'Use Ctrl + scroll to zoom the map',
     gestureMac: 'Use ⌘ + scroll to zoom the map',
     gestureMobile: 'Use two fingers to move the map',
+    dropBend: 'Double-click to take this bend out',
   },
   passport: {
     title: 'Passport',

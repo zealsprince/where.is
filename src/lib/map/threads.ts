@@ -19,6 +19,8 @@ export interface Thread {
   mode?: Mode
   // A leg I went over the ground, so it's the path itself: drawn still and straight, with no swing and no sag
   exact?: boolean
+  // The way along the roads from from to to, ends included. An exact leg draws through it instead of straight
+  path?: readonly Point[]
 }
 
 export interface DrawnThread {
@@ -62,6 +64,7 @@ export interface TripLeg {
   from: Point
   to: Point
   mode?: Mode
+  path?: readonly Point[]
 }
 
 const GROUND: readonly Mode[] = ['train', 'road', 'ship']
@@ -90,7 +93,7 @@ function km(a: Point, b: Point) {
 // dashed leg from home to the first stop and from the last stop home
 export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRoute[], homes: readonly TripHome[] = [], legs: readonly TripLeg[] = []): Thread[] {
   const threads: Thread[] = []
-  const add = (kind: ThreadKind, path: readonly Waypoint[], trip: Pick<Thread, 'tripId' | 'color'> = {}) => {
+  const add = (kind: ThreadKind, path: readonly Waypoint[], trip: Pick<Thread, 'tripId' | 'color' | 'path'> = {}) => {
     for (let index = 1; index < path.length; index++) {
       const from = path[index - 1]
       const to = path[index]
@@ -124,7 +127,9 @@ export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRo
           mode,
           exact: overGround(mode),
         },
-      ], trip)
+      ], leg.path && overGround(mode)
+        ? { ...trip, path: leg.path }
+        : trip)
     }
   }
 

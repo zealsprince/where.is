@@ -1,5 +1,6 @@
 import type { Email } from './email.ts'
 import type { Place } from './geocode.ts'
+import type { LngLat } from './legs.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,6 +16,7 @@ import {
   createDestinationCommand,
   createPingCommand,
   createTripCommand,
+  dragLegCommand,
   planDestinationCommand,
   setStationsCommand,
   updateDestinationCommand,
@@ -37,6 +39,7 @@ vi.mock('$app/env/private', () => ({
   ORIGIN: 'https://where.example',
   OWNER_EMAIL: 'owner@example.com',
   RESEND_API_KEY: undefined,
+  ORS_API_KEY: undefined,
   EMAIL_FROM: 'test@example.com',
 }))
 
@@ -63,6 +66,16 @@ function geocoder(place: Place | null) {
 }
 
 const porto = { lat: 41.15, lng: -8.61, country: 'Portugal' }
+
+// Answers every routing request with the same line, and keeps the points it was asked through
+function router(path: LngLat[] | null) {
+  const calls: LngLat[][] = []
+  const route = async (points: readonly LngLat[]) => {
+    calls.push([...points])
+    return path
+  }
+  return { calls, route }
+}
 
 describe('createTripCommand', () => {
   it('tells followers about a trip that isn\'t private', () => {
@@ -275,6 +288,103 @@ describe('addLegCommand and updateLegCommand', () => {
       key: 'errors.legPlaceNotFound',
       params: { name: 'Atlantis' },
     })
+  })
+
+  const placed = ends({
+    fromLat: '53.08',
+    fromLng: '8.81',
+    toLat: '53.55',
+    toLng: '10.01',
+  })
+
+  it('follows the roads on a leg by road and keeps a train straight', async () => {
+    const roads = router([
+      [8.81, 53.08],
+      [9.5, 53.3],
+      [10.01, 53.55],
+    ])
+    const drive = await addLegCommand(db, tripId, { ...placed, mode: 'road' }, roads)
+
+    expect(roads.calls).toEqual([
+      [
+        [8.81, 53.08],
+        [10.01, 53.55],
+      ],
+    ])
+    expect(drive.path).toEqual([
+      [8.81, 53.08],
+      [9.5, 53.3],
+      [10.01, 53.55],
+    ])
+
+    const ride = await updateLegCommand(db, drive.id, { ...placed, mode: 'train' }, roads)
+    expect(roads.calls).toHaveLength(1)
+    expect(ride?.path).toBeNull()
+  })
+
+  it('goes back to a straight line when the roads can\'t be found', async () => {
+    const leg = await addLegCommand(db, tripId, { ...placed, mode: 'road' }, router(null))
+
+    expect(leg.path).toBeNull()
+  })
+
+  it('routes through the points I dragged, and forgets them when the form moves an end', async () => {
+    const roads = router([
+      [8.81, 53.08],
+      [10.01, 53.55],
+    ])
+    const leg = await addLegCommand(db, tripId, { ...placed, mode: 'road' }, roads)
+
+    const dragged = await dragLegCommand(db, leg.id, {
+      from: [8.8, 53.1],
+      to: [10.01, 53.55],
+      via: [
+        [9.2, 53.4],
+      ],
+    }, roads)
+    expect(dragged).toMatchObject({
+      fromLng: 8.8,
+      fromLat: 53.1,
+      via: [
+        [9.2, 53.4],
+      ],
+    })
+    expect(roads.calls.at(-1)).toEqual([
+      [8.8, 53.1],
+      [9.2, 53.4],
+      [10.01, 53.55],
+    ])
+
+    const kept = await updateLegCommand(db, leg.id, {
+      ...placed,
+      fromLat: '53.1',
+      fromLng: '8.8',
+      mode: 'road',
+      label: 'A1',
+    }, roads)
+    expect(kept?.via).toEqual([
+      [9.2, 53.4],
+    ])
+
+    const moved = await updateLegCommand(db, leg.id, { ...placed, mode: 'road' }, roads)
+    expect(moved?.via).toBeNull()
+    expect(roads.calls.at(-1)).toEqual([
+      [8.81, 53.08],
+      [10.01, 53.55],
+    ])
+  })
+
+  it('won\'t take a dragged point that isn\'t a place', async () => {
+    const leg = await addLegCommand(db, tripId, { ...placed, mode: 'road' }, router(null))
+    const error = await dragLegCommand(db, leg.id, {
+      from: [8.8, 53.1],
+      to: [10, 53.5],
+      via: [
+        [9, 200],
+      ],
+    }, router(null)).catch(caught => caught)
+
+    expect(error).toMatchObject({ key: 'errors.invalidCoordinates' })
   })
 })
 

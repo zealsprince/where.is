@@ -94,6 +94,13 @@ export const de: Messages = {
     stationsHint: 'Mit Kommas oder Zeilenumbrüchen getrennt. Jeder Halt wird auf der Karte gesucht und von {from} bis {to} verbunden, anstelle der Abschnitte oben. Leer gelassen geht es direkt dorthin.',
     saveStations: 'Halte speichern',
     lookingUp: 'Suche sie, eine Sekunde pro Halt',
+    onMap: 'Auf der Karte',
+    routeHint: 'Zieh die Enden dorthin, wo sie hingehören. Greif die Straße, um sie irgendwo durchzuziehen, ein Doppelklick nimmt einen Knick wieder heraus.',
+    routeHintEnds: 'Zieh die Enden dorthin, wo sie hingehören.',
+    routing: 'Suche die Straßen',
+    straighten: 'Begradigen',
+    doneOnMap: 'Fertig',
+    rerouteFailed: 'Das wurde nicht gespeichert. Die Karte zeigt den Abschnitt wie vorher.',
   },
   look: {
     auto: 'Such du aus',
@@ -171,6 +178,7 @@ export const de: Messages = {
     gestureWindows: 'Halte Strg gedrückt und scroll, um die Karte zu zoomen',
     gestureMac: 'Halte ⌘ gedrückt und scroll, um die Karte zu zoomen',
     gestureMobile: 'Schieb die Karte mit zwei Fingern',
+    dropBend: 'Doppelklick nimmt diesen Knick heraus',
   },
   passport: {
     title: 'Reisepass',

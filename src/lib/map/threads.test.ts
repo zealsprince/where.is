@@ -49,6 +49,32 @@ describe('buildThreads with legs', () => {
     ])
   })
 
+  it('draws a road leg along its roads, and a flight with a stray path still as a string', () => {
+    const roads = [
+      { lat: 53.56, lng: 8.3 },
+      { lat: 53.4, lng: 9.2 },
+      { lat: 55.68, lng: 12.57 },
+    ]
+    const leg = {
+      tripId: 1,
+      segment: 'arrive' as const,
+      stopId: 2,
+      from: roads[0],
+      to: roads[2],
+      path: roads,
+    }
+
+    const [drive] = buildThreads([butjadingen, copenhagen], [], [], [
+      { ...leg, mode: 'road' },
+    ])
+    expect(drive).toMatchObject({ exact: true, path: roads })
+
+    const [flight] = buildThreads([butjadingen, copenhagen], [], [], [
+      { ...leg, mode: 'flight' },
+    ])
+    expect(flight.path).toBeUndefined()
+  })
+
   it('flies out along the legs, closes a real gap to the first stop and skips a short one from home', () => {
     const threads = buildThreads([butjadingen, copenhagen], [], [
       { tripId: 1, from: calgary, to: null },

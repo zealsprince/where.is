@@ -35,6 +35,10 @@ export const variables = defineEnvVars({
     description: 'Resend API key for sending email, emails print to the console when unset',
     schema: value => value || undefined,
   },
+  ORS_API_KEY: {
+    description: 'OpenRouteService key for routing road legs along the roads, legs draw straight between their ends when unset',
+    schema: value => value || undefined,
+  },
   EMAIL_FROM: {
     description: 'Sender address for outgoing email',
     schema: value => value || 'where.is <hello@where.is.zealsprince.com>',

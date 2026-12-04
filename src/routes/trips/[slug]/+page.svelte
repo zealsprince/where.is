@@ -4,7 +4,8 @@
   import type { Marker, Pin } from '#lib/map/bounds.ts'
   import type { PinTarget } from '#lib/map/pins.ts'
   import type { PageProps } from './$types'
-  import { enhance } from '$app/forms'
+  import { deserialize, enhance } from '$app/forms'
+  import { invalidateAll } from '$app/navigation'
   import { resolve } from '$app/paths'
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
@@ -41,6 +42,48 @@
   let addingLeg = $state<string | null>(null)
   // Stations are looked up a second apart, so a long list keeps the form waiting a while
   let lookingUp = $state(false)
+  // The one leg I'm dragging about on the map, and how its last drop went
+  let onMap = $state<number | null>(null)
+  let rerouting = $state(false)
+  let rerouteError = $state<string | null>(null)
+
+  const mapLeg = $derived(data.legRows.find(leg => leg.id === onMap) ?? null)
+  const mapEdit = $derived(mapLeg && {
+    id: mapLeg.id,
+    from: [mapLeg.fromLng, mapLeg.fromLat] as [number, number],
+    to: [mapLeg.toLng, mapLeg.toLat] as [number, number],
+    via: mapLeg.via ?? [],
+    path: mapLeg.path,
+  })
+
+  // Every drop on the map saves at once and comes back routed along the roads again
+  async function reroute(route: { from: [number, number], to: [number, number], via: [number, number][] }) {
+    if (onMap === null)
+      return
+
+    const body = new FormData()
+    body.set('id', String(onMap))
+    body.set('route', JSON.stringify(route))
+    rerouting = true
+    try {
+      const response = await fetch('?/dragLeg', {
+        method: 'POST',
+        body,
+        headers: { 'x-sveltekit-action': 'true' },
+      })
+      const result = deserialize(await response.text())
+      rerouteError = result.type === 'failure'
+        ? String(result.data?.error ?? '')
+        : result.type === 'error'
+          ? String(result.error?.message ?? result.error ?? '')
+          : null
+    }
+    catch {
+      rerouteError = t('trip.rerouteFailed')
+    }
+    await invalidateAll()
+    rerouting = false
+  }
 
   // A save that went through closes its form, one that didn't keeps it open with the error under it
   const closeOnSave = (close: () => void): SubmitFunction => () => async ({ result, update }) => {
@@ -113,6 +156,12 @@
   let spot = $state<{ lat: number, lng: number } | null>(null)
   let mapWrap = $state<HTMLDivElement>()
   let tall = $state(false)
+
+  function showOnMap(id: number) {
+    onMap = id
+    rerouteError = null
+    mapWrap?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   // A stop's pin and its day trip pins lead to that stop in the list, the check-in star to the check-ins
   function jump({ kind, id }: PinTarget) {
@@ -412,7 +461,27 @@
     <div class="map-wrap" class:tall bind:this={mapWrap}>
       <TripMap class="trip-map" stops={pins} {markers} dayTrips={routes} legs={data.legs} homes={data.home
         ? [data.home]
-        : []} homeFor={data.trip.id} {spot} onselect={jump} />
+        : []} homeFor={data.trip.id} {spot} onselect={jump} editing={mapEdit} onroute={reroute} />
+      {#if mapLeg}
+        <div class="route-bar" role="status">
+          <p class="route-leg">{t('trip.legRoute', { from: mapLeg.fromName, to: mapLeg.toName })}</p>
+          <p class="hint">
+            {#if rerouting}
+              {t('trip.routing')}
+            {:else if rerouteError}
+              <span class="error">{rerouteError}</span>
+            {:else}
+              {mapLeg.path
+                ? t('trip.routeHint')
+                : t('trip.routeHintEnds')}
+            {/if}
+          </p>
+          <div class="actions">
+            <button type="button" disabled={rerouting || !mapLeg.via?.length} onclick={() => mapEdit && reroute({ from: mapEdit.from, to: mapEdit.to, via: [] })}>{t('trip.straighten')}</button>
+            <button type="button" onclick={() => onMap = null}>{t('trip.doneOnMap')}</button>
+          </div>
+        </div>
+      {/if}
       <button type="button" class="map-toggle" onclick={() => tall = !tall}>
         {tall
           ? t('trip.mapShorter')
@@ -626,6 +695,7 @@
                 </p>
                 <div class="tools">
                   <button type="button" class="edit-toggle" onclick={() => editingLeg = leg.id}>{t('trip.edit')}</button>
+                  <button type="button" class="edit-toggle" aria-pressed={onMap === leg.id} onclick={() => showOnMap(leg.id)}>{t('trip.onMap')}</button>
                   <form method="POST" action="?/moveLeg" use:enhance>
                     <input type="hidden" name="id" value={leg.id} />
                     <button type="submit" class="edit-toggle" name="direction" value="up" disabled={legIndex === 0}>{t('trip.earlier')}</button>
@@ -1042,6 +1112,7 @@
   // Short of the window's edges, so there's always a strip beside the map to scroll the page by. The map takes the wheel
   // and the drag for itself
   .map-wrap {
+    position: relative;
     margin: 2rem clamp(0rem, 4vw - 1rem, 2rem) 0;
     scroll-margin-top: calc(var(--header-height, 3.8rem) + 1rem);
 
@@ -1058,6 +1129,33 @@
   }
 
   // A paper tab hanging under the map's bottom edge
+  // A slip of paper over the map's corner while I drag a leg about, with the way out of it
+  .route-bar {
+    position: absolute;
+    z-index: 2;
+    top: 0.75rem;
+    left: 0.75rem;
+    max-width: min(22rem, calc(100% - 4.5rem));
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper-light);
+    box-shadow: var(--shadow);
+
+    p {
+      margin: 0 0 0.35rem;
+    }
+
+    .route-leg {
+      font-weight: 600;
+    }
+
+    .actions {
+      display: flex;
+      gap: 0.5rem;
+    }
+  }
+
   .map-toggle {
     display: block;
     margin: -1px auto 0;

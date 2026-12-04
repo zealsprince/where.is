@@ -123,7 +123,9 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       // The way I actually went, so it lies where it is at any strength
       if (strand.thread.exact) {
         strand.rope = undefined
-        strand.still = [a, b]
+        strand.still = strand.thread.path
+          ? strand.thread.path.map(point => project(point, width, height))
+          : [a, b]
         continue
       }
 

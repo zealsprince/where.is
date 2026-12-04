@@ -5,7 +5,9 @@ import { db } from '#lib/server/db/index.ts'
 import { runMigrations } from '#lib/server/db/migrate.ts'
 import { destinations, notifications, pings, stops as stopRows, trips, users } from '#lib/server/db/schema.ts'
 import { geocode } from '#lib/server/geocode.ts'
+import { route } from '#lib/server/routing.ts'
 import { follow, followDestination } from '#lib/server/subscriptions.ts'
+import * as leg from './legs/[id]/+server.ts'
 import * as somedayList from './someday/+server.ts'
 import * as someday from './someday/[id]/+server.ts'
 import * as somedayPlan from './someday/[id]/plan/+server.ts'
@@ -14,6 +16,7 @@ import * as stopMove from './stops/[id]/move/+server.ts'
 import * as tripList from './trips/+server.ts'
 import * as trip from './trips/[slug]/+server.ts'
 import * as entries from './trips/[slug]/entries/+server.ts'
+import * as legList from './trips/[slug]/legs/+server.ts'
 import * as stops from './trips/[slug]/stops/+server.ts'
 
 vi.mock('$app/env/private', () => ({
@@ -21,6 +24,7 @@ vi.mock('$app/env/private', () => ({
   OWNER_EMAIL: 'owner@example.com',
   ORIGIN: 'https://where.example',
   RESEND_API_KEY: undefined,
+  ORS_API_KEY: undefined,
   EMAIL_FROM: 'test@example.com',
   PHOTOS_DIR: './data/test-photos',
   S3_BUCKET: undefined,
@@ -28,6 +32,14 @@ vi.mock('$app/env/private', () => ({
 
 vi.mock('#lib/server/geocode.ts', () => ({
   geocode: vi.fn(),
+}))
+
+vi.mock('#lib/server/routing.ts', () => ({
+  route: vi.fn(async () => [
+    [8.81, 53.08],
+    [9.5, 53.3],
+    [10.01, 53.55],
+  ]),
 }))
 
 let owner: ReturnType<typeof ensureOwner>
@@ -77,6 +89,38 @@ async function read(response: Response) {
     : await response.json()
   return { status: response.status, body }
 }
+
+describe('legs', () => {
+  it('routes a leg by road along the roads, and drops the path once it goes by train', async () => {
+    await call(trip.PUT, { slug: 'north' }, { title: 'North', startDate: '2026-05-01', notify: false })
+    const ends = {
+      segment: 'out',
+      fromName: 'Bremen',
+      fromLat: 53.08,
+      fromLng: 8.81,
+      toName: 'Hamburg',
+      toLat: 53.55,
+      toLng: 10.01,
+    }
+
+    const created = await read(await call(legList.POST, { slug: 'north' }, { ...ends, mode: 'road' }))
+    expect(created.status).toBe(201)
+    expect(created.body.path).toEqual([
+      [8.81, 53.08],
+      [9.5, 53.3],
+      [10.01, 53.55],
+    ])
+    expect(vi.mocked(route)).toHaveBeenLastCalledWith([
+      [8.81, 53.08],
+      [10.01, 53.55],
+    ])
+
+    const patched = await read(await call(leg.PATCH, {
+      id: String(created.body.id),
+    }, { mode: 'train' }))
+    expect(patched.body).toMatchObject({ mode: 'train', path: null })
+  })
+})
 
 describe('trips', () => {
   it('creates a trip and lists it', async () => {

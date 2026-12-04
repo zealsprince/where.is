@@ -62,6 +62,11 @@ export const legs = sqliteTable('legs', {
   date: text(),
   // A flight number, a train, whatever names the leg
   label: text(),
+  // Points I dragged the route through on the map, [lng, lat] each, in order from the start
+  via: text({ mode: 'json' }).$type<[number, number][]>(),
+  // The way along the roads from the start through the via points to the end, [lng, lat] each and simplified. Empty
+  // for anything that isn't routed, which then draws straight between its ends
+  path: text({ mode: 'json' }).$type<[number, number][]>(),
   createdAt: text().notNull().default(now),
 }, table => [
   index('legs_trip_segment_idx').on(table.tripId, table.segment, table.position),

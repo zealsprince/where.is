@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Marker as MapLibreMarker } from 'maplibre-gl'
+  import type { Marker as MapLibreMarker, MapMouseEvent, MapTouchEvent } from 'maplibre-gl'
   import type { Attachment } from 'svelte/attachments'
   import type { DayTripRoute, Marker, Pin, SomedayPin } from '#lib/map/bounds.ts'
   import type { Strengths } from '#lib/map/emphasis.ts'
@@ -8,7 +8,7 @@
   import type { PinKind, PinTarget } from '#lib/map/pins.ts'
   import type { ScreenPoint } from '#lib/map/rope.ts'
   import type { Rect } from '#lib/map/sketch.ts'
-  import type { TripHome, TripLeg } from '#lib/map/threads.ts'
+  import type { Thread, TripHome, TripLeg } from '#lib/map/threads.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
   import { mount, unmount, untrack } from 'svelte'
   import Compass from '#lib/components/postal/Compass.svelte'
@@ -17,6 +17,7 @@
   import { boundsFor, groupByTrip, stopNumbers } from '#lib/map/bounds.ts'
   import { SMALL_BELOW, strengthOf, tripStrengths } from '#lib/map/emphasis.ts'
   import { keepMap, takeMap } from '#lib/map/keep.ts'
+  import { bendIndex, GRAB, nearestSegment } from '#lib/map/legedit.ts'
   import { threadOverlay } from '#lib/map/overlay.ts'
   import { threadPalette } from '#lib/map/palette.ts'
   import { tiltFor } from '#lib/map/pins.ts'
@@ -50,6 +51,24 @@
     onselect?: (target: PinTarget) => void
     class?: string
     labelLocale?: string
+    /** One leg to drag about: its ends and the bends I routed it through, each [lng, lat]. Mine alone */
+    editing?: LegEdit | null
+    /** Where the leg's ends and bends were left after a drag */
+    onroute?: (route: LegRoute) => void
+  }
+
+  type LngLat = [number, number]
+
+  interface LegRoute {
+    from: LngLat
+    to: LngLat
+    via: LngLat[]
+  }
+
+  interface LegEdit extends LegRoute {
+    id: number
+    // The way along the roads, when it has one. Only a routed leg can be bent
+    path: LngLat[] | null
   }
 
   interface MapPin {
@@ -65,7 +84,7 @@
     color?: string
   }
 
-  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale }: Props = $props()
+  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onroute }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
   const NOW = '★'
@@ -139,9 +158,11 @@
     tilt: tiltFor(index),
   })))
   const threads = $derived(buildThreads(stops, dayTrips, homes, legs))
-  // Everything the live map draws, as text. A reload that brings the same places back hands over new objects,
-  // and comparing what they say keeps that from setting the map up again
-  const drawn = $derived(JSON.stringify([pins, threads]))
+  // The pins the live map is built around, as text. A reload that brings the same places back hands over new objects,
+  // and comparing what they say keeps that from setting the map up again. New threads alone are swapped in on the map
+  // as it stands, so a leg dragged and routed again doesn't throw the view back to the whole trip
+  const drawn = $derived(JSON.stringify(pins))
+  const threaded = $derived(JSON.stringify(threads))
   const live = $derived(Boolean(PUBLIC_PROTOMAPS_KEY) && pins.length > 0)
 
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -154,6 +175,8 @@
     highlight: (strengths: Strengths) => void
     showHomes: (trip: number | null) => void
     goTo: (point: { lat: number, lng: number }, bottom: number, left: number) => void
+    rethread: (next: Thread[], key: string) => void
+    edit: (leg: LegEdit) => () => void
   }
   let stage = $state.raw<Stage>()
   // The sketch's string, for the same reason
@@ -317,21 +340,23 @@
       else
         instance.cooperativeGestures.disable()
 
-      // The threads go in before the markers, so every pin stands on top of them
-      const threadLayer = threadOverlay({
+      // The threads go right over the tiles and under the markers, so every pin stands on top of them
+      const lay = (next: Thread[]) => threadOverlay({
         target: element,
-        insert: canvas => instance.getCanvasContainer().append(canvas),
-        threads: strings,
+        insert: canvas => instance.getCanvas().after(canvas),
+        threads: next,
         project: ({ lat, lng }) => instance.project([lng, lat]),
         palette: threadPalette(element),
         strengths: untrack(() => strengths),
         reducedMotion: reducedMotion(),
       })
-      overlay = threadLayer
+      overlay = lay(strings)
+      let laid = untrack(() => threaded)
+      let shownLeg: number | undefined
 
-      const started = () => threadLayer.moving(true)
-      const moved = () => threadLayer.move()
-      const ended = () => threadLayer.moving(false)
+      const started = () => overlay?.moving(true)
+      const moved = () => overlay?.move()
+      const ended = () => overlay?.moving(false)
       instance.on('movestart', started)
       instance.on('move', moved)
       instance.on('moveend', ended)
@@ -347,7 +372,7 @@
         const palette = paletteFrom(element)
         instance.setStyle(parchmentStyle(key, lang, palette, kept.icons))
         kept.dark = palette.dark
-        threadLayer.repaint(threadPalette(element))
+        overlay?.repaint(threadPalette(element))
       })
 
       // In step with points, so a pin finds its marker by index
@@ -388,10 +413,10 @@
           })
         },
         showHomes(trip) {
-          threadLayer.showHomes(trip)
+          overlay?.showHomes(trip)
         },
         highlight(of) {
-          threadLayer.emphasize(of)
+          overlay?.emphasize(of)
           for (const [index, pin] of points.entries())
             dim(elements[index], pinStrength(pin, of))
         },
@@ -415,6 +440,125 @@
               padding: fitPadding(bottom, left),
               animate: glide,
             })
+          }
+        },
+        rethread(next, key) {
+          if (key === laid)
+            return
+
+          laid = key
+          overlay?.destroy()
+          overlay = lay(next)
+          overlay.showHomes(untrack(() => homeFor))
+        },
+        edit(leg) {
+          const route = {
+            from: leg.from,
+            to: leg.to,
+            via: [...leg.via],
+          }
+          const commit = () => onroute?.({ from: route.from, to: route.to, via: route.via })
+          const handles: MapLibreMarker[] = []
+          const canvas = instance.getCanvas()
+          const ink = untrack(() => stops[0]?.color) ?? ''
+
+          // A leg picked fresh is shown whole. One that comes back routed after a drag stays where I was looking
+          if (shownLeg !== leg.id) {
+            shownLeg = leg.id
+            const around = [
+              leg.from,
+              leg.to,
+              ...leg.via,
+              ...leg.path ?? [],
+            ].map(([lng, lat]) => ({ lat, lng }))
+            instance.fitBounds(boundsFor(around)!, {
+              maxZoom: 13,
+              padding: fitPadding(untrack(() => reserveBottom), untrack(() => reserveLeft)),
+              animate: !reducedMotion(),
+            })
+          }
+
+          const handle = (kind: 'end' | 'bend', at: LngLat, place?: (point: LngLat) => void) => {
+            const element = document.createElement('div')
+            element.className = `leg-handle ${kind}`
+            element.style.setProperty('--handle', ink)
+            const marker = new maplibre.Marker({
+              element,
+              draggable: Boolean(place),
+            })
+              .setLngLat(at)
+              .addTo(instance)
+            marker.on('dragend', () => {
+              const { lng, lat } = marker.getLngLat()
+              place?.([lng, lat])
+              commit()
+            })
+            handles.push(marker)
+            return { element, marker }
+          }
+
+          handle('end', route.from, point => route.from = point)
+          handle('end', route.to, point => route.to = point)
+          for (const [index, bend] of route.via.entries()) {
+            const { element } = handle('bend', bend, point => route.via[index] = point)
+            element.title = t('map.dropBend')
+            element.addEventListener('dblclick', () => {
+              route.via.splice(index, 1)
+              commit()
+            })
+          }
+
+          // The route on screen the way it's drawn: along its roads, or straight between the ends without any
+          const line = () => (leg.path ?? [route.from, route.to]).map(point => instance.project(point))
+          const near = (event: MapMouseEvent | MapTouchEvent) => leg.path !== null && nearestSegment(line(), event.point).distance <= GRAB
+
+          // Pressing on the road pulls a new bend out of it, carried along until it's let go
+          const grab = (event: MapMouseEvent | MapTouchEvent) => {
+            if ('points' in event && event.points.length !== 1)
+              return
+            // A press on a handle or a pin bubbles up to the map too, and that one is the marker's own drag
+            if (event.originalEvent.target instanceof Element && event.originalEvent.target.closest('.maplibregl-marker'))
+              return
+            if (!near(event))
+              return
+
+            event.preventDefault()
+            const bends = route.via.map(point => instance.project(point))
+            const index = bendIndex(line(), bends, nearestSegment(line(), event.point).index)
+            const { marker } = handle('bend', [event.lngLat.lng, event.lngLat.lat])
+
+            const touch = 'points' in event
+            const follow = (move: MapMouseEvent | MapTouchEvent) => marker.setLngLat(move.lngLat)
+            instance.on(touch ? 'touchmove' : 'mousemove', follow)
+            instance.once(touch ? 'touchend' : 'mouseup', () => {
+              instance.off(touch ? 'touchmove' : 'mousemove', follow)
+              const { lng, lat } = marker.getLngLat()
+              route.via.splice(index, 0, [lng, lat])
+              commit()
+            })
+          }
+
+          const hover = (event: MapMouseEvent) => {
+            canvas.style.cursor = near(event)
+              ? 'grab'
+              : ''
+          }
+
+          instance.on('mousedown', grab)
+          instance.on('touchstart', grab)
+          instance.on('mousemove', hover)
+          // A double click drops a bend, so it mustn't zoom the map as well
+          instance.doubleClickZoom.disable()
+
+          return () => {
+            instance.off('mousedown', grab)
+            instance.off('touchstart', grab)
+            instance.off('mousemove', hover)
+            canvas.style.cursor = ''
+            if (interactive)
+              instance.doubleClickZoom.enable()
+            for (const marker of handles)
+              marker.remove()
           }
         },
       }
@@ -450,6 +594,19 @@
 
     built.frame(trip, bottom, left, framed === built)
     framed = built
+  })
+
+  $effect(() => {
+    const key = threaded
+    stage?.rethread(untrack(() => threads), key)
+  })
+
+  // A new leg to drag, or the same one back from the server routed again: its handles go where it is now
+  $effect(() => {
+    const built = stage
+    const leg = editing
+    if (built && leg)
+      return built.edit(leg)
   })
 
   // On its own, so scrolling the list only repaints and never moves the map
@@ -739,6 +896,28 @@
   .clickable:hover :global(.head),
   .map :global(.trip-marker.clickable:hover .head) {
     scale: 1.15;
+  }
+
+  // The ends and bends of the leg I'm dragging about: paper discs ringed in the trip's ink, the ends the bigger
+  .map :global(.leg-handle) {
+    width: 0.85rem;
+    height: 0.85rem;
+    border: 2px solid var(--handle, var(--ink));
+    border-radius: 50%;
+    background: var(--paper);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .map :global(.leg-handle.end) {
+    width: 1.15rem;
+    height: 1.15rem;
+    border-width: 3px;
+  }
+
+  .map :global(.leg-handle:active) {
+    cursor: grabbing;
   }
 
   .label {

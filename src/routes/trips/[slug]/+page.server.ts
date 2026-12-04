@@ -1,5 +1,6 @@
 import type { Locale } from '#lib/i18n/index.ts'
 import type { Trip, User } from '#lib/server/db/schema.ts'
+import type { LngLat } from '#lib/server/legs.ts'
 import type { Actions, PageServerLoad } from './$types'
 import { resolve } from '$app/paths'
 import { error, fail, redirect } from '@sveltejs/kit'
@@ -7,7 +8,7 @@ import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
 import { LEG_FIELDS, PHOTO_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
-import { addJournalEntryCommand, addLegCommand, addStopCommand, setStationsCommand, updateLegCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
+import { addJournalEntryCommand, addLegCommand, addStopCommand, dragLegCommand, setStationsCommand, updateLegCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip, stopInTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, photos, stops, trips } from '#lib/server/db/schema.ts'
@@ -20,6 +21,19 @@ import { visiblePings } from '#lib/server/pings.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
 import { tripVisibleTo } from '#lib/server/visibility.ts'
+
+// The map sends a leg's route as JSON. Only the shape is checked here, the leg checks every coordinate
+function dragged(value: FormDataEntryValue | null): { from: LngLat, to: LngLat, via: unknown } | null {
+  try {
+    const { from, to, via } = JSON.parse(String(value))
+    return Array.isArray(from) && from.length === 2 && Array.isArray(to) && to.length === 2
+      ? { from: from as LngLat, to: to as LngLat, via }
+      : null
+  }
+  catch {
+    return null
+  }
+}
 
 function visibleTrip(slug: string, user: User | null, locale: Locale) {
   const trip = db.select().from(trips).where(and(eq(trips.slug, slug), tripVisibleTo(user))).get()
@@ -267,6 +281,33 @@ export const actions: Actions = {
     const updated = await attempt(locals.locale, scope, values, () => updateLegCommand(db, id, values))
     if (!updated.ok)
       return updated.failure
+    return { scope, saved: true }
+  },
+  // The ends and bends of a leg as I left them on the map, routed again along the roads
+  dragLeg: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    const scope = `drag-${form.get('id')}`
+    const t = createT(locals.locale)
+    if (!legInTrip(db, id, trip.id)) {
+      return fail(404, {
+        scope,
+        error: t('errors.legNotFound'),
+      })
+    }
+
+    const drag = dragged(form.get('route'))
+    if (!drag) {
+      return fail(400, {
+        scope,
+        error: t('errors.invalidCoordinates'),
+      })
+    }
+
+    const moved = await attempt(locals.locale, scope, {}, () => dragLegCommand(db, id, drag))
+    if (!moved.ok)
+      return moved.failure
     return { scope, saved: true }
   },
   moveLeg: async ({ request, params, locals }) => {

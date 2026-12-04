@@ -1,10 +1,10 @@
 import type { MessageKey } from '#lib/i18n/index.ts'
 import type { PinInput } from './daytrips.ts'
 import type { Db } from './db/client.ts'
-import type { Photo } from './db/schema.ts'
+import type { Leg, Photo } from './db/schema.ts'
 import type { DestinationInput } from './destinations.ts'
 import type { HomeInput } from './homes.ts'
-import type { LegInput } from './legs.ts'
+import type { LegInput, LngLat } from './legs.ts'
 import type { PhotoInput } from './photos.ts'
 import type { PingInput } from './pings.ts'
 import type { Storage } from './storage/client.ts'
@@ -14,14 +14,15 @@ import { asc, eq } from 'drizzle-orm'
 import { MODES } from '#lib/look.ts'
 import { MAX_STATIONS, parseStations, stationChain } from '#lib/stations.ts'
 import { addDayTripPin, dayTripBase } from './daytrips.ts'
-import { stops, trips } from './db/schema.ts'
+import { legs, stops, trips } from './db/schema.ts'
 import { createDestination, findDestination, planDestination, updateDestination } from './destinations.ts'
 import { geocode, reverseGeocode } from './geocode.ts'
 import { createHome, updateHome } from './homes.ts'
-import { addLeg, replaceStretch, updateLeg } from './legs.ts'
+import { addLeg, legMode, replaceStretch, setLegRoute, updateLeg } from './legs.ts'
 import { enqueue, enqueueDestination, enqueuePing, notifyTripPublished } from './notifications.ts'
 import { addPhoto, orderByTakenAt } from './photos.ts'
 import { createPing } from './pings.ts'
+import { route } from './routing.ts'
 import { addJournalEntry, addStop, choice, createTrip, optional, updateStop, updateTrip, ValidationError } from './trips.ts'
 
 export interface NotifyOptions {
@@ -139,14 +140,70 @@ async function placeLegEnds(input: LegInput, { geocode: find = geocode, pause = 
   }
 }
 
-export async function addLegCommand(db: Db, tripId: number, input: LegInput, options: GeocodeOptions = {}) {
-  await placeLegEnds(input, options)
-  return addLeg(db, tripId, input)
+export interface RoutingOptions {
+  route?: typeof route
 }
 
-export async function updateLegCommand(db: Db, id: number, input: LegInput, options: GeocodeOptions = {}) {
+// A leg by road follows the roads from its start through any points I dragged it through to its end. Anything else, or
+// a road the service can't find a way along, has no path and draws straight between its ends
+export async function routeLeg(db: Db, leg: Leg, { route: find = route }: RoutingOptions = {}) {
+  const path = legMode(db, leg) === 'road'
+    ? await find([
+        [leg.fromLng, leg.fromLat],
+        ...leg.via ?? [],
+        [leg.toLng, leg.toLat],
+      ])
+    : null
+
+  return setLegRoute(db, leg.id, { path }) ?? leg
+}
+
+export async function addLegCommand(db: Db, tripId: number, input: LegInput, options: GeocodeOptions & RoutingOptions = {}) {
   await placeLegEnds(input, options)
-  return updateLeg(db, id, input)
+  return routeLeg(db, addLeg(db, tripId, input), options)
+}
+
+export async function updateLegCommand(db: Db, id: number, input: LegInput, options: GeocodeOptions & RoutingOptions = {}) {
+  await placeLegEnds(input, options)
+  const before = db.select().from(legs).where(eq(legs.id, id)).get()
+  const leg = updateLeg(db, id, input)
+  if (!leg)
+    return undefined
+
+  // Points I dragged the old route through would pull a route to new ends through places I never went
+  const moved = before !== undefined && [
+    before.fromLat,
+    before.fromLng,
+    before.toLat,
+    before.toLng,
+  ].join() !== [
+    leg.fromLat,
+    leg.fromLng,
+    leg.toLat,
+    leg.toLng,
+  ].join()
+  const placed = moved
+    ? setLegRoute(db, leg.id, { via: null, path: leg.path }) ?? leg
+    : leg
+  return routeLeg(db, placed, options)
+}
+
+// The leg's ends and the points between them as I dragged them on the map, routed again along the roads
+export async function dragLegCommand(db: Db, id: number, drag: { from: LngLat, to: LngLat, via: unknown }, options: RoutingOptions = {}) {
+  const current = db.select().from(legs).where(eq(legs.id, id)).get()
+  if (!current)
+    return undefined
+
+  const leg = updateLeg(db, id, {
+    ...current,
+    stopId: current.stopId ?? undefined,
+    fromLng: drag.from[0],
+    fromLat: drag.from[1],
+    toLng: drag.to[0],
+    toLat: drag.to[1],
+  })
+  const placed = leg && setLegRoute(db, leg.id, { via: drag.via, path: leg.path })
+  return placed && routeLeg(db, placed, options)
 }
 
 export interface StationsInput {
@@ -157,7 +214,7 @@ export interface StationsInput {
 // The way into a stop as the stations I passed through, each looked up by name and joined into a chain of legs from the
 // stop before. It replaces the legs the way in had. One station the map can't find fails the lot, so a typo never
 // quietly draws a straight line past it
-export async function setStationsCommand(db: Db, tripId: number, stopId: number, input: StationsInput, { geocode: find = geocode, pause = wait }: GeocodeOptions = {}) {
+export async function setStationsCommand(db: Db, tripId: number, stopId: number, input: StationsInput, { geocode: find = geocode, pause = wait, route: router = route }: GeocodeOptions & RoutingOptions = {}) {
   const itinerary = db.select().from(stops).where(eq(stops.tripId, tripId)).orderBy(asc(stops.position)).all()
   const index = itinerary.findIndex(stop => stop.id === stopId)
   if (index < 0)
@@ -191,7 +248,12 @@ export async function setStationsCommand(db: Db, tripId: number, stopId: number,
 
   const from = { name: before.name, lat: before.lat, lng: before.lng }
   const to = { name: stop.name, lat: stop.lat, lng: stop.lng }
-  return replaceStretch(db, tripId, 'arrive', stopId, stationChain(from, stations, to, mode))
+  // A bus through the towns follows the roads between each of them. A train's stations are already the way it went
+  const chain = replaceStretch(db, tripId, 'arrive', stopId, stationChain(from, stations, to, mode))
+  const routed = []
+  for (const leg of chain)
+    routed.push(await routeLeg(db, leg, { route: router }))
+  return routed
 }
 
 export function addJournalEntryCommand(db: Db, tripId: number, input: JournalInput, { notify = true }: NotifyOptions = {}) {

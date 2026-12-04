@@ -1,13 +1,19 @@
+import type { Mode } from '#lib/look.ts'
 import type { TripLeg } from '#lib/map/threads.ts'
 import type { Db } from './db/client.ts'
 import type { Leg } from './db/schema.ts'
 import type { Field } from './trips.ts'
 import { and, asc, desc, eq, gt, inArray, isNull, lt, max } from 'drizzle-orm'
 import { MODES } from '#lib/look.ts'
-import { legs } from './db/schema.ts'
+import { legs, stops, trips } from './db/schema.ts'
 import { choice, coordinate, date, optional, required, touch, tripStopId, ValidationError } from './trips.ts'
 
 export const SEGMENTS = ['out', 'arrive', 'back'] as const
+
+export type LngLat = [number, number]
+
+// The routing service takes 50 waypoints a request, and the two ends are two of them
+export const MAX_VIA = 48
 
 export type Segment = typeof SEGMENTS[number]
 
@@ -180,6 +186,58 @@ export function legsOf(db: Db, tripIds: readonly number[]): Leg[] {
   return db.select().from(legs).where(inArray(legs.tripId, [...tripIds])).orderBy(asc(legs.tripId), asc(legs.segment), asc(legs.stopId), asc(legs.position)).all()
 }
 
+// The way a leg was actually travelled: its own mode, else how I got into its stop, else the trip's. A leg out from home
+// has nothing to fall back on, the same as on the map
+export function legMode(db: Db, leg: Pick<Leg, 'tripId' | 'segment' | 'stopId' | 'mode'>): Mode | null {
+  if (leg.mode)
+    return leg.mode
+  if (leg.segment === 'out')
+    return null
+
+  const trip = db.select({ mode: trips.mode }).from(trips).where(eq(trips.id, leg.tripId)).get()
+  const stop = leg.stopId === null
+    ? undefined
+    : db.select({ arrivedBy: stops.arrivedBy }).from(stops).where(eq(stops.id, leg.stopId)).get()
+
+  return stop?.arrivedBy ?? trip?.mode ?? null
+}
+
+// A dragged point is only kept if it's a real place
+function lngLats(points: unknown): LngLat[] | null {
+  if (points === null || points === undefined)
+    return null
+  if (!Array.isArray(points) || points.length > MAX_VIA)
+    throw new ValidationError('errors.invalidCoordinates')
+
+  return points.map((point) => {
+    const lng = Array.isArray(point)
+      ? coordinate(point[0], 180)
+      : null
+    const lat = Array.isArray(point)
+      ? coordinate(point[1], 90)
+      : null
+    if (lng === null || lat === null)
+      throw new ValidationError('errors.invalidCoordinates')
+    return [lng, lat] as LngLat
+  })
+}
+
+// Where a leg's route runs. via is left as it was when it isn't given
+export function setLegRoute(db: Db, id: number, route: { via?: unknown, path: LngLat[] | null }): Leg | undefined {
+  return db.update(legs)
+    .set({
+      ...route.via === undefined
+        ? {}
+        : {
+            via: lngLats(route.via),
+          },
+      path: route.path,
+    })
+    .where(eq(legs.id, id))
+    .returning()
+    .get()
+}
+
 // A leg as the map draws it
 export function drawableLeg(leg: Leg): TripLeg {
   return {
@@ -189,5 +247,10 @@ export function drawableLeg(leg: Leg): TripLeg {
     from: { lat: leg.fromLat, lng: leg.fromLng },
     to: { lat: leg.toLat, lng: leg.toLng },
     mode: leg.mode ?? undefined,
+    ...leg.path
+      ? {
+          path: leg.path.map(([lng, lat]) => ({ lat, lng })),
+        }
+      : {},
   }
 }
