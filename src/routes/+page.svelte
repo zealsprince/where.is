@@ -477,7 +477,7 @@
     <div class="body" id="drawer-body" bind:this={body} inert={!open && wide.current}>
       {#if selected}
         {@const trip = selected}
-        <p class="back"><a href={resolve('/')} data-sveltekit-reset="false">{t('trip.allTrips')}</a></p>
+        <a class="return" href={resolve('/')} data-sveltekit-reset="false">{t('trip.allTrips')}</a>
 
         <!-- Everything in here that's drawn in the stamp red takes the trip's ink: pin numbers, the here-now mark, link underlines -->
         <article class="detail" style:--stamp={trip.look.color}>
@@ -501,6 +501,9 @@
             </p>
           {/if}
 
+          <!-- Above the stops, so a long list never pushes the way into the trip off the bottom of the sidebar -->
+          <a class="whole" href={resolve('/trips/[slug]', { slug: trip.slug })}>{t('home.openTrip')}</a>
+
           {#if trip.stops.length}
             <ol class="itinerary plain-list">
               {#each trip.stops as stop (stop.id)}
@@ -521,8 +524,6 @@
           {:else}
             <p>{t('trip.noStops')}</p>
           {/if}
-
-          <p class="open"><a href={resolve('/trips/[slug]', { slug: trip.slug })}>{t('home.openTrip')}</a></p>
         </article>
       {:else}
         {#if !data.user}
@@ -1502,10 +1503,73 @@
 
   // ── One trip ──
 
-  .back {
+  // A paper tab like the sidebar's own, its chevron pointing back out of the trip. Not .back, which the passport's
+  // loose sheet already answers to on wide screens
+  .return {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    width: fit-content;
+    min-height: 2.4rem;
     margin: 0 0 1rem;
+    padding: 0.3rem 0.9rem 0.3rem 0.75rem;
+    border: 1.5px dashed var(--line);
+    border-radius: var(--radius);
+    color: var(--ink-soft);
     font-family: var(--font-type);
-    font-size: 0.95rem;
+    font-size: 1rem;
+    letter-spacing: 0.04em;
+    text-decoration: none;
+
+    &::before {
+      content: '';
+      width: 0.5rem;
+      height: 0.5rem;
+      border: solid currentcolor;
+      border-width: 0 0 2px 2px;
+      translate: 0.12rem 0;
+      rotate: 45deg;
+    }
+
+    &:hover,
+    &:focus-visible {
+      background: var(--paper-light);
+      color: var(--ink);
+    }
+  }
+
+  // The panel's main way on, struck in the trip's ink with the same arrow as the rows on the list
+  .whole {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 1.5rem;
+    padding: 0.65rem 1rem;
+    border-radius: var(--radius);
+    background: var(--stamp);
+    color: var(--paper-light);
+    font-family: var(--font-type);
+    font-size: 1.05rem;
+    letter-spacing: 0.04em;
+    text-decoration: none;
+
+    &::after {
+      content: '';
+      flex: none;
+      width: 0.5rem;
+      height: 0.5rem;
+      border: solid currentcolor;
+      border-width: 2px 2px 0 0;
+      rotate: 45deg;
+    }
+
+    // Toward the ink, which darkens by day and lightens at night, so the type keeps its contrast either way
+    &:hover,
+    &:focus-visible {
+      background: color-mix(in srgb, var(--stamp) 80%, var(--ink));
+      color: var(--paper-light);
+    }
   }
 
   .detail {
@@ -1566,10 +1630,6 @@
   .when {
     color: var(--sepia);
     font-size: 0.95rem;
-  }
-
-  .open {
-    font-family: var(--font-type);
   }
 
   // ── Someday ──
