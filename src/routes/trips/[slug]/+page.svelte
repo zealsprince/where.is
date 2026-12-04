@@ -260,7 +260,7 @@
   {/if}
 
   {#if pins.length || markers.length || routes.length}
-    <!-- Out of the page's measure to the window's edges, and as tall as I ask for -->
+    <!-- Out of the page's measure to nearly the window's width, and as tall as I ask for -->
     <div class="map-wrap" class:tall bind:this={mapWrap}>
       <TripMap class="trip-map" stops={pins} {markers} dayTrips={routes} legs={data.legs} homes={data.home
         ? [data.home]
@@ -646,7 +646,7 @@
     font-size: 0.95rem;
   }
 
-  // The map runs to the window's edges and everything else keeps the page's measure. The dialog is the photo viewer,
+  // The map runs nearly the window's width and everything else keeps the page's measure. The dialog is the photo viewer,
   // which sizes itself
   main.page.wide {
     // The site's red, held here before the itinerary turns --stamp into the trip's ink
@@ -660,16 +660,16 @@
     }
   }
 
+  // Short of the window's edges, so there's always a strip beside the map to scroll the page by. The map takes the wheel
+  // and the drag for itself
   .map-wrap {
-    margin: 2rem -1rem 0;
+    margin: 2rem clamp(0rem, 4vw - 1rem, 2rem) 0;
     scroll-margin-top: calc(var(--header-height, 3.8rem) + 1rem);
 
     // A fixed height, since the window's width would make the map's own aspect ratio far too tall
     :global(.map.trip-map) {
       height: clamp(16rem, 50vh, 30rem);
       aspect-ratio: auto;
-      border-inline: 0;
-      border-radius: 0;
       transition: height 300ms ease-out;
     }
 
