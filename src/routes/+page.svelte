@@ -176,6 +176,9 @@
   const onScreen = new SvelteSet<number>()
   let hovered = $state<number | null>(null)
   let watcher = $state.raw<IntersectionObserver>()
+  // On a narrow screen the map stays pinned under the header while the list scrolls up beneath it
+  let chart = $state<HTMLElement>()
+  let chartHeight = $state(0)
 
   $effect(() => {
     // The drawer scrolls on its own when it's wide, the whole page does when it isn't
@@ -185,6 +188,11 @@
     if (root === undefined)
       return
 
+    // A card that's slid under the pinned map isn't one I can see, so on a narrow screen only what's below it counts
+    const pinned = !wide.current && chart
+      ? Number.parseFloat(getComputedStyle(chart).top) + chartHeight
+      : 0
+
     const next = new IntersectionObserver((entries) => {
       for (const { target, isIntersecting } of entries) {
         const id = Number((target as HTMLElement).dataset.trip)
@@ -193,7 +201,7 @@
         else
           onScreen.delete(id)
       }
-    }, { root, threshold: 0.5 })
+    }, { root, rootMargin: `-${pinned || 0}px 0px 0px 0px`, threshold: 0.5 })
     watcher = next
 
     return () => {
@@ -217,10 +225,30 @@
     }
   }
 
+  // On a phone no trip card is in view at the top of the page or down past the list, and with none every trip would
+  // show in full. There the cards I last scrolled past keep the map, or before any, the first card in the list, the way
+  // the top of the sidebar does on a wide screen
+  let lastSeen = $state<number[]>([])
+
+  $effect(() => {
+    if (onScreen.size)
+      lastSeen = [...onScreen]
+  })
+
+  const inView = $derived.by(() => {
+    if (onScreen.size || wide.current || !groups.length)
+      return [...onScreen]
+
+    const kept = lastSeen.filter(id => shown.some(trip => trip.id === id))
+    return kept.length
+      ? kept
+      : [groups[0].trips[0].id]
+  })
+
   const emphasis = $derived(withHidden(tripStrengths({
     order: shown.map(trip => trip.id),
     hover: hovered,
-    inView: [...onScreen],
+    inView,
   }), trips.filter(trip => !shown.includes(trip)).map(trip => trip.id)))
   let drawerWidth = $state(0)
   // The card a pin pointed at, lit up for a moment
@@ -237,10 +265,8 @@
     if (lat === null || lng === null)
       return
 
+    // The map is beside the list or pinned above it, so it's already in view
     spot = { lat, lng }
-    // Under the map on a narrow screen, so the map has to come back into view
-    if (!wide.current)
-      window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const reserveLeft = $derived(wide.current && open
@@ -356,7 +382,7 @@
 <main class="atlas" class:folded={!open}>
   <h1 class="visually-hidden">{t('home.tagline')}</h1>
 
-  <div class="chart">
+  <div class="chart" bind:this={chart} bind:offsetHeight={chartHeight}>
     <TripMap
       class="spread"
       stops={pins}
@@ -841,6 +867,29 @@
 
   .tab {
     display: none;
+  }
+
+  // On a phone the map stays pinned under the header, shorter, and the list scrolls up beneath it, lighting its
+  // trips on the map the way the sidebar does. Sized to the small viewport, so it doesn't resize while a browser's
+  // toolbar slides in and out. Anything scrolled into view stops below it
+  @media (max-width: 47.99rem) {
+    .atlas {
+      --map-height: max(14rem, 40svh);
+      --below-map: calc(var(--header-height, 3.8rem) + var(--map-height));
+    }
+
+    .chart {
+      position: sticky;
+      top: var(--header-height, 3.8rem);
+      z-index: 2;
+      height: var(--map-height);
+      min-height: 0;
+    }
+
+    .drawer,
+    .body :global([id]) {
+      scroll-margin-top: calc(var(--below-map) + 0.75rem);
+    }
   }
 
   @media (min-width: 48rem) {
