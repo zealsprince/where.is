@@ -135,12 +135,34 @@
         </button>
       </form>
       {#if data.user}
+        <!-- Words on a wide screen. On a phone they'd wrap the header onto two rows, so each turns into its glyph
+             and the word stays for screen readers -->
         {#if data.user.role === 'owner'}
-          <a href={resolve('/admin')}>{t('nav.admin')}</a>
+          <a class="glyphed" href={resolve('/admin')} title={t('nav.admin')}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2 4h12M2 8h12M2 12h12" />
+              <circle cx="5" cy="4" r="1.7" />
+              <circle cx="11" cy="8" r="1.7" />
+              <circle cx="7" cy="12" r="1.7" />
+            </svg>
+            <span class="word">{t('nav.admin')}</span>
+          </a>
         {/if}
-        <a href={ME} title={data.user.email} onclick={openPassport}>{t('nav.passport')}</a>
+        <a class="glyphed" href={ME} title={data.user.email} onclick={openPassport}>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="3.5" y="1.5" width="9" height="13" rx="1" />
+            <circle cx="8" cy="7" r="2.4" />
+            <path d="M6 11.5h4" />
+          </svg>
+          <span class="word">{t('nav.passport')}</span>
+        </a>
         <form method="POST" action={resolve('/logout')}>
-          <button class="out" type="submit">{t('nav.signOut')}</button>
+          <button class="out glyphed" type="submit" title={t('nav.signOut')}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M9 2.5H3.5v11H9M7 8h7M11.5 5.5 14 8l-2.5 2.5" />
+            </svg>
+            <span class="word">{t('nav.signOut')}</span>
+          </button>
         </form>
       {:else}
         <a href={resolve(loginPath(page.url.pathname + page.url.search))}>{t('nav.signIn')}</a>
@@ -312,6 +334,64 @@
   .out {
     padding: 0.25rem 0.7rem;
     font-size: 0.8rem;
+  }
+
+  .glyphed svg {
+    display: none;
+  }
+
+  // On a phone the nav is one row of paper discs like the theme switch: only the language there isn't, then the
+  // glyphs, their words kept for screen readers
+  @media (max-width: 47.99rem) {
+    nav {
+      flex-wrap: nowrap;
+      gap: 0.5rem;
+    }
+
+    .locales button:disabled {
+      display: none;
+    }
+
+    .themes button,
+    .glyphed {
+      width: 2.1rem;
+      height: 2.1rem;
+    }
+
+    .glyphed {
+      display: inline-grid;
+      place-items: center;
+      padding: 0;
+      border: 1px dashed currentColor;
+      border-radius: 50%;
+      color: var(--ink);
+      text-decoration: none;
+      rotate: 3deg;
+
+      &:nth-of-type(2n) {
+        rotate: -3deg;
+      }
+
+      svg {
+        display: block;
+        width: 1rem;
+        height: 1rem;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.4;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+    }
+
+    .word {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 
   // ── The passport ──
