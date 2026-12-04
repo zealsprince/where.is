@@ -223,6 +223,21 @@ describe('stops', () => {
       lat: 41.15,
       lng: -8.61,
       note: 'Rainy',
+      geocodeFailed: false,
+    })
+    expect(geocode).not.toHaveBeenCalled()
+
+    // Cleared coordinates get looked up again by the stop's name
+    vi.mocked(geocode).mockResolvedValueOnce({ lat: 41.16, lng: -8.62, country: 'Portugal' })
+    const relocated = await read(await call(stop.PATCH, {
+      id: String(first.body.id),
+    }, { lat: null, lng: null }))
+    expect(geocode).toHaveBeenCalledWith('Porto')
+    expect(relocated.body).toMatchObject({
+      lat: 41.16,
+      lng: -8.62,
+      country: 'Portugal',
+      geocodeFailed: false,
     })
 
     const moved = await read(await call(stopMove.POST, {
