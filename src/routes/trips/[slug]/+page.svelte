@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { SubmitFunction } from '$app/forms'
+  import type { Attachment } from 'svelte/attachments'
   import type { Marker, Pin } from '#lib/map/bounds.ts'
   import type { PinTarget } from '#lib/map/pins.ts'
   import type { PageProps } from './$types'
@@ -8,21 +9,30 @@
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
   import PhotoViewer from '#lib/components/PhotoViewer.svelte'
+  import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
   import Postcard from '#lib/components/Postcard.svelte'
+  import PushPin from '#lib/components/PushPin.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { placeEntries } from '#lib/itinerary.ts'
   import { dateMark, MODES, tripLook } from '#lib/look.ts'
   import { dayTripRoutes, stopNumbers } from '#lib/map/bounds.ts'
+  import { tiltFor } from '#lib/map/pins.ts'
+  import { strung } from '#lib/map/strung.ts'
+  import { buildThreads } from '#lib/map/threads.ts'
   import { photosByEntry, photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
 
-  // Editing in place, mine alone: the header, or one entry at a time
+  // Editing in place, mine alone: the header, or one stop or entry at a time
   let editingTrip = $state(false)
+  let editingStop = $state<number | null>(null)
+  let addingStop = $state(false)
   let editingEntry = $state<number | null>(null)
-  let addingEntry = $state(false)
+  // A new entry starts at the stop I asked from, or at none when I asked from the foot of the list
+  let addingEntry = $state<{ stopId: number | null } | null>(null)
 
   // A save that went through closes its form, one that didn't keeps it open with the error under it
   const closeOnSave = (close: () => void): SubmitFunction => () => async ({ result, update }) => {
@@ -31,15 +41,18 @@
       close()
   }
 
-  function guardDelete(event: MouseEvent) {
-    // eslint-disable-next-line no-alert -- a native prompt is enough to guard one entry
-    if (!confirm(t('trip.confirmDeleteEntry')))
+  const guardDelete = (question: string) => (event: MouseEvent) => {
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard one delete
+    if (!confirm(question))
       event.preventDefault()
   }
 
   const failed = (scope: string) => form?.scope === scope && 'error' in form
     ? form
     : null
+
+  // A save that went through without finding the place on the map, so I know to add the coordinates by hand
+  const unplaced = (scope: string) => form?.scope === scope && 'geocodeFailed' in form && form.geocodeFailed
 
   const look = $derived(tripLook(data.trip))
   // A base has no number, so the stops count up past it
@@ -65,6 +78,10 @@
 
   // The stop a pin pointed at, lit up in the itinerary
   let lit = $state<number>()
+  // Where a stop picked in the list sends the map
+  let spot = $state<{ lat: number, lng: number } | null>(null)
+  let mapWrap = $state<HTMLDivElement>()
+  let tall = $state(false)
 
   // A stop's pin and its day trip pins lead to that stop in the list, the check-in star to the check-ins
   function jump({ kind, id }: PinTarget) {
@@ -77,7 +94,49 @@
       : `stop-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
+  // The other way round: a stop picked in the list lights up and the map goes to it
+  function locate(stop: { id: number, lat: number | null, lng: number | null }) {
+    if (stop.lat === null || stop.lng === null)
+      return
+
+    lit = stop.id
+    // A new object every time, so picking the same stop again still moves the map back to it
+    spot = { lat: stop.lat, lng: stop.lng }
+
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    mapWrap?.scrollIntoView({
+      behavior: reduced
+        ? 'auto'
+        : 'smooth',
+      block: 'nearest',
+    })
+  }
+
+  // The pins in the list answer a click like the map's do and stay out of the tab order, since the stop's name is the button
+  function pressed(action: () => void): Attachment<HTMLElement> {
+    return (node) => {
+      node.addEventListener('click', action)
+      return () => node.removeEventListener('click', action)
+    }
+  }
+
   const routes = $derived(dayTripRoutes(data.dayTrips))
+
+  const placed = $derived(placeEntries(data.entries, data.stops))
+
+  // The map's threads, hung from pin to pin down the list. Each end's lat is the stop's place in it, which is how
+  // strung finds its pin
+  const strings = $derived(buildThreads(data.stops.map((stop, index): Pin => ({
+    id: stop.id,
+    tripId: data.trip.id,
+    name: stop.name,
+    lat: index,
+    lng: 0,
+    position: index,
+    color: look.color,
+    mode: stop.arrivedBy ?? data.trip.mode ?? undefined,
+    base: stop.base,
+  })), []))
 
   let viewing: number | null = $state(null)
 
@@ -201,56 +260,317 @@
   {/if}
 
   {#if pins.length || markers.length || routes.length}
-    <div class="map-wrap">
-      <TripMap stops={pins} {markers} dayTrips={routes} legs={data.legs} homes={data.home
+    <!-- Out of the page's measure to the window's edges, and as tall as I ask for -->
+    <div class="map-wrap" class:tall bind:this={mapWrap}>
+      <TripMap class="trip-map" stops={pins} {markers} dayTrips={routes} legs={data.legs} homes={data.home
         ? [data.home]
-        : []} homeFor={data.trip.id} onselect={jump} />
+        : []} homeFor={data.trip.id} {spot} onselect={jump} />
+      <button type="button" class="map-toggle" onclick={() => tall = !tall}>
+        {tall
+          ? t('trip.mapShorter')
+          : t('trip.mapTaller')}
+      </button>
     </div>
   {/if}
 
+  {#snippet stopFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, arriveOn?: string | null, departOn?: string | null, arrivedBy?: string | null, base?: boolean | null, note?: string | null })}
+    <div class="row">
+      <label class="grow">
+        {t('admin.trips.fields.name')}
+        <input name="name" required value={values.name ?? ''} />
+      </label>
+      <label class="grow">
+        {t('admin.trips.fields.country')}
+        <input name="country" value={values.country ?? ''} />
+      </label>
+    </div>
+    <div class="row">
+      <label>
+        {t('admin.trips.fields.arriveOn')}
+        <input name="arriveOn" type="date" value={values.arriveOn ?? ''} />
+      </label>
+      <label>
+        {t('admin.trips.fields.departOn')}
+        <input name="departOn" type="date" value={values.departOn ?? ''} />
+      </label>
+      <label class="grow">
+        {t('admin.trips.fields.arrivedBy')}
+        <select name="arrivedBy">
+          <option value="" selected={!values.arrivedBy}>{t('admin.trips.modeNone')}</option>
+          {#each MODES as option (option)}
+            <option value={option} selected={option === values.arrivedBy}>{t(`look.modes.${option}`)}</option>
+          {/each}
+        </select>
+      </label>
+    </div>
+    <label class="check">
+      <input type="checkbox" name="base" checked={values.base === true} />
+      {t('admin.trips.fields.base')}
+    </label>
+    <label>
+      {t('admin.trips.fields.note')}
+      <textarea name="note" rows="2">{values.note ?? ''}</textarea>
+    </label>
+    <div class="row">
+      <label>
+        {t('admin.trips.fields.lat')}
+        <input name="lat" type="number" step="any" min="-90" max="90" value={values.lat ?? ''} />
+      </label>
+      <label>
+        {t('admin.trips.fields.lng')}
+        <input name="lng" type="number" step="any" min="-180" max="180" value={values.lng ?? ''} />
+      </label>
+    </div>
+    <p class="hint">{t('trip.coordinatesHint')}</p>
+  {/snippet}
+
+  {#snippet entryForm(values: { id?: number, date?: string | null, title?: string | null, stopId?: number | null, body?: string | null })}
+    <div class="row">
+      <label>
+        {t('admin.trips.fields.date')}
+        <input name="date" type="date" required value={values.date ?? data.trip.startDate} />
+      </label>
+      <label class="grow">
+        {t('admin.trips.fields.stop')}
+        <select name="stopId">
+          <option value="" selected={values.stopId == null}>{t('trip.byDate')}</option>
+          {#each data.stops as stop (stop.id)}
+            <option value={stop.id} selected={stop.id === values.stopId}>{stop.name}</option>
+          {/each}
+        </select>
+      </label>
+    </div>
+    <label>
+      {t('admin.trips.fields.entryTitle')}
+      <input name="title" value={values.title ?? ''} />
+    </label>
+    <label>
+      {t('admin.trips.fields.body')}
+      <textarea name="body" rows="6" required>{values.body ?? ''}</textarea>
+    </label>
+    {#if data.photos.length}
+      <!-- A photo already with another entry is dimmed, ticking it here moves it over -->
+      <fieldset class="picker">
+        <legend>{t('trip.entryPhotos')}</legend>
+        <input type="hidden" name="photos" value="on" />
+        {#each data.photos as photo (photo.id)}
+          <label class:taken={photo.entryId !== null && photo.entryId !== values.id}>
+            <input type="checkbox" name="photoIds" value={photo.id} checked={values.id !== undefined && photo.entryId === values.id} />
+            <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" />
+          </label>
+        {/each}
+      </fieldset>
+    {/if}
+  {/snippet}
+
+  {#snippet entryCards(entries: typeof data.entries)}
+    {#if entries.length}
+      <div class="entries">
+        {#each entries as entry (entry.id)}
+          {@const mark = dateMark(entry.id)}
+          {@const scope = `entry-${entry.id}`}
+          {#if editingEntry === entry.id}
+            <form method="POST" action="?/updateEntry" class="edit" use:enhance={closeOnSave(() => editingEntry = null)}>
+              <input type="hidden" name="id" value={entry.id} />
+              {@render entryForm(entry)}
+              {#if failed(scope)}
+                <p class="error">{failed(scope)?.error}</p>
+              {/if}
+              <div class="actions">
+                <button type="submit">{t('trip.save')}</button>
+                <button type="button" onclick={() => editingEntry = null}>{t('trip.cancel')}</button>
+                <button type="submit" formaction="?/deleteEntry" class="danger" onclick={guardDelete(t('trip.confirmDeleteEntry'))}>{t('trip.deleteEntry')}</button>
+              </div>
+            </form>
+          {:else}
+          <Postcard>
+            {#if data.owner}
+              <button type="button" class="edit-toggle entry-edit" onclick={() => editingEntry = entry.id}>{t('trip.edit')}</button>
+            {/if}
+            <h3>
+              {#if entry.title}
+                {entry.title}
+              {:else}
+                <time datetime={entry.date}>{formatDate(entry.date)}</time>
+              {/if}
+            </h3>
+            <div class="body">
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- owner-authored markdown rendered in the load -->
+              {@html entry.html}
+            </div>
+            {#snippet address()}
+              {@const pictures = photosOf(entry.id)}
+              {#if pictures.length}
+                <!-- The first photo as a print on the card, the rest one click away in the viewer -->
+                <a class="entry-photo" href={photoUrl(pictures[0].id, 'large')} onclick={event => view(event, pictures[0].index)}>
+                  <img src={photoUrl(pictures[0].id, 'thumb')} alt={pictures[0].caption ?? ''} loading="lazy" />
+                  {#if pictures.length > 1}
+                    <span class="more">+{pictures.length - 1}</span>
+                  {/if}
+                </a>
+              {/if}
+              <Stamp tone="sepia" size="small" tilt={4} postmark={mark.postmark} edge={mark.edge}>
+                <time datetime={entry.date}>{formatDate(entry.date)}</time>
+              </Stamp>
+            {/snippet}
+          </Postcard>
+          {/if}
+        {/each}
+      </div>
+    {/if}
+  {/snippet}
+
+  {#snippet addEntry(stopId: number | null, date: string, label: string)}
+    {#if addingEntry?.stopId === stopId}
+      <form method="POST" action="?/addEntry" class="edit adding" use:enhance={closeOnSave(() => addingEntry = null)}>
+        {@render entryForm({ stopId, date })}
+        {#if failed('newEntry')}
+          <p class="error">{failed('newEntry')?.error}</p>
+        {/if}
+        <div class="actions">
+          <button type="submit">{t('trip.save')}</button>
+          <button type="button" onclick={() => addingEntry = null}>{t('trip.cancel')}</button>
+        </div>
+      </form>
+    {:else}
+      <button type="button" class="edit-toggle" onclick={() => addingEntry = { stopId }}>{label}</button>
+    {/if}
+  {/snippet}
+
   <section>
     <h2>{t('trip.stops')}</h2>
+
+    {#if placed.before.length}
+      <div class="aside">
+        <h3>{t('trip.beforeStops')}</h3>
+        {@render entryCards(placed.before)}
+      </div>
+    {/if}
+
     {#if data.stops.length}
-      <!-- The pin numbers and the here-now mark are drawn in the stamp red, so in here that's the trip's ink -->
-      <ol class="itinerary plain-list" style:--stamp={look.color}>
-        {#each data.stops as stop (stop.id)}
-          <li id="stop-{stop.id}" class:lit={lit === stop.id}>
-            <span class="pin-number large" class:base={stop.base} aria-hidden="true">{numbers.get(stop.id) ?? ''}</span>
-            <div>
-              <h3>{stop.name}{#if stop.country}, {stop.country}<Flag country={stop.country} />{/if}</h3>
-              {#if stop.base}
-                <p class="base-note">{t('trip.base')}</p>
-              {/if}
-              {#if stop.id === data.hereId}
-                <p class="here">{t('trip.here')}</p>
-              {/if}
-              {#if stop.arriveOn || stop.departOn}
-                <p class="when">{formatDateRange(stop.arriveOn, stop.departOn)}</p>
-              {/if}
-              {#if stop.note}
-                <p>{stop.note}</p>
-              {/if}
-              {#each data.dayTrips[stop.id] ?? [] as dayTrip (dayTrip.id)}
-                <div class="day-trip">
-                  <h4>{dayTrip.title}{#if dayTrip.date}, <time class="when" datetime={dayTrip.date}>{formatDate(dayTrip.date)}</time>{/if}</h4>
-                  {#if dayTrip.note}
-                    <p>{dayTrip.note}</p>
+      <!-- The pins are drawn in the stamp red, so in here that's the trip's ink. The strings' canvas goes in first, under them -->
+      <div class="timeline" style:--stamp={look.color} {@attach strung(strings)}>
+        <ol class="itinerary plain-list">
+          {#each data.stops as stop, index (stop.id)}
+            {@const scope = `stop-${stop.id}`}
+            {@const onMap = stop.lat !== null && stop.lng !== null}
+            <li id="stop-{stop.id}" class:lit={lit === stop.id}>
+              <span class="tip" class:clickable={onMap} data-tip={index} aria-hidden="true" {@attach onMap && pressed(() => locate(stop))}>
+                <PushPin kind={stop.base
+                  ? 'minor'
+                  : 'main'} text={String(numbers.get(stop.id) ?? '')} tilt={tiltFor(index)} color={look.color} />
+              </span>
+
+              {#if editingStop === stop.id}
+                <form method="POST" action="?/updateStop" class="edit" use:enhance={closeOnSave(() => editingStop = null)}>
+                  <input type="hidden" name="id" value={stop.id} />
+                  {@render stopFields(stop)}
+                  {#if failed(scope)}
+                    <p class="error">{failed(scope)?.error}</p>
                   {/if}
-                  {#if dayTrip.pins.length}
-                    <ol class="pins plain-list">
-                      {#each dayTrip.pins as pin, index (pin.id)}
-                        <li><span class="pin-number small" aria-hidden="true">{pin.label}</span>{pin.name}{#if index < dayTrip.pins.length - 1},{/if}</li>
-                      {/each}
-                    </ol>
+                  <div class="actions">
+                    <button type="submit">{t('trip.save')}</button>
+                    <button type="button" onclick={() => editingStop = null}>{t('trip.cancel')}</button>
+                    <button type="submit" formaction="?/deleteStop" class="danger" onclick={guardDelete(t('trip.confirmDeleteStop'))}>{t('trip.deleteStop')}</button>
+                  </div>
+                </form>
+              {:else}
+                <div class="info">
+                  <h3>
+                    {#if onMap}
+                      <button type="button" class="locate" title={t('trip.showOnMap')} onclick={() => locate(stop)}>{stop.name}</button>
+                    {:else}
+                      {stop.name}
+                    {/if}{#if stop.country}, {stop.country}<Flag country={stop.country} />{/if}
+                  </h3>
+                  {#if stop.base}
+                    <p class="base-note">{t('trip.base')}</p>
                   {/if}
+                  {#if stop.id === data.hereId}
+                    <p class="here">{t('trip.here')}</p>
+                  {/if}
+                  {#if stop.arrivedBy || stop.arriveOn || stop.departOn}
+                    <p class="when">
+                      {#if stop.arrivedBy}
+                        <ModeGlyph mode={stop.arrivedBy} label={t(`look.modes.${stop.arrivedBy}`)} />
+                      {/if}
+                      {formatDateRange(stop.arriveOn, stop.departOn)}
+                    </p>
+                  {/if}
+                  {#if stop.note}
+                    <p>{stop.note}</p>
+                  {/if}
+                  {#if unplaced(scope)}
+                    <p class="hint" role="status">{t('admin.trips.geocodeFailed')}</p>
+                  {/if}
+                  {#if data.owner}
+                    <div class="tools">
+                      <button type="button" class="edit-toggle" onclick={() => editingStop = stop.id}>{t('trip.edit')}</button>
+                      <form method="POST" action="?/moveStop" use:enhance>
+                        <input type="hidden" name="id" value={stop.id} />
+                        <button type="submit" class="edit-toggle" name="direction" value="up" disabled={index === 0}>{t('trip.earlier')}</button>
+                        <button type="submit" class="edit-toggle" name="direction" value="down" disabled={index === data.stops.length - 1}>{t('trip.later')}</button>
+                      </form>
+                    </div>
+                  {/if}
+                  {#each data.dayTrips[stop.id] ?? [] as dayTrip (dayTrip.id)}
+                    <div class="day-trip">
+                      <h4>{dayTrip.title}{#if dayTrip.date}, <time class="when" datetime={dayTrip.date}>{formatDate(dayTrip.date)}</time>{/if}</h4>
+                      {#if dayTrip.note}
+                        <p>{dayTrip.note}</p>
+                      {/if}
+                      {#if dayTrip.pins.length}
+                        <ol class="pins plain-list">
+                          {#each dayTrip.pins as pin, pinIndex (pin.id)}
+                            <li><span class="pin-number small" aria-hidden="true">{pin.label}</span>{pin.name}{#if pinIndex < dayTrip.pins.length - 1},{/if}</li>
+                          {/each}
+                        </ol>
+                      {/if}
+                    </div>
+                  {/each}
                 </div>
-              {/each}
-            </div>
-          </li>
-        {/each}
-      </ol>
-    {:else}
+              {/if}
+
+              {@render entryCards(placed.byStop.get(stop.id) ?? [])}
+              {#if data.owner}
+                {@render addEntry(stop.id, stop.arriveOn ?? data.trip.startDate, t('trip.addEntryHere'))}
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      </div>
+    {:else if !data.entries.length}
       <p>{t('trip.noStops')}</p>
+    {/if}
+
+    {#if placed.loose.length}
+      <div class="aside">
+        <h3>{t('trip.alongTheWay')}</h3>
+        {@render entryCards(placed.loose)}
+      </div>
+    {/if}
+
+    {#if data.owner}
+      <div class="adds">
+        {#if addingStop}
+          <form method="POST" action="?/addStop" class="edit adding" use:enhance={closeOnSave(() => addingStop = false)}>
+            {@render stopFields({})}
+            {#if failed('newStop')}
+              <p class="error">{failed('newStop')?.error}</p>
+            {/if}
+            <div class="actions">
+              <button type="submit">{t('trip.save')}</button>
+              <button type="button" onclick={() => addingStop = false}>{t('trip.cancel')}</button>
+            </div>
+          </form>
+        {:else}
+          <button type="button" class="edit-toggle" onclick={() => addingStop = true}>{t('trip.addStop')}</button>
+        {/if}
+        {@render addEntry(null, data.trip.startDate, t('trip.addEntry'))}
+        {#if unplaced('newStop')}
+          <p class="hint" role="status">{t('admin.trips.geocodeFailed')}</p>
+        {/if}
+      </div>
     {/if}
   </section>
 
@@ -279,111 +599,6 @@
           </li>
         {/each}
       </ul>
-    </section>
-  {/if}
-
-  {#snippet entryForm(values: { id?: number, date?: string | null, title?: string | null, body?: string | null })}
-    <label>
-      {t('admin.trips.fields.date')}
-      <input name="date" type="date" required value={values.date ?? data.trip.startDate} />
-    </label>
-    <label>
-      {t('admin.trips.fields.entryTitle')}
-      <input name="title" value={values.title ?? ''} />
-    </label>
-    <label>
-      {t('admin.trips.fields.body')}
-      <textarea name="body" rows="6" required>{values.body ?? ''}</textarea>
-    </label>
-    {#if data.photos.length}
-      <!-- A photo already with another entry is dimmed, ticking it here moves it over -->
-      <fieldset class="picker">
-        <legend>{t('trip.entryPhotos')}</legend>
-        <input type="hidden" name="photos" value="on" />
-        {#each data.photos as photo (photo.id)}
-          <label class:taken={photo.entryId !== null && photo.entryId !== values.id}>
-            <input type="checkbox" name="photoIds" value={photo.id} checked={values.id !== undefined && photo.entryId === values.id} />
-            <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" />
-          </label>
-        {/each}
-      </fieldset>
-    {/if}
-  {/snippet}
-
-  {#if data.entries.length || data.owner}
-    <section>
-      <h2>{t('trip.journal')}</h2>
-      {#if data.owner}
-        {#if addingEntry}
-          <form method="POST" action="?/addEntry" class="edit" use:enhance={closeOnSave(() => addingEntry = false)}>
-            {@render entryForm({})}
-            {#if failed('newEntry')}
-              <p class="error">{failed('newEntry')?.error}</p>
-            {/if}
-            <div class="actions">
-              <button type="submit">{t('trip.save')}</button>
-              <button type="button" onclick={() => addingEntry = false}>{t('trip.cancel')}</button>
-            </div>
-          </form>
-        {:else}
-          <button type="button" class="edit-toggle" onclick={() => addingEntry = true}>{t('trip.addEntry')}</button>
-        {/if}
-      {/if}
-      <div class="entries">
-        {#each data.entries as entry (entry.id)}
-          {@const mark = dateMark(entry.id)}
-          {@const scope = `entry-${entry.id}`}
-          {#if editingEntry === entry.id}
-            <form method="POST" action="?/updateEntry" class="edit" use:enhance={closeOnSave(() => editingEntry = null)}>
-              <input type="hidden" name="id" value={entry.id} />
-              {@render entryForm(entry)}
-              {#if failed(scope)}
-                <p class="error">{failed(scope)?.error}</p>
-              {/if}
-              <div class="actions">
-                <button type="submit">{t('trip.save')}</button>
-                <button type="button" onclick={() => editingEntry = null}>{t('trip.cancel')}</button>
-                <button type="submit" formaction="?/deleteEntry" class="danger" onclick={guardDelete}>{t('trip.deleteEntry')}</button>
-              </div>
-            </form>
-          {:else}
-          <Postcard>
-            {#if data.owner}
-              <button type="button" class="edit-toggle entry-edit" onclick={() => editingEntry = entry.id}>{t('trip.edit')}</button>
-            {/if}
-            <h3>
-              {#if entry.title}
-                {entry.title}
-              {:else}
-                <time datetime={entry.date}>{formatDate(entry.date)}</time>
-              {/if}
-            </h3>
-            {#if entry.stopName}
-              <p class="when">{entry.stopName}</p>
-            {/if}
-            <div class="body">
-              <!-- eslint-disable-next-line svelte/no-at-html-tags -- owner-authored markdown rendered in the load -->
-              {@html entry.html}
-            </div>
-            {#snippet address()}
-              {@const pictures = photosOf(entry.id)}
-              {#if pictures.length}
-                <!-- The first photo as a print on the card, the rest one click away in the viewer -->
-                <a class="entry-photo" href={photoUrl(pictures[0].id, 'large')} onclick={event => view(event, pictures[0].index)}>
-                  <img src={photoUrl(pictures[0].id, 'thumb')} alt={pictures[0].caption ?? ''} loading="lazy" />
-                  {#if pictures.length > 1}
-                    <span class="more">+{pictures.length - 1}</span>
-                  {/if}
-                </a>
-              {/if}
-              <Stamp tone="sepia" size="small" tilt={4} postmark={mark.postmark} edge={mark.edge}>
-                <time datetime={entry.date}>{formatDate(entry.date)}</time>
-              </Stamp>
-            {/snippet}
-          </Postcard>
-          {/if}
-        {/each}
-      </div>
     </section>
   {/if}
 
@@ -431,29 +646,106 @@
     font-size: 0.95rem;
   }
 
+  // The map runs to the window's edges and everything else keeps the page's measure. The dialog is the photo viewer,
+  // which sizes itself
+  main.page.wide {
+    // The site's red, held here before the itinerary turns --stamp into the trip's ink
+    --error: var(--stamp);
+
+    max-width: none;
+
+    > :global(:not(.map-wrap, dialog)) {
+      max-width: 60rem;
+      margin-inline: auto;
+    }
+  }
+
   .map-wrap {
-    margin: 2rem 0 0;
+    margin: 2rem -1rem 0;
+    scroll-margin-top: calc(var(--header-height, 3.8rem) + 1rem);
+
+    // A fixed height, since the window's width would make the map's own aspect ratio far too tall
+    :global(.map.trip-map) {
+      height: clamp(16rem, 50vh, 30rem);
+      aspect-ratio: auto;
+      border-inline: 0;
+      border-radius: 0;
+      transition: height 300ms ease-out;
+    }
+
+    &.tall :global(.map.trip-map) {
+      height: max(16rem, calc(100dvh - var(--header-height, 3.8rem) - 4rem));
+    }
+  }
+
+  // A paper tab hanging under the map's bottom edge
+  .map-toggle {
+    display: block;
+    margin: -1px auto 0;
+    padding: 0.2rem 0.9rem 0.3rem;
+    border: 1px solid var(--line);
+    border-top: 0;
+    border-radius: 0 0 var(--radius) var(--radius);
+    background: var(--paper-light);
+    color: var(--ink-soft);
+    font-size: 0.8rem;
+  }
+
+  // The canvas with the strings goes in first and the pins stand on top of it
+  .timeline {
+    position: relative;
+    isolation: isolate;
   }
 
   .itinerary {
     display: grid;
-    gap: 1.25rem;
+    gap: 2.25rem;
 
     > li {
-      display: grid;
-      grid-template-columns: 2rem minmax(0, 1fr);
-      gap: 0.75rem;
+      position: relative;
+      padding-left: 3.25rem;
       border-radius: var(--radius);
       outline: 3px solid transparent;
       outline-offset: 6px;
       transition: outline-color 400ms ease-out;
     }
 
-    // What a pin on the map pointed at
+    // What a pin on the map pointed at, or the stop I picked to see on the map
     > .lit {
       outline-color: var(--gold);
     }
 
+    > li > .edit-toggle {
+      margin: 1rem 0 0;
+    }
+  }
+
+  // The needle tip, with the head standing up and left of it beside the stop's name. Every other pin is pushed in a
+  // little further over, so the string runs down the list in a gentle zigzag
+  .tip {
+    position: absolute;
+    top: 2.1rem;
+    left: 1.55rem;
+    z-index: 1;
+
+    li:nth-child(even) > & {
+      left: 2.15rem;
+    }
+
+    &.clickable {
+      cursor: pointer;
+    }
+
+    :global(.head) {
+      transition: scale 120ms ease-out;
+    }
+
+    &.clickable:hover :global(.head) {
+      scale: 1.15;
+    }
+  }
+
+  .info {
     h3 {
       margin: 0.1rem 0 0.2rem;
     }
@@ -463,11 +755,100 @@
     }
   }
 
+  // The stop's name, a button that reads as the heading it sits in
+  .locate {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font-size: inherit;
+    letter-spacing: inherit;
+    text-align: start;
+    text-decoration: underline dotted var(--line);
+    text-underline-offset: 0.2em;
+
+    &:hover:not(:disabled) {
+      background: none;
+      color: var(--stamp);
+    }
+  }
+
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0.35rem 0 0;
+
+    form {
+      display: flex;
+      gap: 0.4rem;
+    }
+  }
+
+  // Entries that don't sit under any stop, before the first or with nothing to place them by
+  .aside {
+    margin: 0 0 2rem;
+    padding-left: 3.25rem;
+
+    h3 {
+      margin: 0 0 0.75rem;
+      color: var(--sepia);
+      font-size: 1rem;
+    }
+  }
+
+  .adds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: flex-start;
+    margin: 2rem 0 0;
+    padding-left: 3.25rem;
+
+    > .adding {
+      flex-basis: 100%;
+    }
+  }
+
+  .hint {
+    color: var(--ink-soft);
+    font-family: var(--font-type);
+    font-size: 0.8rem;
+  }
+
+  @media (width < 40rem) {
+    .itinerary > li,
+    .aside,
+    .adds {
+      padding-left: 2.75rem;
+    }
+
+    .tip {
+      left: 1.35rem;
+
+      li:nth-child(even) > & {
+        left: 1.85rem;
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .map-wrap :global(.map.trip-map),
+    .tip :global(.head) {
+      transition: none;
+    }
+  }
+
   // Editing in place: plain forms on the same paper, and quiet buttons that only I ever see
   .edit {
     display: grid;
     gap: 0.6rem;
     margin: 0 0 1rem;
+
+    // Mine from the foot of a stop or the list, with a little air above
+    &.adding {
+      margin-top: 1rem;
+    }
 
     label {
       display: grid;
@@ -489,6 +870,16 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.6rem;
+
+    > .grow {
+      flex: 1 1 12rem;
+    }
+  }
+
+  .edit .check {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
   }
 
   .actions {
@@ -498,12 +889,12 @@
 
   .error {
     margin: 0;
-    color: var(--stamp);
+    color: var(--error);
   }
 
   .danger {
     margin-inline-start: auto;
-    color: var(--stamp);
+    color: var(--error);
   }
 
   .edit-toggle {
@@ -666,6 +1057,7 @@
   .entries {
     display: grid;
     gap: 1.75rem;
+    margin: 1.25rem 0 0;
 
     h3 {
       margin: 0 0 0.25rem;

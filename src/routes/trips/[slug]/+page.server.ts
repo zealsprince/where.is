@@ -6,8 +6,9 @@ import { error, fail, redirect } from '@sveltejs/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
-import { addJournalEntryCommand, updateTripCommand } from '#lib/server/commands.ts'
-import { dayTripsForTrip } from '#lib/server/daytrips.ts'
+import { STOP_FIELDS } from '#lib/server/api.ts'
+import { addJournalEntryCommand, addStopCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
+import { dayTripsForTrip, stopInTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
@@ -17,7 +18,7 @@ import { renderMarkdown } from '#lib/server/markdown.ts'
 import { assignEntryPhotos, photosForTrip } from '#lib/server/photos.ts'
 import { visiblePings } from '#lib/server/pings.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
-import { deleteJournalEntry, updateJournalEntry } from '#lib/server/trips.ts'
+import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
 import { tripVisibleTo } from '#lib/server/visibility.ts'
 
 function visibleTrip(slug: string, user: User | null, locale: Locale) {
@@ -47,10 +48,9 @@ export const load: PageServerLoad = ({ params, locals }) => {
     date: journalEntries.date,
     title: journalEntries.title,
     body: journalEntries.body,
-    stopName: stops.name,
+    stopId: journalEntries.stopId,
   })
     .from(journalEntries)
-    .leftJoin(stops, eq(stops.id, journalEntries.stopId))
     .where(eq(journalEntries.tripId, trip.id))
     .orderBy(asc(journalEntries.date), asc(journalEntries.id))
     .all()
@@ -129,7 +129,7 @@ const TRIP_EDITS = [
   'endDate',
   'mode',
 ] as const
-const ENTRY_EDITS = ['date', 'title', 'body'] as const
+const ENTRY_EDITS = ['date', 'title', 'stopId', 'body'] as const
 
 // Only a form that showed the photo picker says which photos go with the entry, so one without it can't clear them
 function pickedPhotos(form: FormData) {
@@ -179,7 +179,7 @@ export const actions: Actions = {
     }
 
     const values = fields(form, ENTRY_EDITS)
-    const updated = await attempt(locals.locale, scope, values, () => updateJournalEntry(db, entry.id, { ...values, stopId: entry.stopId }))
+    const updated = await attempt(locals.locale, scope, values, () => updateJournalEntry(db, entry.id, values))
     if (!updated.ok)
       return updated.failure
 
@@ -194,6 +194,47 @@ export const actions: Actions = {
     const entry = ownEntry(trip.id, Number(form.get('id')))
     if (entry)
       deleteJournalEntry(db, entry.id)
+  },
+  addStop: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const values = fields(await request.formData(), STOP_FIELDS)
+    const added = await attempt(locals.locale, 'newStop', values, () => addStopCommand(db, trip.id, values))
+    if (!added.ok)
+      return added.failure
+    return { scope: 'newStop', saved: true, geocodeFailed: added.result.geocodeFailed }
+  },
+  updateStop: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    const scope = `stop-${form.get('id')}`
+    if (!stopInTrip(db, id, trip.id)) {
+      return fail(404, {
+        scope,
+        error: createT(locals.locale)('errors.stopNotFound'),
+      })
+    }
+
+    const values = fields(form, STOP_FIELDS)
+    const updated = await attempt(locals.locale, scope, values, () => updateStopCommand(db, id, values))
+    if (!updated.ok)
+      return updated.failure
+    return { scope, saved: true, geocodeFailed: updated.result.geocodeFailed }
+  },
+  moveStop: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    const direction = form.get('direction')
+    if (stopInTrip(db, id, trip.id) && (direction === 'up' || direction === 'down'))
+      moveStop(db, id, direction)
+  },
+  deleteStop: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    if (stopInTrip(db, id, trip.id))
+      deleteStop(db, id)
   },
   follow: ({ params, locals }) => {
     const user = guest(locals)

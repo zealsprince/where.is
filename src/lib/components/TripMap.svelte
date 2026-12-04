@@ -8,7 +8,7 @@
   import type { PinKind, PinTarget } from '#lib/map/pins.ts'
   import type { ScreenPoint } from '#lib/map/rope.ts'
   import type { Rect } from '#lib/map/sketch.ts'
-  import type { ThreadPalette, TripHome, TripLeg } from '#lib/map/threads.ts'
+  import type { TripHome, TripLeg } from '#lib/map/threads.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
   import { mount, unmount, untrack } from 'svelte'
   import Compass from '#lib/components/postal/Compass.svelte'
@@ -18,10 +18,11 @@
   import { SMALL_BELOW, strengthOf, tripStrengths } from '#lib/map/emphasis.ts'
   import { keepMap, takeMap } from '#lib/map/keep.ts'
   import { threadOverlay } from '#lib/map/overlay.ts'
+  import { threadPalette } from '#lib/map/palette.ts'
   import { tiltFor } from '#lib/map/pins.ts'
   import { headRect, placeLabels, sketchProjection } from '#lib/map/sketch.ts'
   import { buildThreads } from '#lib/map/threads.ts'
-  import { cssColor, watchTheme } from '#lib/theme.ts'
+  import { watchTheme } from '#lib/theme.ts'
 
   interface Props {
     stops: Pin[]
@@ -140,17 +141,6 @@
   // and comparing what they say keeps that from setting the map up again
   const drawn = $derived(JSON.stringify([pins, threads]))
   const live = $derived(Boolean(PUBLIC_PROTOMAPS_KEY) && pins.length > 0)
-
-  function threadPalette(element: Element): ThreadPalette {
-    const styles = getComputedStyle(element)
-    return {
-      route: styles.getPropertyValue('--stamp').trim() || '#b5402f',
-      shadow: styles.getPropertyValue('--shade').trim() || '#1f3a5f',
-      daytrip: styles.getPropertyValue('--sepia').trim() || '#6b4f3a',
-      paper: styles.getPropertyValue('--paper').trim() || '#f3ead8',
-      ink: color => cssColor(styles, color),
-    }
-  }
 
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 

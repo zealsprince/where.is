@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byPhase, currentStop, lastDay, today, tripPhase } from './itinerary.ts'
+import { byPhase, currentStop, lastDay, placeEntries, today, tripPhase } from './itinerary.ts'
 
 const stop = (arriveOn: string | null, departOn: string | null) => ({ arriveOn, departOn })
 
@@ -119,5 +119,92 @@ describe('byPhase', () => {
       stop('2026-05-02', '2026-05-04'),
     ]).now).toEqual([open])
     expect(byPhase([open], '2026-05-03').past).toEqual([open])
+  })
+})
+
+describe('placeEntries', () => {
+  const stops = [
+    {
+      id: 1,
+      ...stop('2026-05-02', '2026-05-04'),
+    },
+    {
+      id: 2,
+      ...stop('2026-05-04', '2026-05-06'),
+    },
+    {
+      id: 3,
+      ...stop(null, null),
+    },
+  ]
+  const entry = (id: number, date: string, stopId: number | null = null) => ({ id, date, stopId })
+  const ids = (entries: { id: number }[] | undefined) => entries?.map(({ id }) => id)
+
+  it('puts an entry with a stop under that stop, whatever its date', () => {
+    const placed = placeEntries([
+      entry(1, '2026-05-30', 1),
+      entry(2, '2026-05-01', 3),
+    ], stops)
+
+    expect(ids(placed.byStop.get(1))).toEqual([1])
+    expect(ids(placed.byStop.get(3))).toEqual([2])
+  })
+
+  it('places an entry without a stop at the stop I was at that day, the later one on a travel day', () => {
+    const placed = placeEntries([
+      entry(1, '2026-05-03'),
+      entry(2, '2026-05-04'),
+    ], stops)
+
+    expect(ids(placed.byStop.get(1))).toEqual([1])
+    expect(ids(placed.byStop.get(2))).toEqual([2])
+  })
+
+  it('puts an entry from between stops after the last one I had arrived at', () => {
+    const placed = placeEntries([
+      entry(1, '2026-05-09'),
+    ], stops)
+
+    expect(ids(placed.byStop.get(2))).toEqual([1])
+  })
+
+  it('treats a stop it names that is gone like no stop at all', () => {
+    const placed = placeEntries([
+      entry(1, '2026-05-03', 99),
+    ], stops)
+
+    expect(ids(placed.byStop.get(1))).toEqual([1])
+  })
+
+  it('keeps entries from before the first arrival ahead of the stops', () => {
+    const placed = placeEntries([
+      entry(1, '2026-04-28'),
+    ], stops)
+
+    expect(ids(placed.before)).toEqual([1])
+    expect(placed.byStop.size).toBe(0)
+  })
+
+  it('leaves entries loose when no stop has a date to place them by', () => {
+    expect(ids(placeEntries([
+      entry(1, '2026-05-03'),
+    ], [
+      {
+        id: 3,
+        ...stop(null, null),
+      },
+    ]).loose)).toEqual([1])
+    expect(ids(placeEntries([
+      entry(1, '2026-05-03'),
+    ], []).loose)).toEqual([1])
+  })
+
+  it('keeps the order the entries came in', () => {
+    const placed = placeEntries([
+      entry(2, '2026-05-02'),
+      entry(1, '2026-05-03'),
+    ], stops)
+
+    expect(ids(placed.byStop.get(1))).toEqual([2, 1])
   })
 })

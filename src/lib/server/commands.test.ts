@@ -16,6 +16,7 @@ import {
   createTripCommand,
   planDestinationCommand,
   updateDestinationCommand,
+  updateStopCommand,
   updateTripCommand,
 } from './commands.ts'
 import { addDayTrip } from './daytrips.ts'
@@ -147,6 +148,45 @@ describe('addStopCommand', () => {
 
     await expect(addStopCommand(db, tripId, input, { geocode })).rejects.toBeInstanceOf(ValidationError)
     expect(input).toMatchObject({ lat: '41.15', lng: '-8.61', country: 'Portugal' })
+  })
+})
+
+describe('updateStopCommand', () => {
+  let stopId: number
+
+  beforeEach(() => {
+    const tripId = createTrip(db, { title: 'Portugal', startDate: '2026-05-01' }).id
+    stopId = addStop(db, tripId, { name: 'Lisbon', lat: '38.7', lng: '-9.1' }).id
+  })
+
+  it('looks the place up again when the coordinates are cleared', async () => {
+    const { queries, geocode } = geocoder(porto)
+    const { stop, geocodeFailed } = await updateStopCommand(db, stopId, { name: 'Porto', lat: '', lng: '' }, { geocode })
+
+    expect(queries).toEqual(['Porto'])
+    expect(stop).toMatchObject({
+      name: 'Porto',
+      lat: 41.15,
+      lng: -8.61,
+      country: 'Portugal',
+    })
+    expect(geocodeFailed).toBe(false)
+  })
+
+  it('keeps the coordinates it was given without asking', async () => {
+    const { queries, geocode } = geocoder(porto)
+    const { stop } = await updateStopCommand(db, stopId, { name: 'Lisboa', lat: '38.7', lng: '-9.1' }, { geocode })
+
+    expect(queries).toEqual([])
+    expect(stop).toMatchObject({ name: 'Lisboa', lat: 38.7, lng: -9.1 })
+  })
+
+  it('reports geocodeFailed and saves the stop without coordinates', async () => {
+    const { geocode } = geocoder(null)
+    const { stop, geocodeFailed } = await updateStopCommand(db, stopId, { name: 'Nowhere', lat: '', lng: '' }, { geocode })
+
+    expect(stop).toMatchObject({ name: 'Nowhere', lat: null, lng: null })
+    expect(geocodeFailed).toBe(true)
   })
 })
 

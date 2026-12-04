@@ -56,3 +56,45 @@ export function byPhase<Trip extends Dated & { id: number }>(trips: Trip[], day:
   phases.next.reverse()
   return phases
 }
+
+export interface PlacedEntries<Entry> {
+  // Dated before I arrived anywhere
+  before: Entry[]
+  byStop: Map<number, Entry[]>
+  // Nothing to place them against: no stops, or none with a date
+  loose: Entry[]
+}
+
+// Where each journal entry sits in the itinerary. The stop it names wins. Otherwise its date puts it at the stop I was
+// at that day, the way currentStop reads it, or failing that after the last stop I'd arrived at by then. Order within
+// each group is the order the entries came in
+export function placeEntries<Entry extends { date: string, stopId: number | null }>(entries: readonly Entry[], stops: readonly (DatedStop & { id: number })[]): PlacedEntries<Entry> {
+  const placed: PlacedEntries<Entry> = {
+    before: [],
+    byStop: new Map(),
+    loose: [],
+  }
+  const ids = new Set(stops.map(stop => stop.id))
+  const dated = stops.some(stop => stop.arriveOn !== null)
+
+  for (const entry of entries) {
+    const stop = entry.stopId !== null && ids.has(entry.stopId)
+      ? entry.stopId
+      : (currentStop([...stops], entry.date) ?? stops.findLast(({ arriveOn }) => arriveOn !== null && arriveOn <= entry.date))?.id
+
+    if (stop !== undefined) {
+      placed.byStop.set(stop, [
+        ...placed.byStop.get(stop) ?? [],
+        entry,
+      ])
+    }
+    else if (dated) {
+      placed.before.push(entry)
+    }
+    else {
+      placed.loose.push(entry)
+    }
+  }
+
+  return placed
+}

@@ -18,7 +18,7 @@ import { createHome, updateHome } from './homes.ts'
 import { enqueue, enqueueDestination, enqueuePing, notifyTripPublished } from './notifications.ts'
 import { addPhoto, orderByTakenAt } from './photos.ts'
 import { createPing } from './pings.ts'
-import { addJournalEntry, addStop, createTrip, optional, updateTrip, ValidationError } from './trips.ts'
+import { addJournalEntry, addStop, createTrip, optional, updateStop, updateTrip, ValidationError } from './trips.ts'
 
 export interface NotifyOptions {
   // Off for a scripted backfill, so old trips don't email followers
@@ -82,6 +82,18 @@ export async function addStopCommand(db: Db, tripId: number, input: StopInput, {
 
   return {
     stop: addStop(db, tripId, input),
+    geocodeFailed: place === null,
+  }
+}
+
+// Same lookup as adding one, so clearing a stop's coordinates looks it up again by name
+export async function updateStopCommand(db: Db, id: number, input: StopInput, { geocode: find = geocode }: GeocodeOptions = {}) {
+  const place = await locate(input, input.name, input.country, find)
+  if (place && blank(input.country))
+    input.country = place.country ?? ''
+
+  return {
+    stop: updateStop(db, id, input),
     geocodeFailed: place === null,
   }
 }
