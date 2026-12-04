@@ -137,6 +137,7 @@ export const en = {
     turnOver: 'Turn it over',
     turnBack: 'Back to the photo',
     blank: 'Nothing written on the back.',
+    strip: 'Every photo',
   },
   follow: {
     follow: 'Follow this trip',

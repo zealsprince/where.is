@@ -139,6 +139,7 @@ export const de: Messages = {
     turnOver: 'Umdrehen',
     turnBack: 'Zurück zum Foto',
     blank: 'Auf der Rückseite steht nichts.',
+    strip: 'Alle Fotos',
   },
   follow: {
     follow: 'Dieser Reise folgen',

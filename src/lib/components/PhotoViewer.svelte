@@ -120,6 +120,30 @@
       index = (index + by + photos.length) % photos.length
   }
 
+  // The strip of every photo beside the stack. It keeps the one on show in its middle, jumping there the first time
+  // it opens and gliding after that
+  let strip: HTMLOListElement | undefined = $state()
+
+  $effect(() => {
+    const at = index
+    const list = strip
+    const item = at === null
+      ? undefined
+      : list?.children[at]
+    if (!list || !(item instanceof HTMLElement))
+      return
+
+    // Worked out by hand, since scrollIntoView would also scroll the dialog under the strip
+    list.scrollTo({
+      top: item.offsetTop - (list.clientHeight - item.offsetHeight) / 2,
+      left: item.offsetLeft - (list.clientWidth - item.offsetWidth) / 2,
+      behavior: list.dataset.placed && !stillness()
+        ? 'smooth'
+        : 'instant',
+    })
+    list.dataset.placed = 'true'
+  })
+
   // Stays on the back after saving, with the page's data reloaded under it so the front shows the new caption
   const save: SubmitFunction = () => async ({ result, update }) => {
     await update({ reset: false })
@@ -237,6 +261,7 @@
 
 <dialog
   bind:this={dialog}
+  class:filmstrip={photos.length > 1}
   aria-label={t('trip.photos')}
   onclose={() => {
     index = null
@@ -374,6 +399,27 @@
       {/each}
     </div>
 
+    <!-- Every photo as a small print, the one on show pulled out toward the stack. Loaded as they scroll into view -->
+    {#if photos.length > 1}
+      <ol class="strip plain-list" aria-label={t('viewer.strip')} bind:this={strip}>
+        {#each photos as shot, at (shot.id)}
+          <li>
+            <button
+              type="button"
+              class="mini"
+              class:current={at === index}
+              aria-current={at === index}
+              aria-label={shot.caption ?? t('viewer.count', { n: at + 1, total: photos.length })}
+              style:--tilt="{(shot.id % 5 - 2) * 0.9}deg"
+              onclick={() => step(at - (index ?? at))}
+            >
+              <img src={photoUrl(shot.id, 'thumb')} alt="" loading="lazy" />
+            </button>
+          </li>
+        {/each}
+      </ol>
+    {/if}
+
     <nav>
       {#if photos.length > 1}
         <button type="button" class="round" aria-label={t('viewer.previous')} title={t('viewer.previous')} onclick={() => step(-1)}>
@@ -415,8 +461,13 @@
     max-width: none;
     height: 100dvh;
     max-height: none;
+    // Room the strip of every photo takes: a row under the stack on a phone, a column down the left on a wider screen.
+    // The column's width is kept clear on both sides, so the print stays in the middle of the screen
+    --strip: 0rem;
+    --side: 0rem;
+
     margin: 0;
-    padding: 1.5rem 1rem 1rem;
+    padding: 1.5rem calc(1rem + var(--side)) 1rem;
     border: 0;
     background: transparent;
     overflow: hidden;
@@ -426,6 +477,21 @@
       grid-template-rows: minmax(0, 1fr) auto;
       gap: 1rem;
       justify-items: center;
+    }
+
+    &.filmstrip {
+      --strip: 4.75rem;
+
+      &[open] {
+        grid-template-rows: minmax(0, 1fr) auto auto;
+      }
+    }
+
+    @media (min-width: 48rem) {
+      &.filmstrip {
+        --strip: 0rem;
+        --side: 6.5rem;
+      }
     }
 
     // The page stays where it was, just out of focus and turned down, with the corners falling off into the dark
@@ -628,7 +694,7 @@
   // frame, the caption and the buttons, and never wider than the screen less the padding and the frame
   img {
     display: block;
-    width: min(var(--width), calc((100dvh - 12rem) * var(--ratio)), calc(100vw - 3.25rem));
+    width: min(var(--width), calc((100dvh - 12rem - var(--strip)) * var(--ratio)), calc(100vw - 3.25rem - 2 * var(--side)));
     max-width: none;
     height: auto;
     aspect-ratio: var(--ratio);
@@ -686,6 +752,78 @@
     top: 1rem;
     right: 1rem;
     z-index: 10;
+  }
+
+  // A row of small prints under the stack, scrolled sideways. Its ends fade out, so it reads as going on past them.
+  // Positioned, so it's what each print's offsetTop and offsetLeft measure from
+  .strip {
+    position: relative;
+    display: flex;
+    gap: 0.6rem;
+    width: 100%;
+    max-width: 40rem;
+    padding: 0.4rem 1.5rem;
+    overflow: auto hidden;
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
+  }
+
+  .mini {
+    display: block;
+    flex: none;
+    width: 3.6rem;
+    padding: 0.15rem 0.15rem 0.4rem;
+    border: 0;
+    border-radius: 0;
+    background: var(--paper-light);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 45%);
+    opacity: 0.55;
+    rotate: var(--tilt);
+    transition: opacity 160ms, translate 200ms ease-out, scale 200ms ease-out;
+
+    &:hover,
+    &:focus-visible {
+      opacity: 0.9;
+    }
+
+    &.current {
+      opacity: 1;
+      rotate: 0deg;
+      scale: 1.1;
+      translate: 0 -0.2rem;
+    }
+
+    img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+      background: var(--paper-deep);
+    }
+  }
+
+  // On a wider screen it's a column down the left edge, and the print on show leans out toward the stack
+  @media (min-width: 48rem) {
+    .strip {
+      position: fixed;
+      top: 1rem;
+      bottom: 1rem;
+      left: 0.75rem;
+      flex-direction: column;
+      width: 6.5rem;
+      max-width: none;
+      padding: 1.5rem 0.9rem;
+      overflow: hidden auto;
+      mask-image: linear-gradient(transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
+    }
+
+    .mini {
+      width: 100%;
+
+      &.current {
+        translate: 0.35rem 0;
+      }
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
