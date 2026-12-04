@@ -14,11 +14,13 @@ vi.mock('$app/env/private', () => ({
   ORIGIN: 'https://where.example',
 }))
 
-function visit(token?: string) {
+function visit(token?: string, next?: string) {
   const set = vi.fn<Cookies['set']>()
   const url = new URL('https://where.example/login/verify')
   if (token)
     url.searchParams.set('token', token)
+  if (next)
+    url.searchParams.set('next', next)
 
   const event = {
     url,
@@ -34,8 +36,8 @@ function open(token?: string) {
 }
 
 // Presses the button. A sign-in leaves by redirect, which Kit throws
-function press(token?: string) {
-  const { event, set } = visit(token)
+function press(token?: string, next?: string) {
+  const { event, set } = visit(token, next)
 
   try {
     actions.default(event as never)
@@ -71,6 +73,13 @@ describe('the sign-in link', () => {
     expect(second.redirect).toBeUndefined()
     expect(second.set).not.toHaveBeenCalled()
     expect(open(token)).toEqual({ ready: false })
+  })
+
+  it('lands back on the page it was sent from, and only on this site', () => {
+    expect(press(issueLoginToken(db, 'owner@example.com'), '/trips/harz-2024').redirect)
+      .toMatchObject({ status: 303, location: '/trips/harz-2024' })
+    expect(press(issueLoginToken(db, 'owner@example.com'), '//example.com/').redirect)
+      .toMatchObject({ status: 303, location: '/' })
   })
 
   it('has nothing to offer for a link that was never good', () => {

@@ -8,6 +8,7 @@
   import Mark from '#lib/components/postal/Mark.svelte'
   import ReaderPassport from '#lib/components/ReaderPassport.svelte'
   import { setI18n } from '#lib/i18n/context.ts'
+  import { loginPath } from '#lib/next.ts'
   import { PAGE_COLORS, rememberTheme } from '#lib/theme.ts'
   import '../app.scss'
 
@@ -142,7 +143,7 @@
           <button class="out" type="submit">{t('nav.signOut')}</button>
         </form>
       {:else}
-        <a href={resolve('/login')}>{t('nav.signIn')}</a>
+        <a href={resolve(loginPath(page.url.pathname + page.url.search))}>{t('nav.signIn')}</a>
       {/if}
     </nav>
   </div>

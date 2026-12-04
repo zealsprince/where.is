@@ -212,6 +212,8 @@ export const de: Messages = {
   error: {
     returnToSender: 'Zurück an den Absender',
     home: 'Bring mich nach Hause',
+    private: 'Vielleicht ist es etwas, das ich nur mit ein paar Leuten teile.',
+    signIn: 'Melde dich an und ich bring dich direkt hierher zurück',
   },
   dates: {
     range: '{start} bis {end}',
@@ -228,6 +230,7 @@ export const de: Messages = {
     requestSubmit: 'Anfrage schicken',
     toRequest: 'Noch nicht auf der Liste? Zugang anfragen',
     toSignIn: 'Schon auf der Liste? Anmelden',
+    returning: 'Sobald du drin bist, bringt dich der Link zurück zu der Seite, von der du kamst.',
     ownLabel: 'Willst du so eine Seite?',
     ownTitle: 'Lust auf deine eigene?',
     ownBody: 'Jede Kopie dieser Seite begleitet genau eine Person auf Reisen, und diese hier ist meine. Wenn du eine für deine eigenen Reisen willst, richte ich sie dir ein.',

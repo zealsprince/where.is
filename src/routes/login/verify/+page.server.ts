@@ -1,6 +1,7 @@
 import type { Actions, PageServerLoad } from './$types'
 import { redirect } from '@sveltejs/kit'
 import { eq } from 'drizzle-orm'
+import { safeNext } from '#lib/next.ts'
 import { setSessionCookie } from '#lib/server/auth/cookies.ts'
 import { consumeLoginToken, loginTokenWorks } from '#lib/server/auth/login.ts'
 import { createSession } from '#lib/server/auth/sessions.ts'
@@ -32,6 +33,6 @@ export const actions: Actions = {
       db.update(users).set({ locale: locals.locale }).where(eq(users.id, user.id)).run()
 
     setSessionCookie(cookies, createSession(db, user.id))
-    redirect(303, '/')
+    redirect(303, safeNext(url.searchParams.get('next')) ?? '/')
   },
 }

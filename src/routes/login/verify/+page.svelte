@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import { page } from '$app/state'
   import Postcard from '#lib/components/Postcard.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { loginPath } from '#lib/next.ts'
 
   const { data }: PageProps = $props()
   const { t } = useI18n()
@@ -25,7 +27,7 @@
       </form>
     {:else}
       <h1>{t('verify.heading')}</h1>
-      <p>{t('verify.body')} <a href={resolve('/login')}>{t('verify.retry')}</a>.</p>
+      <p>{t('verify.body')} <a href={resolve(loginPath(page.url.searchParams.get('next')))}>{t('verify.retry')}</a>.</p>
     {/if}
   </Postcard>
 </main>

@@ -210,6 +210,8 @@ export const en = {
   error: {
     returnToSender: 'Return to sender',
     home: 'Take me home',
+    private: 'It might be something I\'ve only shared with a few people.',
+    signIn: 'Sign in and I\'ll bring you right back here',
   },
   dates: {
     range: '{start} to {end}',
@@ -226,6 +228,7 @@ export const en = {
     requestSubmit: 'Send the request',
     toRequest: 'Not on the list yet? Request access',
     toSignIn: 'Already on the list? Sign in',
+    returning: 'Once you\'re in, the link brings you back to the page you came from.',
     ownLabel: 'Want a site like this?',
     ownTitle: 'Want your own?',
     ownBody: 'Each copy of this site follows one traveller, and this one\'s mine. If you\'d like one for your own trips, I can set it up for you.',

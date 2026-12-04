@@ -51,7 +51,8 @@ export async function sendEmail({ to, subject, text, html, headers }: Email) {
   return { data, error }
 }
 
-export function sendLoginLink(db: Db, email: string, locale: Locale, welcome = false) {
+// next is a path on this site to land on after signing in, already through safeNext
+export function sendLoginLink(db: Db, email: string, locale: Locale, welcome = false, next: string | null = null) {
   const token = issueLoginToken(db, email)
   const t = createT(locale)
   const kind = welcome
@@ -63,7 +64,9 @@ export function sendLoginLink(db: Db, email: string, locale: Locale, welcome = f
     intro: t(`email.${kind}.intro`),
     action: {
       label: t(`email.${kind}.button`),
-      url: `${ORIGIN}/login/verify?token=${token}`,
+      url: `${ORIGIN}/login/verify?token=${token}${next
+        ? `&next=${encodeURIComponent(next)}`
+        : ''}`,
     },
     note: t(`email.${kind}.note`),
   }))

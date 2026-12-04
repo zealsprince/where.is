@@ -5,6 +5,7 @@
   import Seal from '#lib/components/postal/Seal.svelte'
   import Postcard from '#lib/components/Postcard.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { loginPath, safeNext } from '#lib/next.ts'
 
   const { form }: PageProps = $props()
   const { t } = useI18n()
@@ -12,6 +13,7 @@
   // One page, two errands. Signing in takes an email. Asking to be let in has room for a note to me as well.
   // The form posts back to the address it's on, so a failed try stays in the same mode
   const requesting = $derived(page.url.searchParams.has('request'))
+  const next = $derived(safeNext(page.url.searchParams.get('next')))
 
   let ownButton: HTMLButtonElement
   let ownNote: HTMLDialogElement
@@ -57,6 +59,9 @@
       <p>{requesting
         ? t('login.requestIntro')
         : t('login.intro')}</p>
+      {#if next && !requesting}
+        <p class="returning">{t('login.returning')}</p>
+      {/if}
       <form class="form" method="POST">
         <label>
           {t('login.email')}
@@ -78,11 +83,9 @@
               ? t('login.requestSubmit')
               : t('login.submit')}
           </button>
-          <a class="other" href={requesting
-            ? resolve('/login')
-            : resolve('/login?request')}>{requesting
-              ? t('login.toSignIn')
-              : t('login.toRequest')}</a>
+          <a class="other" href={resolve(loginPath(next, !requesting))}>{requesting
+            ? t('login.toSignIn')
+            : t('login.toRequest')}</a>
         </div>
       </form>
     {/if}
@@ -105,6 +108,12 @@
 <style lang="scss">
   h1 {
     padding-right: 3rem;
+  }
+
+  .returning {
+    margin-top: -0.5rem;
+    color: var(--sepia);
+    font-size: 0.9em;
   }
 
   // Sits on the card like a stamp in the corner, below the airmail band
