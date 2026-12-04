@@ -43,10 +43,17 @@ describe('scatter', () => {
     }
   })
 
-  it('doesn\'t put every card\'s pile in the same place', () => {
-    const shifts = new Set(Array.from({ length: 20 }, (_, seed) => scatter(seed + 1, 3).shift.toFixed(2)))
+  it('centres the pile\'s spread on its spot', () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const { shift, prints } = scatter(seed, 3)
+      const xs = prints.map(print => print.x + shift)
+      expect(Math.min(...xs) + Math.max(...xs)).toBeCloseTo(0)
+    }
+    expect(scatter(1, 1).shift).toBeCloseTo(0)
+  })
+
+  it('doesn\'t tilt every card\'s pile the same way', () => {
     const tilts = new Set(Array.from({ length: 20 }, (_, seed) => scatter(seed + 1, 1).prints[0].rotate.toFixed(1)))
-    expect(shifts.size).toBeGreaterThan(15)
     expect(tilts.size).toBeGreaterThan(15)
   })
 })

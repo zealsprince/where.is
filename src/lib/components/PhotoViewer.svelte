@@ -71,10 +71,25 @@
       dialog.close()
   })
 
-  // The one before is off the stack, so fetch it ahead for a step back to land on a loaded print
+  // The stack already loads the three on show. The next one up and the two before it get fetched and decoded ahead,
+  // so a step either way lands on a print that's ready. Held here so the browser keeps them, and let go once they
+  // drift out of reach, or a long trip would keep every photo it showed decoded in memory
+  let ahead = new Map<number, HTMLImageElement>()
+
+  function fetchAhead(id: number) {
+    const image = new Image()
+    image.src = photoUrl(id, 'large')
+    image.decode().catch(() => {})
+    return image
+  }
+
   $effect(() => {
-    if (index !== null && photos.length > DEPTH)
-      new Image().src = photoUrl(photos[(index - 1 + photos.length) % photos.length].id, 'large')
+    const at = index
+    const near = at === null
+      ? []
+      : [DEPTH, -1, -2].map(by => photos[(at + by + photos.length * 3) % photos.length].id)
+
+    ahead = new Map(near.map(id => [id, ahead.get(id) ?? fetchAhead(id)]))
   })
 
   function step(by: number) {
@@ -219,14 +234,15 @@
             : undefined}
         >
           <img
-            src={photoUrl(shot.id, depth < 2
-              ? 'large'
-              : 'thumb')}
+            src={photoUrl(shot.id, 'large')}
             alt={top
               ? shot.caption ?? ''
               : ''}
             width={shot.width}
             height={shot.height}
+            style:--width="{shot.width}px"
+            style:--ratio={shot.width / shot.height}
+            style:--thumb="url({photoUrl(shot.id, 'thumb')})"
             draggable="false"
           />
           {#if top && (shot.caption || details)}
@@ -280,11 +296,12 @@
       justify-items: center;
     }
 
-    // A lamp over the table: the middle lit, the corners falling off into the dark
+    // The page stays where it was, just out of focus and turned down, with the corners falling off into the dark
     &::backdrop {
       background:
-        radial-gradient(ellipse at 50% 45%, transparent 35%, rgb(0 0 0 / 30%)),
-        var(--scrim);
+        radial-gradient(ellipse at 50% 45%, transparent 35%, rgb(0 0 0 / 35%)),
+        rgb(0 0 0 / 55%);
+      backdrop-filter: blur(12px) saturate(0.8);
     }
   }
 
@@ -354,13 +371,16 @@
     cursor: grabbing;
   }
 
-  // The height leaves room for the frame, the caption and the buttons under it
+  // Sized from the stored dimensions, so the print has its full shape before the file arrives and the thumbnail the
+  // gallery already loaded fills it in the meantime. Never past its own width, never taller than the room left by the
+  // frame, the caption and the buttons, and never wider than the screen less the padding and the frame
   img {
     display: block;
-    width: auto;
-    max-width: 100%;
+    width: min(var(--width), calc((100dvh - 12rem) * var(--ratio)), calc(100vw - 3.25rem));
+    max-width: none;
     height: auto;
-    max-height: calc(100dvh - 12rem);
+    aspect-ratio: var(--ratio);
+    background: center / cover no-repeat var(--thumb);
     pointer-events: none;
   }
 

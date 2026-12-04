@@ -39,8 +39,9 @@ function random(seed: number) {
   }
 }
 
-// Prints dropped on a card by hand, top one first: each its own tilt, the ones under it pushed out to a side so a
-// corner shows, and the whole pile nudged off the middle. Nobody picks these, they come from the entry's id
+// Prints dropped on a card by hand, top one first: each its own tilt, and the ones under it pushed out to a side so a
+// corner shows. The whole pile then moves back so its spread sits in the middle. Nobody picks these, they come from the
+// entry's id
 export function scatter(seed: number, count: number): { shift: number, prints: Print[] } {
   const next = random(seed)
   const between = (low: number, high: number) => low + (high - low) * next()
@@ -48,8 +49,6 @@ export function scatter(seed: number, count: number): { shift: number, prints: P
     ? -1
     : 1
 
-  // Kept small enough that a pile stays on the address half of the card
-  const shift = between(-1, 1)
   const prints = Array.from({
     length: Math.min(count, PILE),
   }, (_, index) => index === 0
@@ -63,6 +62,9 @@ export function scatter(seed: number, count: number): { shift: number, prints: P
         y: side() * between(0.2, 0.7) * index,
         rotate: side() * between(3, 8),
       })
+
+  const xs = prints.map(print => print.x)
+  const shift = -(Math.min(...xs) + Math.max(...xs)) / 2
 
   return { shift, prints }
 }

@@ -65,8 +65,7 @@
     background: var(--paper-light);
     box-shadow: var(--shadow);
 
-    // One under the others comes up to be looked at
-    &:hover,
+    // Tabbed to, one under the others comes up so you can see where you are. A pointer just clicks it
     &:focus-visible {
       z-index: 10;
     }
