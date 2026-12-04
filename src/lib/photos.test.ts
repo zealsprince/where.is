@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { photosByEntry, PILE, scatter } from './photos.ts'
+import { photosByEntry, PILE, scatter, stackPrint } from './photos.ts'
 
 describe('photosByEntry', () => {
   it('gathers photos under their entries, keeping where each sits in the whole list', () => {
@@ -48,5 +48,27 @@ describe('scatter', () => {
     const tilts = new Set(Array.from({ length: 20 }, (_, seed) => scatter(seed + 1, 1).prints[0].rotate.toFixed(1)))
     expect(shifts.size).toBeGreaterThan(15)
     expect(tilts.size).toBeGreaterThan(15)
+  })
+})
+
+describe('stackPrint', () => {
+  it('lays the same print the same way every time', () => {
+    expect(stackPrint(42, 1)).toEqual(stackPrint(42, 1))
+  })
+
+  it('keeps the top print nearly square and the ones under it leaning out', () => {
+    for (let id = 1; id < 200; id++) {
+      const top = stackPrint(id, 0)
+      expect(top).toMatchObject({ x: 0, y: 0 })
+      expect(Math.abs(top.rotate)).toBeLessThanOrEqual(1.5)
+      expect(Math.abs(stackPrint(id, 1).rotate)).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  it('keeps a print on its side as it moves up the stack', () => {
+    const deep = stackPrint(7, 2)
+    const shallow = stackPrint(7, 1)
+    expect(Math.sign(deep.x)).toBe(Math.sign(shallow.x))
+    expect(deep.x).toBeCloseTo(shallow.x * 2)
   })
 })

@@ -67,6 +67,24 @@ export function scatter(seed: number, count: number): { shift: number, prints: P
   return { shift, prints }
 }
 
+// Where a print lies in the viewer's stack, depth 0 on top. It comes from the photo's id, so each print keeps its own
+// lean and its own side as it works its way up, and only the top one sits nearly square to be looked at
+export function stackPrint(id: number, depth: number): Print {
+  const next = random(id)
+  const between = (low: number, high: number) => low + (high - low) * next()
+  const side = next() < 0.5
+    ? -1
+    : 1
+  const lean = between(-1.5, 1.5)
+  const x = between(0.6, 1.4)
+  const y = between(0.3, 0.8)
+  const rotate = between(3, 7)
+
+  return depth === 0
+    ? { x: 0, y: 0, rotate: lean }
+    : { x: side * x * depth, y: y * depth, rotate: side * rotate }
+}
+
 // A trip's photos gathered under the entries they go with, in the trip's order. index is the photo's place in the
 // whole list, which is what the viewer opens at
 export function photosByEntry<Photo extends { entryId: number | null }>(photos: readonly Photo[]) {
