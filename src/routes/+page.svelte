@@ -188,8 +188,9 @@
     if (root === undefined)
       return
 
-    // A card that's slid under the pinned map isn't one I can see, so on a narrow screen only what's below it counts
-    const pinned = !wide.current && chart
+    // A card that's slid under the pinned map isn't one I can see, so on a narrow screen only what's below it counts.
+    // With a trip open the map isn't pinned
+    const pinned = !wide.current && !selected && chart
       ? Number.parseFloat(getComputedStyle(chart).top) + chartHeight
       : 0
 
@@ -379,7 +380,7 @@
 
 <LinkPreview title="where.is.zealsprince.com" description={t('home.tagline')} />
 
-<main class="atlas" class:folded={!open}>
+<main class="atlas" class:folded={!open} class:reading={Boolean(selected)}>
   <h1 class="visually-hidden">{t('home.tagline')}</h1>
 
   <div class="chart" bind:this={chart} bind:offsetHeight={chartHeight}>
@@ -871,7 +872,8 @@
 
   // On a phone the map stays pinned under the header, shorter, and the list scrolls up beneath it, lighting its
   // trips on the map the way the sidebar does. Sized to the small viewport, so it doesn't resize while a browser's
-  // toolbar slides in and out. Anything scrolled into view stops below it
+  // toolbar slides in and out. Anything scrolled into view stops below it. A trip opened in the list reads as a page
+  // of its own, so there the map scrolls away with it
   @media (max-width: 47.99rem) {
     .atlas {
       --map-height: max(14rem, 40svh);
@@ -879,16 +881,21 @@
     }
 
     .chart {
-      position: sticky;
-      top: var(--header-height, 3.8rem);
-      z-index: 2;
       height: var(--map-height);
       min-height: 0;
     }
 
-    .drawer,
-    .body :global([id]) {
-      scroll-margin-top: calc(var(--below-map) + 0.75rem);
+    .atlas:not(.reading) {
+      .chart {
+        position: sticky;
+        top: var(--header-height, 3.8rem);
+        z-index: 2;
+      }
+
+      .drawer,
+      .body :global([id]) {
+        scroll-margin-top: calc(var(--below-map) + 0.75rem);
+      }
     }
   }
 
