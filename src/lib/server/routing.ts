@@ -22,14 +22,21 @@ export async function route(points: readonly LngLat[], { fetchFn = fetch, key = 
     return null
 
   try {
-    const response = await fetchFn('https://api.openrouteservice.org/v2/directions/driving-car/geojson', {
+    // api.openrouteservice.org, still in a lot of ORS docs, answers 410 Gone since 2026-11-24. The same keys work here
+    const response = await fetchFn('https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson', {
       method: 'POST',
       headers: {
         'Authorization': key,
         'Content-Type': 'application/json',
         'Accept': 'application/geo+json',
       },
-      body: JSON.stringify({ coordinates: points, instructions: false }),
+      // Each point snaps to the nearest road however far off it is. ORS only looks 350 m by default, and a bend dropped
+      // in the mountains or a town's centre past that made the whole request fail
+      body: JSON.stringify({
+        coordinates: points,
+        radiuses: points.map(() => -1),
+        instructions: false,
+      }),
       signal: AbortSignal.timeout(10_000),
     })
     if (!response.ok)

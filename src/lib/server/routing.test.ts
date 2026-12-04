@@ -47,10 +47,17 @@ describe('route', () => {
       [-114.5, 51.1],
       [-115.57, 51.18],
     ])
-    expect(calls[0].url).toBe('https://api.openrouteservice.org/v2/directions/driving-car/geojson')
+    expect(calls[0].url).toBe('https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson')
     expect(calls[0].init.method).toBe('POST')
     expect((calls[0].init.headers as Record<string, string>).Authorization).toBe('secret')
-    expect(JSON.parse(String(calls[0].init.body)).coordinates).toHaveLength(3)
+    expect(JSON.parse(String(calls[0].init.body))).toMatchObject({
+      coordinates: [
+        [-114.07, 51.05],
+        [-114.5, 51.1],
+        [-115.57, 51.18],
+      ],
+      radiuses: [-1, -1, -1],
+    })
   })
 
   it('gives nothing without a key, so a leg draws straight', async () => {
