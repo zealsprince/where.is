@@ -15,6 +15,7 @@
   import LinkPreview from '#lib/components/LinkPreview.svelte'
   import Passport from '#lib/components/Passport.svelte'
   import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
+  import Prints from '#lib/components/Prints.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
@@ -489,6 +490,17 @@
           <div class="struck">
             <TripStamp title={trip.title} startDate={trip.startDate} endDate={trip.endDate} shape={trip.look.stamp} color={trip.look.color} mode={trip.mode} tilt={-4} />
           </div>
+
+          {#if trip.shots.photos.length}
+            <!-- A taste of the photos, each a way into the whole trip -->
+            <Prints
+              class="taste"
+              photos={trip.shots.photos}
+              total={trip.shots.total}
+              seed={trip.id}
+              trip={trip.slug}
+            />
+          {/if}
 
           {#if trip.phase !== 'past' || trip.visibility !== 'public'}
             <p class="marks">
@@ -1587,10 +1599,18 @@
     }
   }
 
+  // A fifth bigger than its own size, which the stamp sets by shape
   .struck {
     display: grid;
     place-items: center;
-    margin: 1.25rem 0;
+    margin: 1.5rem 0;
+    zoom: 1.2;
+  }
+
+  .detail :global(.taste) {
+    --print-width: min(100%, 12rem);
+
+    margin-block: 0 2rem;
   }
 
   .itinerary {

@@ -11,6 +11,7 @@
   import PhotoViewer from '#lib/components/PhotoViewer.svelte'
   import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
   import Postcard from '#lib/components/Postcard.svelte'
+  import Prints from '#lib/components/Prints.svelte'
   import PushPin from '#lib/components/PushPin.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
@@ -21,7 +22,7 @@
   import { tiltFor } from '#lib/map/pins.ts'
   import { strung } from '#lib/map/strung.ts'
   import { buildThreads } from '#lib/map/threads.ts'
-  import { photosByEntry, photoUrl, PILE, scatter, thumbSize } from '#lib/photos.ts'
+  import { photosByEntry, photoUrl, thumbSize } from '#lib/photos.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
@@ -401,26 +402,11 @@
             {#snippet address()}
               {@const pictures = photosOf(entry.id)}
               {#if pictures.length}
-                {@const pile = scatter(entry.id, pictures.length)}
-                <!-- A few of the photos dropped on the card, the rest one click away in the viewer -->
-                <div class="prints" style:--shift="{pile.shift}rem">
-                  {#each pile.prints as print, index (pictures[index].id)}
-                    {@const picture = pictures[index]}
-                    <a
-                      class="entry-photo"
-                      href={photoUrl(picture.id, 'large')}
-                      onclick={event => view(event, picture.index)}
-                      style:translate="{print.x}rem {print.y}rem"
-                      style:rotate="{print.rotate}deg"
-                      style:--depth={PILE - index}
-                    >
-                      <img src={photoUrl(picture.id, 'thumb')} alt={picture.caption ?? ''} loading="lazy" />
-                      {#if index === 0 && pictures.length > PILE}
-                        <span class="more">+{pictures.length - PILE}</span>
-                      {/if}
-                    </a>
-                  {/each}
-                </div>
+                <Prints
+                  photos={pictures}
+                  seed={entry.id}
+                  onopen={(event, index) => view(event, pictures[index].index)}
+                />
               {/if}
               <Stamp tone="sepia" size="small" tilt={4} postmark={mark.postmark} edge={mark.edge}>
                 <time datetime={entry.date}>{formatDate(entry.date)}</time>
@@ -923,48 +909,6 @@
 
   .entry-edit {
     float: inline-end;
-  }
-
-  // The prints share one spot on the card's right half and scatter() pushes each off it, so the pile is as tall as one
-  // print and the ones underneath show a corner
-  .prints {
-    display: grid;
-    width: min(100%, 11rem);
-    margin: 0.5rem auto 1.25rem;
-    translate: var(--shift) 0;
-  }
-
-  .entry-photo {
-    position: relative;
-    z-index: var(--depth);
-    display: block;
-    grid-area: 1 / 1;
-    padding: 0.35rem 0.35rem 1.1rem;
-    background: var(--paper-light);
-    box-shadow: var(--shadow);
-
-    // One under the others comes up to be looked at
-    &:hover,
-    &:focus-visible {
-      z-index: 10;
-    }
-
-    img {
-      display: block;
-      width: 100%;
-      height: auto;
-      aspect-ratio: 4 / 3;
-      object-fit: cover;
-    }
-  }
-
-  .more {
-    position: absolute;
-    right: 0.4rem;
-    bottom: 0.15rem;
-    font-family: var(--font-type);
-    font-size: 0.75rem;
-    color: var(--ink-soft);
   }
 
   .picker {

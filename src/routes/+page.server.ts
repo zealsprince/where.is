@@ -8,9 +8,10 @@ import { and, asc, desc, eq, notInArray } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { byPhase, currentStop, PHASES, today, tripPhase } from '#lib/itinerary.ts'
 import { dayTripRoutes } from '#lib/map/bounds.ts'
+import { PILE } from '#lib/photos.ts'
 import { dayTripsWhere } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
-import { stops, trips } from '#lib/server/db/schema.ts'
+import { photos, stops, trips } from '#lib/server/db/schema.ts'
 import { findDestination, visibleDestinations } from '#lib/server/destinations.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 import { homeOn, listHomes, placedHome } from '#lib/server/homes.ts'
@@ -18,7 +19,7 @@ import { drawableLeg, legsOf } from '#lib/server/legs.ts'
 import { latestPing } from '#lib/server/pings.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
-import { tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
+import { photoVisibleTo, tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
 import { whereabouts } from '#lib/server/whereabouts.ts'
 
 const MAX_COUNTRIES = 3
@@ -70,6 +71,24 @@ export const load: PageServerLoad = ({ locals }) => {
     ])
   }
 
+  // A few of each trip's photos for the sidebar, so a trip shows something before it's opened. One held back from this
+  // reader stays held back
+  const shots = db.select({ id: photos.id, tripId: photos.tripId, caption: photos.caption })
+    .from(photos)
+    .innerJoin(trips, eq(trips.id, photos.tripId))
+    .where(and(visible, photoVisibleTo(locals.user)))
+    .orderBy(asc(photos.position))
+    .all()
+
+  const shotsByTrip = new Map<number, { photos: typeof shots, total: number }>()
+  for (const shot of shots) {
+    const entry = shotsByTrip.get(shot.tripId) ?? { photos: [], total: 0 }
+    if (entry.photos.length < PILE)
+      entry.photos.push(shot)
+    entry.total++
+    shotsByTrip.set(shot.tripId, entry)
+  }
+
   // Day trips draw on the map but stay out of the legend and the country stamps
   const dayTrips = dayTripRoutes(dayTripsWhere(db, visible))
 
@@ -91,6 +110,7 @@ export const load: PageServerLoad = ({ locals }) => {
     ...trip,
     countries: countries.get(trip.id) ?? [],
     stops: stopsOf(trip),
+    shots: shotsByTrip.get(trip.id) ?? { photos: [], total: 0 },
     homes: {
       from: placed(trip.startDate),
       to: trip.endDate && trip.endDate < day
