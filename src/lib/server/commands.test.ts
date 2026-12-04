@@ -9,13 +9,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   addDayTripPinCommand,
   addJournalEntryCommand,
+  addLegCommand,
   addPhotosCommand,
   addStopCommand,
   createDestinationCommand,
   createPingCommand,
   createTripCommand,
   planDestinationCommand,
+  setStationsCommand,
   updateDestinationCommand,
+  updateLegCommand,
   updateStopCommand,
   updateTripCommand,
 } from './commands.ts'
@@ -24,6 +27,7 @@ import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
 import { notifications, photos, stops, users } from './db/schema.ts'
 import { createDestination } from './destinations.ts'
+import { addLeg, legsOf } from './legs.ts'
 import { processOutbox } from './notifications.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { follow, followDestination } from './subscriptions.ts'
@@ -201,6 +205,187 @@ describe('addDayTripPinCommand', () => {
     expect(queries).toEqual(['Pena Palace, Portugal'])
     expect(pin).toMatchObject({ lat: 38.79, lng: -9.39 })
     expect(geocodeFailed).toBe(false)
+  })
+})
+
+// Answers from a list of known places by name, and counts the waits between lookups
+function atlas(places: Record<string, { lat: number, lng: number }>) {
+  const queries: string[] = []
+  const pauses: number[] = []
+  return {
+    queries,
+    pauses,
+    geocode: async (query: string) => {
+      queries.push(query)
+      const place = places[query]
+      return place
+        ? { ...place, country: null }
+        : null
+    },
+    pause: async (ms: number) => {
+      pauses.push(ms)
+    },
+  }
+}
+
+const STATIONS = {
+  'Bremen Hbf': { lat: 53.08, lng: 8.81 },
+  'Hamburg Hbf': { lat: 53.55, lng: 10.01 },
+  'Copenhagen H': { lat: 55.67, lng: 12.56 },
+}
+
+describe('addLegCommand and updateLegCommand', () => {
+  let tripId: number
+
+  beforeEach(() => {
+    tripId = createTrip(db, { title: 'Europe', startDate: '2025-10-18' }).id
+  })
+
+  const ends = (extra: Record<string, string> = {}) => ({
+    segment: 'out',
+    fromName: 'Bremen Hbf',
+    fromLat: '',
+    fromLng: '',
+    toName: 'Hamburg Hbf',
+    toLat: '',
+    toLng: '',
+    ...extra,
+  })
+
+  it('looks up both ends by name, a second apart', async () => {
+    const lookup = atlas(STATIONS)
+    const leg = await addLegCommand(db, tripId, ends({ mode: 'train' }), lookup)
+
+    expect(lookup.queries).toEqual(['Bremen Hbf', 'Hamburg Hbf'])
+    expect(lookup.pauses).toEqual([1000])
+    expect(leg).toMatchObject({ fromLat: 53.08, toLng: 10.01, mode: 'train' })
+  })
+
+  it('keeps coordinates it was given and names an end it can\'t find', async () => {
+    const lookup = atlas(STATIONS)
+    const leg = await addLegCommand(db, tripId, ends({ fromLat: '53', fromLng: '8.8' }), lookup)
+
+    expect(lookup.queries).toEqual(['Hamburg Hbf'])
+    expect(lookup.pauses).toEqual([])
+    expect(leg).toMatchObject({ fromLat: 53, fromLng: 8.8 })
+
+    const error = await updateLegCommand(db, leg.id, ends({ toName: 'Atlantis' }), lookup).catch(caught => caught)
+    expect(error).toBeInstanceOf(ValidationError)
+    expect(error).toMatchObject({
+      key: 'errors.legPlaceNotFound',
+      params: { name: 'Atlantis' },
+    })
+  })
+})
+
+describe('setStationsCommand', () => {
+  let tripId: number
+  let butjadingen: number
+  let copenhagen: number
+
+  beforeEach(() => {
+    tripId = createTrip(db, { title: 'Europe', startDate: '2025-10-18', mode: 'flight' }).id
+    butjadingen = addStop(db, tripId, { name: 'Butjadingen', lat: '53.56', lng: '8.3' }).id
+    copenhagen = addStop(db, tripId, {
+      name: 'Copenhagen',
+      lat: '55.68',
+      lng: '12.57',
+      arrivedBy: 'train',
+    }).id
+  })
+
+  it('chains the stations from the stop before into the stop, in the stop\'s mode, in place of the old legs', async () => {
+    addLeg(db, tripId, {
+      segment: 'arrive',
+      stopId: copenhagen,
+      fromName: 'Somewhere',
+      fromLat: 1,
+      fromLng: 1,
+      toName: 'Copenhagen',
+      toLat: 55.68,
+      toLng: 12.57,
+    })
+    const lookup = atlas(STATIONS)
+
+    await setStationsCommand(db, tripId, copenhagen, { stations: 'Bremen Hbf, Hamburg Hbf\nCopenhagen H' }, lookup)
+
+    expect(lookup.pauses).toEqual([1000, 1000])
+    expect(legsOf(db, [tripId]).map(leg => [
+      leg.fromName,
+      leg.toName,
+      leg.mode,
+      leg.position,
+    ])).toEqual([
+      [
+        'Butjadingen',
+        'Bremen Hbf',
+        'train',
+        1,
+      ],
+      [
+        'Bremen Hbf',
+        'Hamburg Hbf',
+        'train',
+        2,
+      ],
+      [
+        'Hamburg Hbf',
+        'Copenhagen H',
+        'train',
+        3,
+      ],
+      [
+        'Copenhagen H',
+        'Copenhagen',
+        'train',
+        4,
+      ],
+    ])
+  })
+
+  it('takes the mode I pick, and goes straight there with no stations', async () => {
+    await setStationsCommand(db, tripId, copenhagen, { stations: ' ', mode: 'road' }, atlas(STATIONS))
+
+    expect(legsOf(db, [tripId]).map(leg => [leg.fromName, leg.toName, leg.mode])).toEqual([
+      ['Butjadingen', 'Copenhagen', 'road'],
+    ])
+  })
+
+  it('fails the whole save on a station it can\'t find and keeps the legs there were', async () => {
+    const old = addLeg(db, tripId, {
+      segment: 'arrive',
+      stopId: copenhagen,
+      fromName: 'Butjadingen',
+      fromLat: 53.56,
+      fromLng: 8.3,
+      toName: 'Copenhagen',
+      toLat: 55.68,
+      toLng: 12.57,
+    })
+    const lookup = atlas(STATIONS)
+
+    const error = await setStationsCommand(db, tripId, copenhagen, { stations: 'Bremen Hbf, Hambrug Hbf, Copenhagen H' }, lookup).catch(caught => caught)
+
+    expect(error).toMatchObject({
+      key: 'errors.stationNotFound',
+      params: { name: 'Hambrug Hbf' },
+    })
+    expect(lookup.queries).toEqual(['Bremen Hbf', 'Hambrug Hbf'])
+    expect(legsOf(db, [tripId]).map(leg => leg.id)).toEqual([old.id])
+  })
+
+  it('needs a stop of this trip with a placed stop before it', async () => {
+    const other = createTrip(db, { title: 'Elsewhere', startDate: '2025-01-01' }).id
+    const foreign = addStop(db, other, { name: 'Lisbon', lat: '38.7', lng: '-9.1' }).id
+    const unplaced = addStop(db, tripId, { name: 'Nowhere' }).id
+    const lookup = atlas(STATIONS)
+    const keyOf = (stopId: number, stations = '') => setStationsCommand(db, tripId, stopId, { stations }, lookup).catch(caught => caught.key)
+
+    expect(await keyOf(foreign)).toBe('errors.invalidStop')
+    expect(await keyOf(butjadingen)).toBe('errors.stationsNeedStopBefore')
+    expect(await keyOf(unplaced)).toBe('errors.stationsNeedPlacedStops')
+    expect(await keyOf(copenhagen, Array.from({ length: 21 }, (_, index) => `Station ${index}`).join(','))).toBe('errors.tooManyStations')
+    expect(lookup.queries).toEqual([])
   })
 })
 

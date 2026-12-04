@@ -30,7 +30,7 @@ export async function attempt<Values extends Record<string, string>, Result>(
       ok: false as const,
       failure: fail(400, {
         scope,
-        error: createT(locale)(error.key),
+        error: createT(locale)(error.key, error.params),
         ...values,
       }),
     }

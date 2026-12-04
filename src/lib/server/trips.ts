@@ -1,4 +1,4 @@
-import type { MessageKey } from '#lib/i18n/index.ts'
+import type { MessageKey, Params } from '#lib/i18n/index.ts'
 import type { Db } from './db/client.ts'
 import type { JournalEntry, Stop, Trip } from './db/schema.ts'
 import { and, asc, desc, eq, gt, lt, max } from 'drizzle-orm'
@@ -8,10 +8,13 @@ import { slugify, uniqueSlug } from './slug.ts'
 
 export class ValidationError extends Error {
   readonly key: MessageKey
+  // Filled into the message, for an error that has to say which thing it was
+  readonly params?: Params
 
-  constructor(key: MessageKey) {
+  constructor(key: MessageKey, params?: Params) {
     super(key)
     this.key = key
+    this.params = params
   }
 }
 

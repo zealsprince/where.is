@@ -21,7 +21,8 @@ export interface OverlayOptions {
 interface Strand {
   kind: ThreadKind
   thread: Thread
-  // Only a trip shown in full swings. The rest hang still in the shape a rope would settle to
+  // Only a trip shown in full swings. The rest hang still in the shape a rope would settle to, and an exact leg lies
+  // straight
   rope?: Rope
   still?: ScreenPoint[]
   physics: ReturnType<typeof threadPhysics>
@@ -118,6 +119,14 @@ export function threadOverlay({ target, insert, threads, project, palette: first
 
       const a = project(strand.thread.from, width, height)
       const b = project(strand.thread.to, width, height)
+
+      // The way I actually went, so it lies where it is at any strength
+      if (strand.thread.exact) {
+        strand.rope = undefined
+        strand.still = [a, b]
+        continue
+      }
+
       const chord = distance(a, b)
       strand.physics = threadPhysics(chord)
       if (!swinging(strand)) {

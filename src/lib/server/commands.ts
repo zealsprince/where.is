@@ -4,21 +4,25 @@ import type { Db } from './db/client.ts'
 import type { Photo } from './db/schema.ts'
 import type { DestinationInput } from './destinations.ts'
 import type { HomeInput } from './homes.ts'
+import type { LegInput } from './legs.ts'
 import type { PhotoInput } from './photos.ts'
 import type { PingInput } from './pings.ts'
 import type { Storage } from './storage/client.ts'
 import type { Field, JournalInput, StopInput, TripInput } from './trips.ts'
 import { Buffer } from 'node:buffer'
-import { eq } from 'drizzle-orm'
+import { asc, eq } from 'drizzle-orm'
+import { MODES } from '#lib/look.ts'
+import { MAX_STATIONS, parseStations, stationChain } from '#lib/stations.ts'
 import { addDayTripPin, dayTripBase } from './daytrips.ts'
-import { trips } from './db/schema.ts'
+import { stops, trips } from './db/schema.ts'
 import { createDestination, findDestination, planDestination, updateDestination } from './destinations.ts'
 import { geocode, reverseGeocode } from './geocode.ts'
 import { createHome, updateHome } from './homes.ts'
+import { addLeg, replaceStretch, updateLeg } from './legs.ts'
 import { enqueue, enqueueDestination, enqueuePing, notifyTripPublished } from './notifications.ts'
 import { addPhoto, orderByTakenAt } from './photos.ts'
 import { createPing } from './pings.ts'
-import { addJournalEntry, addStop, createTrip, optional, updateStop, updateTrip, ValidationError } from './trips.ts'
+import { addJournalEntry, addStop, choice, createTrip, optional, updateStop, updateTrip, ValidationError } from './trips.ts'
 
 export interface NotifyOptions {
   // Off for a scripted backfill, so old trips don't email followers
@@ -28,7 +32,11 @@ export interface NotifyOptions {
 export interface GeocodeOptions {
   geocode?: typeof geocode
   reverseGeocode?: typeof reverseGeocode
+  // The wait between lookups in a row, so a batch keeps to Nominatim's one request a second
+  pause?: (ms: number) => Promise<void>
 }
+
+const wait = (ms: number) => new Promise<void>(done => setTimeout(done, ms))
 
 export type PhotoUpload = Pick<File, 'name' | 'type' | 'arrayBuffer'>
 
@@ -107,6 +115,83 @@ export async function addDayTripPinCommand(db: Db, dayTripId: number, input: Pin
     pin: addDayTripPin(db, dayTripId, input),
     geocodeFailed: place === null,
   }
+}
+
+// A leg's ends are looked up by name like a stop, but a leg can't be drawn without both, so an end the map can't find is
+// an error that names it
+async function placeLegEnds(input: LegInput, { geocode: find = geocode, pause = wait }: GeocodeOptions) {
+  let asked = false
+  for (const end of ['from', 'to'] as const) {
+    const at = { lat: input[`${end}Lat`], lng: input[`${end}Lng`] }
+    if (asked && blank(at.lat) && blank(at.lng))
+      await pause(1000)
+
+    const place = await locate(at, input[`${end}Name`], undefined, find)
+    if (place === null) {
+      throw new ValidationError('errors.legPlaceNotFound', {
+        name: String(input[`${end}Name`]).trim(),
+      })
+    }
+
+    asked ||= place !== undefined
+    input[`${end}Lat`] = at.lat
+    input[`${end}Lng`] = at.lng
+  }
+}
+
+export async function addLegCommand(db: Db, tripId: number, input: LegInput, options: GeocodeOptions = {}) {
+  await placeLegEnds(input, options)
+  return addLeg(db, tripId, input)
+}
+
+export async function updateLegCommand(db: Db, id: number, input: LegInput, options: GeocodeOptions = {}) {
+  await placeLegEnds(input, options)
+  return updateLeg(db, id, input)
+}
+
+export interface StationsInput {
+  stations: Field
+  mode?: Field
+}
+
+// The way into a stop as the stations I passed through, each looked up by name and joined into a chain of legs from the
+// stop before. It replaces the legs the way in had. One station the map can't find fails the lot, so a typo never
+// quietly draws a straight line past it
+export async function setStationsCommand(db: Db, tripId: number, stopId: number, input: StationsInput, { geocode: find = geocode, pause = wait }: GeocodeOptions = {}) {
+  const itinerary = db.select().from(stops).where(eq(stops.tripId, tripId)).orderBy(asc(stops.position)).all()
+  const index = itinerary.findIndex(stop => stop.id === stopId)
+  if (index < 0)
+    throw new ValidationError('errors.invalidStop')
+  if (index === 0)
+    throw new ValidationError('errors.stationsNeedStopBefore')
+
+  const before = itinerary[index - 1]
+  const stop = itinerary[index]
+  if (before.lat === null || before.lng === null || stop.lat === null || stop.lng === null)
+    throw new ValidationError('errors.stationsNeedPlacedStops')
+
+  const names = parseStations(input.stations)
+  if (names.length > MAX_STATIONS)
+    throw new ValidationError('errors.tooManyStations', { count: MAX_STATIONS })
+
+  // Checked before the lookups, so a bad mode doesn't cost a second a station first
+  const trip = db.select({ mode: trips.mode }).from(trips).where(eq(trips.id, tripId)).get()
+  const mode = choice(input.mode, MODES, 'errors.invalidMode') ?? stop.arrivedBy ?? trip?.mode ?? null
+
+  const stations = []
+  for (const [count, name] of names.entries()) {
+    if (count)
+      await pause(1000)
+
+    const place = await find(name)
+    if (!place)
+      throw new ValidationError('errors.stationNotFound', { name })
+    stations.push({ name, lat: place.lat, lng: place.lng })
+  }
+
+  const from = { name: before.name, lat: before.lat, lng: before.lng }
+  const to = { name: stop.name, lat: stop.lat, lng: stop.lng }
+  return replaceStretch(db, tripId, 'arrive', stopId, stationChain(from, stations, to, mode))
 }
 
 export function addJournalEntryCommand(db: Db, tripId: number, input: JournalInput, { notify = true }: NotifyOptions = {}) {

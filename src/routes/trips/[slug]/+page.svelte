@@ -21,8 +21,9 @@
   import { dayTripRoutes, stopNumbers } from '#lib/map/bounds.ts'
   import { tiltFor } from '#lib/map/pins.ts'
   import { strung } from '#lib/map/strung.ts'
-  import { buildThreads } from '#lib/map/threads.ts'
+  import { buildThreads, exactStretch } from '#lib/map/threads.ts'
   import { photosByEntry, photoUrl, thumbSize } from '#lib/photos.ts'
+  import { stationsOf } from '#lib/stations.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
@@ -34,6 +35,12 @@
   let editingEntry = $state<number | null>(null)
   // A new entry starts at the stop I asked from, or at none when I asked from the foot of the list
   let addingEntry = $state<{ stopId: number | null } | null>(null)
+  // The legs of one stretch at a time: the way out, the way into a stop, or the way home
+  let openStretch = $state<string | null>(null)
+  let editingLeg = $state<number | null>(null)
+  let addingLeg = $state<string | null>(null)
+  // Stations are looked up a second apart, so a long list keeps the form waiting a while
+  let lookingUp = $state(false)
 
   // A save that went through closes its form, one that didn't keeps it open with the error under it
   const closeOnSave = (close: () => void): SubmitFunction => () => async ({ result, update }) => {
@@ -51,6 +58,28 @@
   const failed = (scope: string) => form?.scope === scope && 'error' in form
     ? form
     : null
+
+  // Saving the stations replaces the legs of the stretch, so whatever leg form was open is stale
+  const saveStations: SubmitFunction = () => {
+    lookingUp = true
+    return async ({ result, update }) => {
+      await update({ reset: false })
+      lookingUp = false
+      if (result.type === 'success') {
+        editingLeg = null
+        addingLeg = null
+      }
+    }
+  }
+
+  // Editing a place's name clears its coordinates, so the old ones don't stay behind under a new name
+  const renamed = (end: 'from' | 'to') => (event: Event & { currentTarget: HTMLInputElement }) => {
+    for (const axis of ['Lat', 'Lng']) {
+      const input = event.currentTarget.form?.elements.namedItem(`${end}${axis}`)
+      if (input instanceof HTMLInputElement)
+        input.value = ''
+    }
+  }
 
   // A save that went through without finding the place on the map, so I know to add the coordinates by hand
   const unplaced = (scope: string) => form?.scope === scope && 'geocodeFailed' in form && form.geocodeFailed
@@ -125,6 +154,15 @@
 
   const placed = $derived(placeEntries(data.entries, data.stops))
 
+  // The stations between two stops have no place in the list, so a way in that went over the ground all along is
+  // the one straight line between their pins
+  const exactInto = $derived(new Set(data.stops.flatMap((stop, index) => {
+    const chain = data.legs.filter(leg => leg.segment === 'arrive' && leg.stopId === stop.id)
+    return exactStretch(chain, stop.arrivedBy ?? data.trip.mode ?? undefined)
+      ? [index]
+      : []
+  })))
+
   // The map's threads, hung from pin to pin down the list. Each end's lat is the stop's place in it, which is how
   // strung finds its pin
   const strings = $derived(buildThreads(data.stops.map((stop, index): Pin => ({
@@ -137,7 +175,94 @@
     color: look.color,
     mode: stop.arrivedBy ?? data.trip.mode ?? undefined,
     base: stop.base,
-  })), []))
+  })), []).map(thread => exactInto.has(thread.to.lat)
+    ? { ...thread, exact: true }
+    : thread))
+
+  type Segment = 'out' | 'arrive' | 'back'
+
+  interface End {
+    name: string
+    lat: number | null
+    lng: number | null
+  }
+
+  // A stretch of legs and what a new leg in it starts from and heads for. The way out starts at home, which the page
+  // has no name for
+  interface Stretch {
+    key: string
+    segment: Segment
+    stopId: number | null
+    start: End | null
+    end: End | null
+    mode: string | null
+  }
+
+  const endOf = ({ name, lat, lng }: End): End => ({ name, lat, lng })
+
+  // The first stop's way in is the way out from home, every other stop's is its own
+  const stretchInto = (index: number): Stretch => {
+    const stop = data.stops[index]
+    return index === 0
+      ? {
+          key: 'out',
+          segment: 'out',
+          stopId: null,
+          start: null,
+          end: endOf(stop),
+          mode: data.trip.mode,
+        }
+      : {
+          key: `arrive-${stop.id}`,
+          segment: 'arrive',
+          stopId: stop.id,
+          start: endOf(data.stops[index - 1]),
+          end: endOf(stop),
+          mode: stop.arrivedBy ?? data.trip.mode,
+        }
+  }
+
+  const wayHome = $derived<Stretch | null>(data.stops.length
+    ? {
+        key: 'back',
+        segment: 'back',
+        stopId: null,
+        start: endOf(data.stops.at(-1)!),
+        end: null,
+        mode: data.trip.mode,
+      }
+    : null)
+
+  const chainOf = ({ segment, stopId }: Stretch) => data.legRows.filter(leg => leg.segment === segment && leg.stopId === stopId)
+
+  // A new leg carries on from the last one, or spans the whole stretch when it's the first
+  function freshLeg(stretch: Stretch) {
+    const last = chainOf(stretch).at(-1)
+    const from = last
+      ? { name: last.toName, lat: last.toLat, lng: last.toLng }
+      : stretch.start
+    const to = last
+      ? null
+      : stretch.end
+
+    return {
+      fromName: from?.name,
+      fromLat: from?.lat,
+      fromLng: from?.lng,
+      toName: to?.name,
+      toLat: to?.lat,
+      toLng: to?.lng,
+      mode: stretch.mode,
+    }
+  }
+
+  function toggleStretch(key: string) {
+    openStretch = openStretch === key
+      ? null
+      : key
+    editingLeg = null
+    addingLeg = null
+  }
 
   let viewing: number | null = $state(null)
 
@@ -364,6 +489,175 @@
     {/if}
   {/snippet}
 
+  {#snippet legFields(values: { fromName?: string | null, fromLat?: string | number | null, fromLng?: string | number | null, toName?: string | null, toLat?: string | number | null, toLng?: string | number | null, mode?: string | null, date?: string | null, label?: string | null })}
+    <div class="row">
+      <label class="grow">
+        {t('admin.trips.fields.fromName')}
+        <input name="fromName" required value={values.fromName ?? ''} oninput={renamed('from')} />
+      </label>
+      <label>
+        {t('admin.trips.fields.lat')}
+        <input name="fromLat" type="number" step="any" min="-90" max="90" value={values.fromLat ?? ''} />
+      </label>
+      <label>
+        {t('admin.trips.fields.lng')}
+        <input name="fromLng" type="number" step="any" min="-180" max="180" value={values.fromLng ?? ''} />
+      </label>
+    </div>
+    <div class="row">
+      <label class="grow">
+        {t('admin.trips.fields.toName')}
+        <input name="toName" required value={values.toName ?? ''} oninput={renamed('to')} />
+      </label>
+      <label>
+        {t('admin.trips.fields.lat')}
+        <input name="toLat" type="number" step="any" min="-90" max="90" value={values.toLat ?? ''} />
+      </label>
+      <label>
+        {t('admin.trips.fields.lng')}
+        <input name="toLng" type="number" step="any" min="-180" max="180" value={values.toLng ?? ''} />
+      </label>
+    </div>
+    <div class="row">
+      <label>
+        {t('admin.trips.fields.mode')}
+        <select name="mode">
+          <option value="" selected={!values.mode}>{t('admin.trips.modeNone')}</option>
+          {#each MODES as option (option)}
+            <option value={option} selected={option === values.mode}>{t(`look.modes.${option}`)}</option>
+          {/each}
+        </select>
+      </label>
+      <label>
+        {t('admin.trips.fields.legDate')}
+        <input name="date" type="date" value={values.date ?? ''} />
+      </label>
+      <label class="grow">
+        {t('admin.trips.fields.legLabel')}
+        <input name="label" value={values.label ?? ''} />
+      </label>
+    </div>
+    <p class="hint">{t('trip.legHint')}</p>
+  {/snippet}
+
+  {#snippet stationsForm(stretch: Stretch, values: { stations?: string | null, mode?: string | null })}
+    {@const scope = `stations-${stretch.stopId}`}
+    <form method="POST" action="?/setStations" class="edit" use:enhance={saveStations}>
+      <input type="hidden" name="stopId" value={stretch.stopId} />
+      <label>
+        {t('trip.stations')}
+        <textarea name="stations" rows="2">{values.stations ?? ''}</textarea>
+      </label>
+      <div class="row">
+        <label>
+          {t('admin.trips.fields.mode')}
+          <select name="mode">
+            {#each MODES as option (option)}
+              <option value={option} selected={option === (values.mode || 'train')}>{t(`look.modes.${option}`)}</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+      <p class="hint">{t('trip.stationsHint', { from: stretch.start?.name ?? '', to: stretch.end?.name ?? '' })}</p>
+      {#if failed(scope)}
+        <p class="error">{failed(scope)?.error}</p>
+      {/if}
+      <div class="actions">
+        <button type="submit" disabled={lookingUp}>
+          {lookingUp
+            ? t('trip.lookingUp')
+            : t('trip.saveStations')}
+        </button>
+      </div>
+    </form>
+  {/snippet}
+
+  <!-- The legs of one stretch, each editable in place, then a new leg and, on the way into a stop, its stations -->
+  {#snippet stretchPanel(stretch: Stretch)}
+    {@const chain = chainOf(stretch)}
+    <div class="stretch">
+      {#if chain.length}
+        <ol class="legs plain-list">
+          {#each chain as leg, legIndex (leg.id)}
+            {@const scope = `leg-${leg.id}`}
+            <li>
+              {#if editingLeg === leg.id}
+                <form method="POST" action="?/updateLeg" class="edit" use:enhance={closeOnSave(() => editingLeg = null)}>
+                  <input type="hidden" name="id" value={leg.id} />
+                  {@render stretchFields(stretch)}
+                  {@render legFields(failed(scope) ?? leg)}
+                  {#if failed(scope)}
+                    <p class="error">{failed(scope)?.error}</p>
+                  {/if}
+                  <div class="actions">
+                    <button type="submit">{t('trip.save')}</button>
+                    <button type="button" onclick={() => editingLeg = null}>{t('trip.cancel')}</button>
+                    <button type="submit" formaction="?/deleteLeg" class="danger" onclick={guardDelete(t('trip.confirmDeleteLeg'))}>{t('trip.deleteLeg')}</button>
+                  </div>
+                </form>
+              {:else}
+                <p class="leg">
+                  {#if leg.mode}
+                    <ModeGlyph mode={leg.mode} label={t(`look.modes.${leg.mode}`)} />
+                  {/if}
+                  {t('trip.legRoute', { from: leg.fromName, to: leg.toName })}{#if leg.label}, {leg.label}{/if}{#if leg.date}, <time class="when" datetime={leg.date}>{formatDate(leg.date)}</time>{/if}
+                </p>
+                <div class="tools">
+                  <button type="button" class="edit-toggle" onclick={() => editingLeg = leg.id}>{t('trip.edit')}</button>
+                  <form method="POST" action="?/moveLeg" use:enhance>
+                    <input type="hidden" name="id" value={leg.id} />
+                    <button type="submit" class="edit-toggle" name="direction" value="up" disabled={legIndex === 0}>{t('trip.earlier')}</button>
+                    <button type="submit" class="edit-toggle" name="direction" value="down" disabled={legIndex === chain.length - 1}>{t('trip.later')}</button>
+                  </form>
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      {:else}
+        <p class="hint">{t('trip.noLegs')}</p>
+      {/if}
+
+      {#if addingLeg === stretch.key}
+        {@const scope = `newLeg-${stretch.key}`}
+        <form method="POST" action="?/addLeg" class="edit" use:enhance={closeOnSave(() => addingLeg = null)}>
+          <input type="hidden" name="stretch" value={stretch.key} />
+          {@render stretchFields(stretch)}
+          {@render legFields(failed(scope) ?? freshLeg(stretch))}
+          {#if failed(scope)}
+            <p class="error">{failed(scope)?.error}</p>
+          {/if}
+          <div class="actions">
+            <button type="submit">{t('trip.save')}</button>
+            <button type="button" onclick={() => addingLeg = null}>{t('trip.cancel')}</button>
+          </div>
+        </form>
+      {:else}
+        <button type="button" class="edit-toggle" onclick={() => addingLeg = stretch.key}>{t('trip.addLeg')}</button>
+      {/if}
+
+      {#if stretch.segment === 'arrive'}
+        {@render stationsForm(stretch, failed(`stations-${stretch.stopId}`) ?? {
+          stations: stationsOf(chain),
+          mode: stretch.mode,
+        })}
+      {/if}
+    </div>
+  {/snippet}
+
+  <!-- Which stretch a leg belongs to. The page never moves a leg from one stretch to another -->
+  {#snippet stretchFields(stretch: Stretch)}
+    <input type="hidden" name="segment" value={stretch.segment} />
+    <input type="hidden" name="stopId" value={stretch.stopId ?? ''} />
+  {/snippet}
+
+  {#snippet stretchToggle(stretch: Stretch, label: string)}
+    {@const count = chainOf(stretch).length}
+    <button type="button" class="edit-toggle" aria-expanded={openStretch === stretch.key} onclick={() => toggleStretch(stretch.key)}>
+      {label}{#if count}&nbsp;({count}){/if}
+    </button>
+  {/snippet}
+
   {#snippet entryCards(entries: typeof data.entries)}
     {#if entries.length}
       <div class="entries">
@@ -510,6 +804,9 @@
                         <button type="submit" class="edit-toggle" name="direction" value="up" disabled={index === 0}>{t('trip.earlier')}</button>
                         <button type="submit" class="edit-toggle" name="direction" value="down" disabled={index === data.stops.length - 1}>{t('trip.later')}</button>
                       </form>
+                      {@render stretchToggle(stretchInto(index), index === 0
+                        ? t('trip.wayOut')
+                        : t('trip.wayHere'))}
                     </div>
                   {/if}
                   {#each data.dayTrips[stop.id] ?? [] as dayTrip (dayTrip.id)}
@@ -528,6 +825,10 @@
                     </div>
                   {/each}
                 </div>
+              {/if}
+
+              {#if data.owner && openStretch === stretchInto(index).key}
+                {@render stretchPanel(stretchInto(index))}
               {/if}
 
               {@render entryCards(placed.byStop.get(stop.id) ?? [])}
@@ -566,6 +867,12 @@
           <button type="button" class="edit-toggle" onclick={() => addingStop = true}>{t('trip.addStop')}</button>
         {/if}
         {@render addEntry(null, data.trip.startDate, t('trip.addEntry'))}
+        {#if wayHome}
+          {@render stretchToggle(wayHome, t('trip.wayBack'))}
+          {#if openStretch === wayHome.key}
+            {@render stretchPanel(wayHome)}
+          {/if}
+        {/if}
         {#if unplaced('newStop')}
           <p class="hint" role="status">{t('admin.trips.geocodeFailed')}</p>
         {/if}
@@ -782,6 +1089,44 @@
       display: flex;
       gap: 0.4rem;
     }
+  }
+
+  // The legs of a stretch under the stop they lead into, set off like a day trip but in the line colour
+  .stretch {
+    display: grid;
+    gap: 0.6rem;
+    justify-items: start;
+    margin: 0.75rem 0 0;
+    padding-left: 0.75rem;
+    border-left: 2px dashed var(--line);
+
+    > .edit,
+    > .legs {
+      justify-self: stretch;
+      margin: 0;
+    }
+
+    .hint {
+      margin: 0;
+    }
+  }
+
+  .adds > .stretch {
+    flex-basis: 100%;
+  }
+
+  .legs {
+    display: grid;
+    gap: 0.5rem;
+
+    .tools {
+      margin: 0.15rem 0 0;
+    }
+  }
+
+  .leg {
+    margin: 0;
+    font-size: 0.95rem;
   }
 
   // Entries that don't sit under any stop, before the first or with nothing to place them by

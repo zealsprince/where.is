@@ -85,6 +85,27 @@ export function addLeg(db: Db, tripId: number, input: LegInput): Leg {
   })
 }
 
+export type LegEnds = Omit<LegInput, 'segment' | 'stopId'>
+
+// Puts these legs in place of everything the stretch had. Each is checked first, so a bad one leaves the old legs be
+export function replaceStretch(db: Db, tripId: number, segment: Segment, stopId: number | null, chain: readonly LegEnds[]): Leg[] {
+  const values = chain.map(ends => legValues(db, tripId, { ...ends, segment, stopId: stopId ?? undefined }))
+  const where = stretch({
+    tripId,
+    segment,
+    stopId: segment === 'arrive'
+      ? stopId
+      : null,
+  })
+
+  return db.transaction((tx) => {
+    tx.delete(legs).where(where).run()
+    const added = values.map((value, index) => tx.insert(legs).values({ ...value, tripId, position: index + 1 }).returning().get())
+    touch(tx, tripId)
+    return added
+  })
+}
+
 // Moving a leg to another stretch puts it at the end of that one
 export function updateLeg(db: Db, id: number, input: LegInput): Leg | undefined {
   const current = db.select().from(legs).where(eq(legs.id, id)).get()
@@ -147,6 +168,10 @@ export function moveLeg(db: Db, id: number, direction: 'up' | 'down') {
     touch(tx, leg.tripId)
     return true
   })
+}
+
+export function legInTrip(db: Db, id: number, tripId: number) {
+  return Boolean(db.select({ id: legs.id }).from(legs).where(and(eq(legs.id, id), eq(legs.tripId, tripId))).get())
 }
 
 export function legsOf(db: Db, tripIds: readonly number[]): Leg[] {

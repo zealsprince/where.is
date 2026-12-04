@@ -6,14 +6,14 @@ import { error, fail, redirect } from '@sveltejs/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
-import { STOP_FIELDS } from '#lib/server/api.ts'
-import { addJournalEntryCommand, addStopCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
+import { LEG_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
+import { addJournalEntryCommand, addLegCommand, addStopCommand, setStationsCommand, updateLegCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip, stopInTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 import { listHomes, placedHome } from '#lib/server/homes.ts'
-import { drawableLeg, legsOf } from '#lib/server/legs.ts'
+import { deleteLeg, drawableLeg, legInTrip, legsOf, moveLeg } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
 import { assignEntryPhotos, photosForTrip } from '#lib/server/photos.ts'
 import { visiblePings } from '#lib/server/pings.ts'
@@ -56,6 +56,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
     .all()
 
   const owner = locals.user?.role === 'owner'
+  const legs = legsOf(db, [trip.id])
   const itinerary = db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position)).all()
   const now = new Date()
   const day = today(now)
@@ -83,9 +84,13 @@ export const load: PageServerLoad = ({ params, locals }) => {
     checkIns: visiblePings(db, locals.user, { tripId: trip.id }),
     now: now.toISOString(),
     follow: followFor(locals.user, trip.id),
-    legs: legsOf(db, [trip.id])
+    legs: legs
       .filter(leg => locals.user || leg.segment === 'arrive')
       .map(drawableLeg),
+    // Every leg in full, names and labels and all, only for me to edit
+    legRows: owner
+      ? legs
+      : [],
     // Where it left from and came back to, for the dashed legs. Home only ever goes to signed-in readers
     home: locals.user
       ? tripHome(trip, day)
@@ -235,6 +240,60 @@ export const actions: Actions = {
     const id = Number(form.get('id'))
     if (stopInTrip(db, id, trip.id))
       deleteStop(db, id)
+  },
+  addLeg: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const scope = `newLeg-${form.get('stretch')}`
+    const values = fields(form, LEG_FIELDS)
+    const added = await attempt(locals.locale, scope, values, () => addLegCommand(db, trip.id, values))
+    if (!added.ok)
+      return added.failure
+    return { scope, saved: true }
+  },
+  updateLeg: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    const scope = `leg-${form.get('id')}`
+    if (!legInTrip(db, id, trip.id)) {
+      return fail(404, {
+        scope,
+        error: createT(locals.locale)('errors.legNotFound'),
+      })
+    }
+
+    const values = fields(form, LEG_FIELDS)
+    const updated = await attempt(locals.locale, scope, values, () => updateLegCommand(db, id, values))
+    if (!updated.ok)
+      return updated.failure
+    return { scope, saved: true }
+  },
+  moveLeg: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    const direction = form.get('direction')
+    if (legInTrip(db, id, trip.id) && (direction === 'up' || direction === 'down'))
+      moveLeg(db, id, direction)
+  },
+  deleteLeg: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    if (legInTrip(db, id, trip.id))
+      deleteLeg(db, id)
+  },
+  setStations: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const stopId = Number(form.get('stopId'))
+    const scope = `stations-${form.get('stopId')}`
+    const values = fields(form, ['stations', 'mode'] as const)
+    const saved = await attempt(locals.locale, scope, values, () => setStationsCommand(db, trip.id, stopId, values))
+    if (!saved.ok)
+      return saved.failure
+    return { scope, saved: true }
   },
   follow: ({ params, locals }) => {
     const user = guest(locals)

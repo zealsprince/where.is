@@ -132,7 +132,7 @@ export function endpoint<Event>(handler: (event: Event) => Response | Promise<Re
       if (caught instanceof ValidationError) {
         return json({
           error: caught.key,
-          message: t(caught.key),
+          message: t(caught.key, caught.params),
         }, { status: 400 })
       }
 

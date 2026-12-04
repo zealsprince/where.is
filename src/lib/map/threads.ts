@@ -17,6 +17,8 @@ export interface Thread {
   color?: string
   // How the leg went. Left out it hangs as a plain string, the way a flight always has
   mode?: Mode
+  // A leg I went over the ground, so it's the path itself: drawn still and straight, with no swing and no sag
+  exact?: boolean
 }
 
 export interface DrawnThread {
@@ -49,7 +51,7 @@ export interface TripHome {
   mode?: Mode
 }
 
-type Waypoint = Point & { mode?: Mode }
+type Waypoint = Point & { mode?: Mode, exact?: boolean }
 
 // One stretch of how I actually travelled, drawn in place of the straight line it stands for
 export interface TripLeg {
@@ -60,6 +62,16 @@ export interface TripLeg {
   from: Point
   to: Point
   mode?: Mode
+}
+
+const GROUND: readonly Mode[] = ['train', 'road', 'ship']
+
+// A flight's legs only say where it took off and landed, so they keep hanging like string. The rest are the real way
+export const overGround = (mode: Mode | undefined) => mode !== undefined && GROUND.includes(mode)
+
+// A stretch all of whose legs went over the ground. The timeline draws a stretch as one line, so it's exact only then
+export function exactStretch(chain: readonly Pick<TripLeg, 'mode'>[], fallback?: Mode) {
+  return chain.length > 0 && chain.every(leg => overGround(leg.mode ?? fallback))
 }
 
 // Past this many kilometres between home and where the legs start, a dashed line closes the gap. Closer than that the
@@ -92,6 +104,9 @@ export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRo
           ...to.mode
             ? { mode: to.mode }
             : {},
+          ...to.exact
+            ? { exact: true }
+            : {},
         })
       }
     }
@@ -101,9 +116,14 @@ export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRo
     legs.filter(leg => leg.tripId === tripId && leg.segment === segment && leg.stopId === stopId)
   const along = (kind: ThreadKind, chain: readonly TripLeg[], trip: Pick<Thread, 'tripId' | 'color'>, fallback?: Mode) => {
     for (const leg of chain) {
+      const mode = leg.mode ?? fallback
       add(kind, [
         leg.from,
-        { ...leg.to, mode: leg.mode ?? fallback },
+        {
+          ...leg.to,
+          mode,
+          exact: overGround(mode),
+        },
       ], trip)
     }
   }

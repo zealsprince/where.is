@@ -1,7 +1,7 @@
 import type { Rope } from './rope.ts'
 import { describe, expect, it } from 'vitest'
 import { createRope, restingShape } from './rope.ts'
-import { buildThreads, drawThreads, STEP_DT, threadPhysics } from './threads.ts'
+import { buildThreads, drawThreads, exactStretch, STEP_DT, threadPhysics } from './threads.ts'
 
 function stop(id: number, position: number, lat: number, lng: number, tripId = 1) {
   return {
@@ -85,6 +85,82 @@ describe('buildThreads with legs', () => {
     ], [])
 
     expect(threads.filter(thread => thread.kind === 'home')).toHaveLength(1)
+  })
+
+  it('makes a leg over the ground exact and leaves a flight, a gap and a plain line hanging', () => {
+    const threads = buildThreads([
+      butjadingen,
+      { ...copenhagen, mode: 'train' as const },
+      stop(3, 3, 59.33, 18.07),
+    ], [], [
+      { tripId: 1, from: calgary, to: null },
+    ], [
+      {
+        tripId: 1,
+        segment: 'out',
+        stopId: null,
+        from: { lat: 51.1, lng: -114.0 },
+        to: frankfurt,
+        mode: 'flight',
+      },
+      {
+        tripId: 1,
+        segment: 'out',
+        stopId: null,
+        from: frankfurt,
+        to: bremen,
+        mode: 'train',
+      },
+      {
+        tripId: 1,
+        segment: 'arrive',
+        stopId: 2,
+        from: { lat: 53.56, lng: 8.3 },
+        to: { lat: 53.55, lng: 10 },
+      },
+      {
+        tripId: 1,
+        segment: 'arrive',
+        stopId: 2,
+        from: { lat: 53.55, lng: 10 },
+        to: { lat: 55.68, lng: 12.57 },
+        mode: 'ship',
+      },
+    ])
+
+    // The second arrive leg has no mode of its own and takes the stop's train. Bremen to Butjadingen is the gap closer,
+    // and Copenhagen to Stockholm has no legs at all
+    expect(threads.map(({ kind, to, exact }) => [kind, to.lat, exact ?? false])).toEqual([
+      ['route', 53.55, true],
+      ['route', 55.68, true],
+      ['route', 59.33, false],
+      ['home', 50.11, false],
+      ['home', 53.08, true],
+      ['home', 53.56, false],
+    ])
+  })
+})
+
+describe('exactStretch', () => {
+  it('holds only for a stretch with legs that all went over the ground', () => {
+    expect(exactStretch([
+      { mode: 'train' },
+      { mode: 'road' },
+      { mode: 'ship' },
+    ])).toBe(true)
+    expect(exactStretch([
+      { mode: 'train' },
+      {},
+    ], 'train')).toBe(true)
+    expect(exactStretch([
+      { mode: 'train' },
+      { mode: 'flight' },
+    ])).toBe(false)
+    expect(exactStretch([
+      { mode: 'train' },
+      {},
+    ])).toBe(false)
+    expect(exactStretch([], 'train')).toBe(false)
   })
 })
 

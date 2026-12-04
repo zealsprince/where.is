@@ -2,7 +2,7 @@ import type { MessageKey } from '#lib/i18n/index.ts'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
-import { addLeg, deleteLeg, legsOf, moveLeg, updateLeg } from './legs.ts'
+import { addLeg, deleteLeg, legInTrip, legsOf, moveLeg, replaceStretch, updateLeg } from './legs.ts'
 import { addStop, createTrip, deleteStop, deleteTrip, ValidationError } from './trips.ts'
 
 let db: ReturnType<typeof createDb>
@@ -112,6 +112,82 @@ describe('legs', () => {
 
     deleteTrip(db, trip.id)
     expect(legsOf(db, [trip.id])).toEqual([])
+  })
+})
+
+describe('replaceStretch', () => {
+  const ends = (from: typeof CALGARY, to: typeof CALGARY) => {
+    const { segment: _, ...rest } = leg('arrive', from, to, { mode: 'train' })
+    return rest
+  }
+
+  it('puts a new chain in place of the stretch and leaves the others alone', () => {
+    const trip = createTrip(db, { title: 'Europe', startDate: '2025-10-18' })
+    const stop = addStop(db, trip.id, { name: 'Prague' })
+    const other = addStop(db, trip.id, { name: 'Vienna' })
+    addLeg(db, trip.id, leg('arrive', CALGARY, FRANKFURT, { stopId: stop.id }))
+    const kept = addLeg(db, trip.id, leg('arrive', BREMEN, FRANKFURT, { stopId: other.id }))
+    const out = addLeg(db, trip.id, leg('out', CALGARY, BREMEN))
+
+    const chain = replaceStretch(db, trip.id, 'arrive', stop.id, [
+      ends(BREMEN, FRANKFURT),
+      ends(FRANKFURT, CALGARY),
+    ])
+
+    expect(chain.map(row => [
+      row.fromName,
+      row.toName,
+      row.position,
+      row.mode,
+      row.stopId,
+    ])).toEqual([
+      [
+        'Bremen',
+        'Frankfurt',
+        1,
+        'train',
+        stop.id,
+      ],
+      [
+        'Frankfurt',
+        'Calgary',
+        2,
+        'train',
+        stop.id,
+      ],
+    ])
+    expect(legsOf(db, [trip.id]).map(row => row.id).sort()).toEqual([
+      kept.id,
+      out.id,
+      ...chain.map(row => row.id),
+    ].sort())
+  })
+
+  it('keeps the old legs when one of the new ones won\'t do', () => {
+    const trip = createTrip(db, { title: 'Europe', startDate: '2025-10-18' })
+    const stop = addStop(db, trip.id, { name: 'Prague' })
+    const old = addLeg(db, trip.id, leg('arrive', CALGARY, FRANKFURT, { stopId: stop.id }))
+
+    expectInvalid(() => replaceStretch(db, trip.id, 'arrive', stop.id, [
+      ends(BREMEN, FRANKFURT),
+      {
+        ...ends(FRANKFURT, CALGARY),
+        toLat: 200,
+      },
+    ]), 'errors.invalidCoordinates')
+    expect(legsOf(db, [trip.id]).map(row => row.id)).toEqual([old.id])
+  })
+})
+
+describe('legInTrip', () => {
+  it('knows a leg only on its own trip', () => {
+    const trip = createTrip(db, { title: 'Europe', startDate: '2025-10-18' })
+    const other = createTrip(db, { title: 'Elsewhere', startDate: '2025-01-01' })
+    const mine = addLeg(db, trip.id, leg('out', CALGARY, BREMEN))
+
+    expect(legInTrip(db, mine.id, trip.id)).toBe(true)
+    expect(legInTrip(db, mine.id, other.id)).toBe(false)
+    expect(legInTrip(db, mine.id + 1, trip.id)).toBe(false)
   })
 })
 
