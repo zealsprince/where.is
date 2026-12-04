@@ -77,6 +77,8 @@ export const de: Messages = {
     stops: 'Stationen',
     noStops: 'Noch keine Stationen.',
     photos: 'Fotos',
+    allPhotos: 'Alle {count} Fotos zeigen',
+    fewerPhotos: 'Weniger Fotos zeigen',
     checkIns: 'Check-ins',
     here: 'Gerade hier',
     wayOut: 'Der Hinweg',

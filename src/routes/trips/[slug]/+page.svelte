@@ -152,6 +152,27 @@
 
   const routes = $derived(dayTripRoutes(data.dayTrips))
 
+  // ── Gallery ──
+
+  // Two full rows to start with. How many fit across is read off the grid itself, since that depends on the window
+  const ROWS = 2
+  let columns = $state(6)
+  let allPhotos = $state(false)
+  const shownPhotos = $derived(allPhotos
+    ? data.photos
+    : data.photos.slice(0, columns * ROWS))
+
+  const countColumns: Attachment<HTMLElement> = (grid) => {
+    const observer = new ResizeObserver(() => {
+      columns = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length || 1
+    })
+    observer.observe(grid)
+    return () => observer.disconnect()
+  }
+
+  // The same choices as the admin's, an empty one leaving the photo to the trip's visibility
+  const photoVisibilities = ['guests', 'private'] as const
+
   const placed = $derived(placeEntries(data.entries, data.stops))
 
   // The stations between two stops have no place in the list, so a way in that went over the ground all along is
@@ -909,21 +930,43 @@
   {/if}
 
   {#if data.photos.length}
-    <section>
+    <section class="gallery">
       <h2>{t('trip.photos')}</h2>
-      <div class="photos">
-        {#each data.photos as photo, index (photo.id)}
+      <div class="photos" {@attach countColumns}>
+        {#each shownPhotos as photo, index (photo.id)}
           {@const size = thumbSize(photo)}
-          <figure title={photo.stopName ?? undefined}>
+          <figure title={photo.stopName ?? undefined} class:held={data.owner && photo.visibility}>
             <a href={photoUrl(photo.id, 'large')} onclick={event => view(event, index)}>
               <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width={size.width} height={size.height} />
             </a>
             {#if photo.caption}
               <figcaption>{photo.caption}</figcaption>
             {/if}
+            {#if data.owner}
+              <!-- Saves as soon as it's picked. Without scripts the button does it -->
+              <form method="POST" action="?/photoVisibility" class="seen" use:enhance={() => async ({ update }) => update({ reset: false })}>
+                <input type="hidden" name="id" value={photo.id} />
+                <select name="visibility" aria-label={t('admin.trips.fields.photoVisibility')} onchange={event => event.currentTarget.form?.requestSubmit()}>
+                  <option value="" selected={!photo.visibility}>{t('admin.trips.photoVisibility.all')}</option>
+                  {#each photoVisibilities as visibility (visibility)}
+                    <option value={visibility} selected={photo.visibility === visibility}>{t(`admin.trips.photoVisibility.${visibility}`)}</option>
+                  {/each}
+                </select>
+                <noscript><button type="submit" class="edit-toggle">{t('trip.save')}</button></noscript>
+              </form>
+            {/if}
           </figure>
         {/each}
       </div>
+      {#if data.photos.length > columns * ROWS}
+        <button type="button" class="all-photos" aria-expanded={allPhotos} onclick={() => allPhotos = !allPhotos}>
+          {allPhotos
+            ? t('trip.fewerPhotos')
+            : t('trip.allPhotos', {
+                count: String(data.photos.length),
+              })}
+        </button>
+      {/if}
     </section>
 
     <PhotoViewer photos={data.photos} bind:index={viewing} />
@@ -952,18 +995,23 @@
     font-size: 0.95rem;
   }
 
-  // The map runs nearly the window's width and everything else keeps the page's measure. The dialog is the photo viewer,
-  // which sizes itself
+  // The map and the gallery run nearly the window's width and everything else keeps the page's measure. The dialog is
+  // the photo viewer, which sizes itself
   main.page.wide {
     // The site's red, held here before the itinerary turns --stamp into the trip's ink
     --error: var(--stamp);
 
     max-width: none;
 
-    > :global(:not(.map-wrap, dialog)) {
+    > :global(:not(.map-wrap, .gallery, dialog)) {
       max-width: 60rem;
       margin-inline: auto;
     }
+  }
+
+  // The same strip either side as the map's
+  .gallery {
+    margin-inline: clamp(0rem, 4vw - 1rem, 2rem);
   }
 
   // Short of the window's edges, so there's always a strip beside the map to scroll the page by. The map takes the wheel
@@ -1430,5 +1478,45 @@
 
   figure:not(:has(figcaption)) {
     padding-bottom: 0.5rem;
+  }
+
+  // A photo held back from some readers, so I can tell at a glance which ones aren't shown to everyone
+  figure.held {
+    border-style: dashed;
+    border-color: var(--ink-soft);
+  }
+
+  .seen {
+    padding: 0 0 0.45rem;
+
+    select {
+      width: 100%;
+      padding: 0.15rem 0.25rem;
+      border: 1px dashed var(--line);
+      border-radius: 4px;
+      background: none;
+      color: var(--ink-soft);
+      font-family: var(--font-type);
+      font-size: 0.75rem;
+    }
+  }
+
+  .all-photos {
+    display: block;
+    margin: 1.5rem auto 0;
+    padding: 0.45rem 1.1rem;
+    border: 1.5px dashed var(--line);
+    border-radius: var(--radius);
+    background: none;
+    color: var(--ink-soft);
+    font-family: var(--font-type);
+    font-size: 0.95rem;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--paper-light);
+      color: var(--ink);
+    }
   }
 </style>

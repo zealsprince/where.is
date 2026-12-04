@@ -10,12 +10,12 @@ import { LEG_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
 import { addJournalEntryCommand, addLegCommand, addStopCommand, setStationsCommand, updateLegCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip, stopInTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
-import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
+import { journalEntries, photos, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 import { listHomes, placedHome } from '#lib/server/homes.ts'
 import { deleteLeg, drawableLeg, legInTrip, legsOf, moveLeg } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
-import { assignEntryPhotos, photosForTrip } from '#lib/server/photos.ts'
+import { assignEntryPhotos, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { visiblePings } from '#lib/server/pings.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
@@ -293,6 +293,31 @@ export const actions: Actions = {
     const saved = await attempt(locals.locale, scope, values, () => setStationsCommand(db, trip.id, stopId, values))
     if (!saved.ok)
       return saved.failure
+    return { scope, saved: true }
+  },
+  // Only who can see the photo changes. updatePhoto sets every field, so the caption, stop and entry go back as they were
+  photoVisibility: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    const scope = `photo-${form.get('id')}`
+    const photo = db.select().from(photos).where(and(eq(photos.id, id), eq(photos.tripId, trip.id))).get()
+    if (!photo) {
+      return fail(404, {
+        scope,
+        error: createT(locals.locale)('errors.photoNotFound'),
+      })
+    }
+
+    const values = fields(form, ['visibility'] as const)
+    const updated = await attempt(locals.locale, scope, values, () => updatePhoto(db, photo.id, {
+      caption: photo.caption,
+      stopId: photo.stopId,
+      entryId: photo.entryId,
+      visibility: values.visibility,
+    }))
+    if (!updated.ok)
+      return updated.failure
     return { scope, saved: true }
   },
   follow: ({ params, locals }) => {

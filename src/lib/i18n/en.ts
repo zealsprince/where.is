@@ -75,6 +75,8 @@ export const en = {
     stops: 'Stops',
     noStops: 'No stops yet.',
     photos: 'Photos',
+    allPhotos: 'Show all {count} photos',
+    fewerPhotos: 'Show fewer photos',
     checkIns: 'Check-ins',
     here: 'Here now',
     wayOut: 'The way out',
