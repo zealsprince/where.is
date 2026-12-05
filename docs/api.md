@@ -24,7 +24,7 @@ Dates are `YYYY-MM-DD`. `visibility` is `public`, `guests` or `private` and defa
 
 A trip's `ink` is `red`, `navy`, `green`, `plum`, `teal`, `ochre` or `sepia`, and its `stamp` is `entry`, `round`, `oval`, `box`, `hex`, `octagon`, `ticket`, `arch` or `scallop`. They colour the trip's stamps, pins and string and shape its passport stamp. Left out or `null`, the site picks both from the trip's id.
 
-A trip's `mode` is `flight`, `train`, `road` or `ship`: how I got there. It marks the passport stamp and styles every leg of the string. A stop's `arrivedBy` takes the same values and overrides the trip's mode for the leg into that stop. Both are optional. A stop with `base` set to true is somewhere the trip ran from: it's on the map without a number.
+A trip's `mode` is `flight`, `train`, `road`, `ship` or `hike`: how I got there. It marks the passport stamp and styles every leg of the string. A leg by `road` follows the roads, and one by `hike` the trails. A stop's `arrivedBy` takes the same values and overrides the trip's mode for the leg into that stop. Both are optional. A stop with `base` set to true is somewhere the trip ran from: it's on the map without a number.
 
 Path ids are positive integers. Anything else is a 404.
 

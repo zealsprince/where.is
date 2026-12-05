@@ -30,6 +30,19 @@ function line(coordinates: LngLat[]) {
 }
 
 describe('route', () => {
+  it('asks for the trails when I went on foot', async () => {
+    const { calls, fetchFn } = stub(line([
+      [-116.91, 49.91],
+      [-117.2, 50.0],
+    ]))
+    await route([
+      [-116.91, 49.91],
+      [-117.2, 50.0],
+    ], { fetchFn, key: 'secret', profile: 'foot-hiking' })
+
+    expect(calls[0].url).toBe('https://api.heigit.org/openrouteservice/v2/directions/foot-hiking/geojson')
+  })
+
   it('asks for the way by car through every point, with the key', async () => {
     const { calls, fetchFn } = stub(line([
       [-114.07, 51.05],

@@ -31,11 +31,34 @@ export const STAMP_SHAPES = [
 export type StampShape = typeof STAMP_SHAPES[number]
 
 // How I got there. A trip's mode marks its stamp and is the way every leg went unless a stop says otherwise
-export const MODES = ['flight', 'train', 'road', 'ship'] as const
+export const MODES = [
+  'flight',
+  'train',
+  'road',
+  'ship',
+  'hike',
+] as const
 
 export type Mode = typeof MODES[number]
 
 export const isMode = (value: unknown): value is Mode => MODES.includes(value as Mode)
+
+// The ways the routing service can follow, and how it follows each: roads by car, trails on foot. The rest draw
+// straight between their stations
+export const PROFILES = {
+  road: 'driving-car',
+  hike: 'foot-hiking',
+} as const satisfies Partial<Record<Mode, string>>
+
+export type Profile = typeof PROFILES[keyof typeof PROFILES]
+
+export const ROUTED = Object.keys(PROFILES) as readonly Mode[]
+
+export function profileOf(mode: Mode | null | undefined): Profile | null {
+  return mode && mode in PROFILES
+    ? PROFILES[mode as keyof typeof PROFILES]
+    : null
+}
 
 // What cancels a date stamp, and the border the date is struck in. Nobody picks these: they come from an id, so a
 // row of cards doesn't wear the same mark all the way down

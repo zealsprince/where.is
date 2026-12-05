@@ -69,7 +69,7 @@ export interface TripLeg {
   path?: readonly Point[]
 }
 
-const GROUND: readonly Mode[] = ['train', 'road', 'ship']
+const GROUND: readonly Mode[] = ['train', 'road', 'ship', 'hike']
 
 // A flight's legs only say where it took off and landed, so they keep hanging like string. The rest are the real way
 export const overGround = (mode: Mode | undefined) => mode !== undefined && GROUND.includes(mode)
@@ -454,6 +454,8 @@ function stretches(steps: readonly Step[]): Step[][] {
 }
 
 const SLEEPER_GAP = 7
+// How far apart the dots on a trail sit, in screen pixels
+const TRAIL_GAP = 4.5
 const SLEEPER_HALF = 2.6
 const WAVE_LENGTH = 10
 const WAVE_HEIGHT = 1.6
@@ -492,6 +494,18 @@ function strokeRoute(ctx: CanvasRenderingContext2D, points: readonly ScreenPoint
         ctx.stroke()
         ctx.strokeStyle = ink
       }
+      ctx.lineWidth = width
+      break
+    }
+
+    case 'hike': {
+      // Dots close together, the way a footpath is marked on a walking map
+      const width = ctx.lineWidth
+      ctx.lineWidth = width + 1.2
+      ctx.setLineDash([0.1, TRAIL_GAP])
+      traceVisible(ctx, points, view)
+      ctx.stroke()
+      ctx.setLineDash([])
       ctx.lineWidth = width
       break
     }

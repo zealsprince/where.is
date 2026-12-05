@@ -1,3 +1,4 @@
+import type { Profile } from '#lib/look.ts'
 import type { LngLat } from './legs.ts'
 import { ORS_API_KEY } from '$app/env/private'
 
@@ -13,25 +14,27 @@ const TOLERANCE = 0.0002
 export interface RouteOptions {
   fetchFn?: typeof fetch
   key?: string
+  // By car along the roads, or on foot along the trails
+  profile?: Profile
 }
 
-// The way by car through the points in order, or null without a key or on any failure, so a leg draws straight
-// instead. One request per saved leg, well inside the free plan's daily allowance
-export async function route(points: readonly LngLat[], { fetchFn = fetch, key = ORS_API_KEY }: RouteOptions = {}): Promise<LngLat[] | null> {
+// The way through the points in order, or null without a key or on any failure, so a leg draws straight instead. One
+// request per saved leg, well inside the free plan's daily allowance
+export async function route(points: readonly LngLat[], { fetchFn = fetch, key = ORS_API_KEY, profile = 'driving-car' }: RouteOptions = {}): Promise<LngLat[] | null> {
   if (!key || points.length < 2 || points.length > MAX_WAYPOINTS)
     return null
 
   try {
     // api.openrouteservice.org, still in a lot of ORS docs, answers 410 Gone since 2026-11-24. The same keys work here
-    const response = await fetchFn('https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson', {
+    const response = await fetchFn(`https://api.heigit.org/openrouteservice/v2/directions/${profile}/geojson`, {
       method: 'POST',
       headers: {
         'Authorization': key,
         'Content-Type': 'application/json',
         'Accept': 'application/geo+json',
       },
-      // Each point snaps to the nearest road however far off it is. ORS only looks 350 m by default, and a bend dropped
-      // in the mountains or a town's centre past that made the whole request fail
+      // Each point snaps to the nearest road or trail however far off it is. ORS only looks 350 m by default, and a bend
+      // dropped in the mountains or a town's centre past that made the whole request fail
       body: JSON.stringify({
         coordinates: points,
         radiuses: points.map(() => -1),

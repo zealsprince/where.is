@@ -42,6 +42,11 @@
     <circle cx="7.5" cy="15.5" r="2" fill="var(--paper, #f3ead8)" />
     <circle cx="16.5" cy="15.5" r="2" fill="var(--paper, #f3ead8)" />
     <path d="M2 20.5H5M9.5 20.5H14.5M19 20.5H22" />
+  {:else if mode === 'hike'}
+    <circle cx="13" cy="3.8" r="2" />
+    <path d="M12.2 7.5L10.6 13.5L8.2 17.5L7.2 22M10.6 13.5L13.6 17L14.2 22" />
+    <path d="M9.8 7.6L7 8.4L6.4 13L9.6 13.4" />
+    <path d="M11.8 9L15 11.2M16.2 9L18.4 22" />
   {:else}
     <path d="M3 13H21L18.5 18H5.5Z" />
     <rect x="7" y="9" width="9" height="4" />

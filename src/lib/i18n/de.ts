@@ -95,7 +95,7 @@ export const de: Messages = {
     notStored: 'Noch keine Abschnitte, also eine gerade Linie.',
     routeIt: 'Weg finden',
     onMap: 'Auf der Karte',
-    routeHint: 'Zieh an einem Abschnitt, um eine Straße irgendwo durchzuführen oder bei einem Zug einen Halt zu setzen. Zieh einen Ort, um ihn zu verschieben, ein Doppelklick nimmt ihn heraus.',
+    routeHint: 'Zieh an einem Abschnitt, um eine Straße oder einen Weg irgendwo durchzuführen oder bei einem Zug einen Halt zu setzen. Zieh einen Ort, um ihn zu verschieben, ein Doppelklick nimmt ihn heraus.',
     routeHintUnplaced: 'Gib jedem Ort in der Liste einen Namen, dann erscheint er hier.',
     routing: 'Suche die Straßen',
     straighten: 'Begradigen',
@@ -118,6 +118,7 @@ export const de: Messages = {
       train: 'Mit dem Zug',
       road: 'Roadtrip',
       ship: 'Mit dem Schiff',
+      hike: 'Zu Fuß',
     },
     stamps: {
       entry: 'Einreisestempel',

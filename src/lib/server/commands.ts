@@ -12,7 +12,7 @@ import type { Storage } from './storage/client.ts'
 import type { Field, JournalInput, StopInput, TripInput } from './trips.ts'
 import { Buffer } from 'node:buffer'
 import { asc, eq } from 'drizzle-orm'
-import { MODES } from '#lib/look.ts'
+import { MODES, profileOf } from '#lib/look.ts'
 import { ladderChain, MAX_STATIONS } from '#lib/stations.ts'
 import { addDayTripPin, dayTripBase } from './daytrips.ts'
 import { legs, stops, trips } from './db/schema.ts'
@@ -145,15 +145,16 @@ export interface RoutingOptions {
   route?: typeof route
 }
 
-// A leg by road follows the roads from its start through any points I dragged it through to its end. Anything else, or
-// a road the service can't find a way along, has no path and draws straight between its ends
+// A leg by road follows the roads, and one on foot the trails, from its start through any points I dragged it through
+// to its end. Anything else, or a way the service can't find, has no path and draws straight between its ends
 export async function routeLeg(db: Db, leg: Leg, { route: find = route }: RoutingOptions = {}) {
-  const path = legMode(db, leg) === 'road'
+  const profile = profileOf(legMode(db, leg))
+  const path = profile
     ? await find([
         [leg.fromLng, leg.fromLat],
         ...leg.via ?? [],
         [leg.toLng, leg.toLat],
-      ])
+      ], { profile })
     : null
 
   return setLegRoute(db, leg.id, { path }) ?? leg

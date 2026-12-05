@@ -93,7 +93,7 @@ export const en = {
     notStored: 'No legs yet, so it\'s drawn as a straight line.',
     routeIt: 'Route it',
     onMap: 'On the map',
-    routeHint: 'Pull a leg to bend a road through somewhere, or to drop a station on a train. Drag a place to move it, double-click to take it out.',
+    routeHint: 'Pull a leg to bend a road or trail through somewhere, or to drop a station on a train. Drag a place to move it, double-click to take it out.',
     routeHintUnplaced: 'Give every place a name in the list and it shows up here.',
     routing: 'Finding the roads',
     straighten: 'Straighten',
@@ -116,6 +116,7 @@ export const en = {
       train: 'By train',
       road: 'Road trip',
       ship: 'By ship',
+      hike: 'On foot',
     },
     stamps: {
       entry: 'Entry stamp',

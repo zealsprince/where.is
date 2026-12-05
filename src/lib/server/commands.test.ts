@@ -70,11 +70,13 @@ const porto = { lat: 41.15, lng: -8.61, country: 'Portugal' }
 // Answers every routing request with the same line, and keeps the points it was asked through
 function router(path: LngLat[] | null) {
   const calls: LngLat[][] = []
-  const route = async (points: readonly LngLat[]) => {
+  const profiles: (string | undefined)[] = []
+  const route = async (points: readonly LngLat[], options?: { profile?: string }) => {
     calls.push([...points])
+    profiles.push(options?.profile)
     return path
   }
-  return { calls, route }
+  return { calls, profiles, route }
 }
 
 describe('createTripCommand', () => {
@@ -320,6 +322,18 @@ describe('addLegCommand and updateLegCommand', () => {
     const ride = await updateLegCommand(db, drive.id, { ...placed, mode: 'train' }, roads)
     expect(roads.calls).toHaveLength(1)
     expect(ride?.path).toBeNull()
+  })
+
+  it('follows the trails on a leg on foot', async () => {
+    const trails = router([
+      [8.81, 53.08],
+      [10.01, 53.55],
+    ])
+    await addLegCommand(db, tripId, { ...placed, mode: 'road' }, trails)
+    const walk = await addLegCommand(db, tripId, { ...placed, mode: 'hike' }, trails)
+
+    expect(trails.profiles).toEqual(['driving-car', 'foot-hiking'])
+    expect(walk.path).toHaveLength(2)
   })
 
   it('goes back to a straight line when the roads can\'t be found', async () => {

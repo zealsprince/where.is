@@ -113,7 +113,7 @@ describe('legs', () => {
     expect(vi.mocked(route)).toHaveBeenLastCalledWith([
       [8.81, 53.08],
       [10.01, 53.55],
-    ])
+    ], { profile: 'driving-car' })
 
     const patched = await read(await call(leg.PATCH, {
       id: String(created.body.id),

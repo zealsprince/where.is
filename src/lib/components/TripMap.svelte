@@ -543,8 +543,8 @@
             element.addEventListener('dblclick', () => change({ kind: 'remove', index }))
           }
 
-          for (const [leg, { road, via }] of stretch.legs.entries()) {
-            if (!road)
+          for (const [leg, { routed, via }] of stretch.legs.entries()) {
+            if (!routed)
               continue
 
             for (const [index, bend] of via.entries()) {
@@ -579,8 +579,8 @@
             return best
           }
 
-          // Pressing on a leg pulls a new point out of it, carried along until it's let go. On a road it's a bend the
-          // route goes through. On a train or a ferry it's a station, named from where it lands
+          // Pressing on a leg pulls a new point out of it, carried along until it's let go. On a road or a trail it's a
+          // bend the route goes through. On a train or a ferry it's a station, named from where it lands
           const grab = (event: MapMouseEvent | MapTouchEvent) => {
             if ('points' in event && event.points.length !== 1)
               return
@@ -593,7 +593,7 @@
 
             event.preventDefault()
             const leg = stretch.legs[hit.leg]
-            const { marker } = handle(leg.road
+            const { marker } = handle(leg.routed
               ? 'bend'
               : 'end', [event.lngLat.lng, event.lngLat.lat])
 
@@ -603,7 +603,7 @@
             instance.once(touch ? 'touchend' : 'mouseup', () => {
               instance.off(touch ? 'touchmove' : 'mousemove', follow)
               const { lng, lat } = marker.getLngLat()
-              if (!leg.road) {
+              if (!leg.routed) {
                 change({
                   kind: 'insert',
                   leg: hit.leg,

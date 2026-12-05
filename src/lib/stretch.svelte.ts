@@ -1,5 +1,5 @@
 import type { Mode } from './look.ts'
-import { MODES } from './look.ts'
+import { MODES, ROUTED } from './look.ts'
 
 export type LngLat = [number, number]
 
@@ -53,7 +53,7 @@ export interface Rail {
 export interface StretchShape {
   key: string
   places: { at: LngLat, fixed: boolean }[]
-  legs: { road: boolean, via: LngLat[], path: LngLat[] | null }[]
+  legs: { routed: boolean, via: LngLat[], path: LngLat[] | null }[]
 }
 
 // What I did to a stretch on the map
@@ -177,7 +177,11 @@ export class StretchDraft {
         at: [rung.lng!, rung.lat!],
         fixed: rung.fixed,
       })),
-      legs: this.legs.map(leg => ({ road: leg.mode === 'road', via: leg.via, path: leg.path })),
+      legs: this.legs.map(leg => ({
+        routed: ROUTED.includes(leg.mode),
+        via: leg.via,
+        path: leg.path,
+      })),
     }
   }
 
