@@ -96,6 +96,15 @@
   const unplaced = (scope: string) => form?.scope === scope && 'geocodeFailed' in form && form.geocodeFailed
 
   const look = $derived(tripLook(data.trip))
+
+  // Every country the trip goes through, in the order it reaches them. A trip in one country stamps it on the header
+  // and leaves it off each place, where it'd only say the same thing again
+  const countries = $derived([
+    ...new Set(data.stops.flatMap(stop => stop.country ?? [])),
+  ])
+  const onlyCountry = $derived(countries.length === 1
+    ? countries[0]
+    : null)
   // A base has no number, so the stops count up past it
   const numbers = $derived(stopNumbers(data.stops))
 
@@ -391,6 +400,15 @@
       <Stamp color={look.color} tilt={3} postmark={look.postmark} edge={look.edge}>
         <time datetime={data.trip.startDate}>{formatDateRange(data.trip.startDate, data.trip.endDate)}</time>
       </Stamp>
+      {#if countries.length}
+        <span class="flags">
+          {#each countries as country, index (country)}
+            <Stamp variant="postage" color={look.color} size="small" tilt={index % 2
+              ? 3
+              : -2}><Flag {country} variant="stamp" />{country}</Stamp>
+          {/each}
+        </span>
+      {/if}
       {#if data.phase !== 'past'}
         <Stamp tone="sepia" tilt={-2}>{t(`home.phases.${data.phase}`)}</Stamp>
       {/if}
@@ -676,7 +694,7 @@
                         <button type="button" class="locate" title={t('trip.showOnMap')} onclick={() => locate(stop)}>{stop.name}</button>
                       {:else}
                         {stop.name}
-                      {/if}{#if stop.country}, {stop.country}<Flag country={stop.country} />{/if}
+                      {/if}{#if stop.country && stop.country !== onlyCountry}, {stop.country}<Flag country={stop.country} />{/if}
                     </h3>
                     {#if data.owner}
                       {@const wayIn = stretchInto(index)}
@@ -804,7 +822,7 @@
                     ? t('home.somewhereIn', { country: ping.country })
                     : t('home.somewhere')}<Flag country={ping.country} />
                 {:else}
-                  {ping.place}{#if ping.country}, {ping.country}<Flag country={ping.country} />{/if}
+                  {ping.place}{#if ping.country && ping.country !== onlyCountry}, {ping.country}<Flag country={ping.country} />{/if}
                 {/if}
               </strong>,
               <time class="when" datetime={ping.pingedAt}>{formatRelative(ping.pingedAt, data.now)}</time>
@@ -857,6 +875,14 @@
 </main>
 
 <style lang="scss">
+  // A sheet of country stamps, side by side even where the address column stacks the rest
+  .flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: flex-end;
+  }
+
   // The paragraph keeps the page's measure, so the tab sits at the column's left edge and not in the middle
   .back {
     margin: 0.5rem 0 1.25rem;
