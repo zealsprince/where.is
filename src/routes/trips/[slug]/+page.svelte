@@ -956,40 +956,46 @@
     }
   }
 
-  // Pinned under the header while I edit a stretch, shorter, so the list scrolls up beneath it
+  // Pinned under the header while I edit a stretch, and taller than usual, since the map is where most of the editing
+  // happens. The list scrolls up beneath it
   .map-wrap.editing {
     position: sticky;
     top: var(--header-height, 3.8rem);
     z-index: 4;
 
     :global(.map.trip-map) {
-      height: clamp(14rem, 42svh, 26rem);
+      height: clamp(20rem, 60svh, 44rem);
     }
 
     .map-toggle {
-      visibility: hidden;
+      display: none;
     }
   }
 
-  // A slip of paper over the map's corner while I edit a stretch, with the way out of it
+  // A strip of paper along the map's bottom edge while I edit a stretch, with the way out of it. Under the map and not
+  // over it, so none of the stretch hides behind it
   .route-bar {
-    position: absolute;
-    z-index: 2;
-    top: 0.75rem;
-    left: 0.75rem;
-    max-width: min(22rem, calc(100% - 4.5rem));
-    padding: 0.6rem 0.8rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    align-items: center;
+    margin-top: -1px;
+    padding: 0.5rem 0.8rem;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: 0 0 var(--radius) var(--radius);
     background: var(--paper-light);
     box-shadow: var(--shadow);
 
     p {
-      margin: 0 0 0.35rem;
+      margin: 0;
     }
 
     .route-leg {
       font-weight: 600;
+    }
+
+    .hint {
+      flex: 1 1 18rem;
     }
 
     .actions {

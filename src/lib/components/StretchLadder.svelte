@@ -154,7 +154,7 @@
     margin: 0.75rem 0 0;
     font-size: 0.95rem;
     // Below the map, which stays pinned at the top while I edit
-    scroll-margin-top: calc(var(--header-height, 3.8rem) + clamp(14rem, 42svh, 26rem) + 1rem);
+    scroll-margin-top: calc(var(--header-height, 3.8rem) + clamp(20rem, 60svh, 44rem) + 4.5rem);
   }
 
   .all {
