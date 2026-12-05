@@ -183,9 +183,18 @@
     ? data.photos
     : data.photos.slice(0, columns * ROWS))
 
+  // How wide a print is in a full row, so a short row can keep that size and sit in the middle
+  let track = $state(0)
+  const short = $derived(shownPhotos.length < columns)
+
+  // Worked out the way auto-fill does it, from the 10rem least and the gap. Read off the grid instead, a short row
+  // would report its own few columns and never grow back
   const countColumns: Attachment<HTMLElement> = (grid) => {
     const observer = new ResizeObserver(() => {
-      columns = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length || 1
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+      const gap = 1.25 * rem
+      columns = Math.max(1, Math.floor((grid.clientWidth + gap) / (10 * rem + gap)))
+      track = (grid.clientWidth - gap * (columns - 1)) / columns
     })
     observer.observe(grid)
     return () => observer.disconnect()
@@ -839,7 +848,9 @@
   {#if data.photos.length}
     <section class="gallery">
       <h2>{t('trip.photos')}</h2>
-      <div class="photos" {@attach countColumns}>
+      <div class="photos" class:short style:--track={short
+        ? `${track}px`
+        : undefined} {@attach countColumns}>
         {#each shownPhotos as photo, index (photo.id)}
           {@const size = thumbSize(photo)}
           <figure title={photo.stopName ?? undefined} class:held={data.owner && photo.visibility}>
@@ -1384,6 +1395,12 @@
     gap: 1.25rem;
     // Each print as tall as its own photo, so a landscape one next to a portrait doesn't sit in a stretched frame
     align-items: start;
+
+    // Too few to fill a row: each print stays the size it'd be in a full one, and the row sits in the middle
+    &.short {
+      grid-template-columns: repeat(auto-fit, var(--track));
+      justify-content: center;
+    }
   }
 
   figure {
