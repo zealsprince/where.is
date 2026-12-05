@@ -165,9 +165,10 @@ export class StretchDraft {
     return this.rungs.every(rung => rung.name.trim() || (rung.lat !== null && rung.lng !== null))
   }
 
-  // Only drawn once every place is on the map. A place I've just typed is, a moment later
+  // Only drawn once every place is on the map. A place I've just typed is, a moment later. Nothing either before the
+  // page has loaded the legs in, when there are no places at all
   get shape(): StretchShape | null {
-    if (this.rungs.some(rung => rung.lat === null || rung.lng === null))
+    if (this.rungs.length < 2 || this.rungs.some(rung => rung.lat === null || rung.lng === null))
       return null
 
     return {
