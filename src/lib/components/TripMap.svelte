@@ -163,6 +163,7 @@
     showHomes: (trip: number | null) => void
     goTo: (point: { lat: number, lng: number }, bottom: number, left: number) => void
     rethread: (next: Thread[], key: string) => void
+    trace: (trip: number) => void
     edit: (stretch: StretchShape) => () => void
   }
   let stage = $state.raw<Stage>()
@@ -214,6 +215,17 @@
   const inFocus = (trip: number | null) => trip === null
     ? pins
     : pins.filter(pin => pin.target.tripId === trip)
+
+  // Everything a picked trip covers: its pins, the roads and stations its legs run through, and home at either end
+  const coverOf = (trip: number) => [
+    ...inFocus(trip),
+    ...legs.filter(leg => leg.tripId === trip).flatMap(leg => [
+      leg.from,
+      leg.to,
+      ...leg.path ?? [],
+    ]),
+    ...homes.filter(home => home.tripId === trip).flatMap(home => [home.from, home.to].filter(point => point !== null)),
+  ]
 
   // Runs only in the browser, so the server never loads MapLibre
   $effect(() => {
@@ -408,7 +420,9 @@
             dim(elements[index], pinStrength(pin, of))
         },
         frame(trip, bottom, left, animate) {
-          const shown = inFocus(trip)
+          const shown = trip === null
+            ? inFocus(null)
+            : coverOf(trip)
           if (!shown.length)
             return
 
@@ -428,6 +442,9 @@
               animate: glide,
             })
           }
+        },
+        trace(trip) {
+          overlay?.trace(trip)
         },
         rethread(next, key) {
           if (key === laid)
@@ -625,6 +642,20 @@
 
     built.frame(trip, bottom, left, framed === built)
     framed = built
+  })
+
+  // A trip picked fresh draws itself out along the way I went, once the map has gone to it
+  let traced: number | null = null
+  $effect(() => {
+    const built = stage
+    const trip = focus
+    if (!built || trip === null || trip === traced) {
+      traced = trip
+      return
+    }
+
+    traced = trip
+    built.trace(trip)
   })
 
   $effect(() => {

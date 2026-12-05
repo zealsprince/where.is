@@ -390,7 +390,7 @@
       {markers}
       dayTrips={data.dayTrips}
       {homes}
-      homeFor={hovered}
+      homeFor={hovered ?? selected?.id ?? null}
       legs={data.legs}
       someday={data.somedayPins}
       letPageScroll={!wide.current}

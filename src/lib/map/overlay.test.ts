@@ -32,6 +32,9 @@ function recorder() {
     quadraticCurveTo(cx: number, cy: number, x: number, y: number) {
       path.push({ x: cx, y: cy }, { x, y })
     },
+    fillStyle: '',
+    arc() {},
+    fill() {},
     stroke() {
       strokes.push({
         style: ctx.strokeStyle,
@@ -138,5 +141,59 @@ describe('threadOverlay', () => {
 
     expect(drawn('exact').every(point => point.y === 0)).toBe(true)
     expect(Math.max(...drawn('flight').map(point => point.y))).toBeGreaterThan(1)
+  })
+})
+
+describe('tracing a picked trip', () => {
+  // Given out of order: the second stretch of the way first
+  const threads: Thread[] = [
+    {
+      kind: 'route',
+      from: { lat: 0, lng: 100 },
+      to: { lat: 0, lng: 200 },
+      tripId: 2,
+      color: 'second',
+      mode: 'road',
+      exact: true,
+    },
+    {
+      kind: 'route',
+      from: { lat: 0, lng: 0 },
+      to: { lat: 0, lng: 100 },
+      tripId: 2,
+      color: 'first',
+      mode: 'road',
+      exact: true,
+    },
+  ]
+
+  it('draws the way out from its start, a stretch at a time', () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+    const overlay = threadOverlay({
+      target: { clientWidth: 300, clientHeight: 100 } as HTMLElement,
+      insert() {},
+      threads,
+      project: ({ lat, lng }) => ({ x: lng, y: lat }),
+      palette: { route: 'red', shadow: 'shadow', daytrip: 'sepia' },
+      reducedMotion: false,
+    })
+    const strokes = (style: string) => recorded.strokes.filter(stroke => stroke.style === style)
+
+    overlay.trace(2)
+    // A fifth of the way in time, eased to just under half the length: most of the first stretch and none of the second
+    now.mockReturnValue(320)
+    recorded.strokes.length = 0
+    overlay.move()
+
+    expect(strokes('second')).toEqual([])
+    const first = strokes('first').at(-1)!.points
+    expect(first[0]).toEqual({ x: 0, y: 0 })
+    expect(first.at(-1)!.x).toBeCloseTo(97.6, 1)
+
+    // Done drawing, both stretches are whole again
+    now.mockReturnValue(2000)
+    overlay.move()
+    expect(strokes('second').at(-1)!.points.at(-1)).toEqual({ x: 200, y: 0 })
+    now.mockRestore()
   })
 })
