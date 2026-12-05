@@ -1,57 +1,142 @@
 import { describe, expect, it } from 'vitest'
-import { parseStations, stationChain, stationsOf } from './stations.ts'
+import { ladderChain, MAX_STATIONS, parseLadder } from './stations.ts'
 
 const BUTJADINGEN = { name: 'Butjadingen', lat: 53.56, lng: 8.3 }
 const BREMEN = { name: 'Bremen Hbf', lat: 53.08, lng: 8.81 }
-const HAMBURG = { name: 'Hamburg Hbf', lat: 53.55, lng: 10.01 }
 const COPENHAGEN = { name: 'Copenhagen', lat: 55.68, lng: 12.57 }
 
-describe('parseStations', () => {
-  it('splits on commas and new lines and drops the blanks', () => {
-    expect(parseStations('Bremen Hbf, Hamburg Hbf,\n  Copenhagen H ,,\n')).toEqual(['Bremen Hbf', 'Hamburg Hbf', 'Copenhagen H'])
-    expect(parseStations('')).toEqual([])
-    expect(parseStations(null)).toEqual([])
+const leg = (mode: string, label = '', date = '') => ({ id: null, mode, label, date })
+
+describe('parseLadder', () => {
+  it('shapes the places and legs the form sent', () => {
+    const raw = JSON.stringify({
+      places: [
+        BUTJADINGEN,
+        { name: '  Bremen Hbf ', lat: null, lng: null },
+        COPENHAGEN,
+      ],
+      legs: [
+        {
+          id: 4,
+          mode: 'road',
+          label: '',
+          date: '',
+        },
+        {
+          id: null,
+          mode: 'train',
+          label: ' ICE 33 ',
+          date: '2025-10-22',
+        },
+      ],
+    })
+
+    expect(parseLadder(raw)).toEqual({
+      places: [
+        BUTJADINGEN,
+        { name: 'Bremen Hbf', lat: null, lng: null },
+        COPENHAGEN,
+      ],
+      legs: [
+        {
+          id: 4,
+          mode: 'road',
+          label: '',
+          date: '',
+        },
+        {
+          id: null,
+          mode: 'train',
+          label: 'ICE 33',
+          date: '2025-10-22',
+        },
+      ],
+    })
+  })
+
+  it('turns anything that isn\'t a ladder away', () => {
+    const places = (count: number) => Array.from({ length: count }).fill(BREMEN)
+
+    expect(parseLadder('not json')).toBeNull()
+    expect(parseLadder(null)).toBeNull()
+    expect(parseLadder(JSON.stringify({
+      places: [BREMEN],
+      legs: [],
+    }))).toBeNull()
+    expect(parseLadder(JSON.stringify({
+      places: places(3),
+      legs: [
+        leg('train'),
+      ],
+    }))).toBeNull()
+    expect(parseLadder(JSON.stringify({
+      places: places(MAX_STATIONS + 3),
+      legs: places(MAX_STATIONS + 2).map(() => leg('train')),
+    }))).toBeNull()
+  })
+
+  it('drops coordinates that aren\'t numbers', () => {
+    const raw = JSON.stringify({
+      places: [
+        { name: 'A', lat: '1', lng: 2 },
+        BREMEN,
+      ],
+      legs: [
+        { mode: 7 },
+      ],
+    })
+
+    expect(parseLadder(raw)).toEqual({
+      places: [
+        { name: 'A', lat: null, lng: 2 },
+        BREMEN,
+      ],
+      legs: [
+        {
+          id: null,
+          mode: null,
+          label: '',
+          date: '',
+        },
+      ],
+    })
   })
 })
 
-describe('stationChain', () => {
-  it('runs from the stop before through each station into the stop, in one mode', () => {
-    const chain = stationChain(BUTJADINGEN, [BREMEN, HAMBURG], COPENHAGEN, 'train')
+describe('ladderChain', () => {
+  it('joins the places in order, each leg with its own mode, label and date', () => {
+    const chain = ladderChain([BUTJADINGEN, BREMEN, COPENHAGEN], [
+      leg('road'),
+      leg('train', 'ICE 33', '2025-10-22'),
+    ])
 
-    expect(chain.map(leg => [leg.fromName, leg.toName, leg.mode])).toEqual([
-      ['Butjadingen', 'Bremen Hbf', 'train'],
-      ['Bremen Hbf', 'Hamburg Hbf', 'train'],
-      ['Hamburg Hbf', 'Copenhagen', 'train'],
+    expect(chain.map(each => [
+      each.fromName,
+      each.toName,
+      each.mode,
+      each.label,
+      each.date,
+    ])).toEqual([
+      [
+        'Butjadingen',
+        'Bremen Hbf',
+        'road',
+        '',
+        '',
+      ],
+      [
+        'Bremen Hbf',
+        'Copenhagen',
+        'train',
+        'ICE 33',
+        '2025-10-22',
+      ],
     ])
     expect(chain[1]).toMatchObject({
       fromLat: 53.08,
       fromLng: 8.81,
-      toLat: 53.55,
-      toLng: 10.01,
+      toLat: 55.68,
+      toLng: 12.57,
     })
-  })
-
-  it('goes straight there with no stations, and leaves the mode out when there is none', () => {
-    expect(stationChain(BUTJADINGEN, [], COPENHAGEN, null)).toEqual([
-      {
-        fromName: 'Butjadingen',
-        fromLat: 53.56,
-        fromLng: 8.3,
-        toName: 'Copenhagen',
-        toLat: 55.68,
-        toLng: 12.57,
-        mode: undefined,
-      },
-    ])
-  })
-})
-
-describe('stationsOf', () => {
-  it('reads back the stations a chain passes through', () => {
-    const chain = stationChain(BUTJADINGEN, [BREMEN, HAMBURG], COPENHAGEN, 'train')
-
-    expect(stationsOf(chain)).toBe('Bremen Hbf, Hamburg Hbf')
-    expect(stationsOf(chain.slice(-1))).toBe('')
-    expect(stationsOf([])).toBe('')
   })
 })

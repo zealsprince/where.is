@@ -1,7 +1,8 @@
 import type { MessageKey } from '#lib/i18n/index.ts'
+import type { Ladder, Station } from '#lib/stations.ts'
 import type { PinInput } from './daytrips.ts'
 import type { Db } from './db/client.ts'
-import type { Leg, Photo } from './db/schema.ts'
+import type { Leg, Photo, Stop } from './db/schema.ts'
 import type { DestinationInput } from './destinations.ts'
 import type { HomeInput } from './homes.ts'
 import type { LegInput, LngLat } from './legs.ts'
@@ -12,13 +13,13 @@ import type { Field, JournalInput, StopInput, TripInput } from './trips.ts'
 import { Buffer } from 'node:buffer'
 import { asc, eq } from 'drizzle-orm'
 import { MODES } from '#lib/look.ts'
-import { MAX_STATIONS, parseStations, stationChain } from '#lib/stations.ts'
+import { ladderChain, MAX_STATIONS } from '#lib/stations.ts'
 import { addDayTripPin, dayTripBase } from './daytrips.ts'
 import { legs, stops, trips } from './db/schema.ts'
 import { createDestination, findDestination, planDestination, updateDestination } from './destinations.ts'
 import { geocode, reverseGeocode } from './geocode.ts'
 import { createHome, updateHome } from './homes.ts'
-import { addLeg, legMode, replaceStretch, setLegRoute, updateLeg } from './legs.ts'
+import { addLeg, legMode, legsOf, replaceStretch, SEGMENTS, setLegRoute, updateLeg } from './legs.ts'
 import { enqueue, enqueueDestination, enqueuePing, notifyTripPublished } from './notifications.ts'
 import { addPhoto, orderByTakenAt } from './photos.ts'
 import { createPing } from './pings.ts'
@@ -206,54 +207,109 @@ export async function dragLegCommand(db: Db, id: number, drag: { from: LngLat, t
   return placed && routeLeg(db, placed, options)
 }
 
-export interface StationsInput {
-  stations: Field
-  mode?: Field
+export interface StretchInput extends Ladder {
+  segment: Field
+  stopId?: Field | number
 }
 
-// The way into a stop as the stations I passed through, each looked up by name and joined into a chain of legs from the
-// stop before. It replaces the legs the way in had. One station the map can't find fails the lot, so a typo never
-// quietly draws a straight line past it
-export async function setStationsCommand(db: Db, tripId: number, stopId: number, input: StationsInput, { geocode: find = geocode, pause = wait, route: router = route }: GeocodeOptions & RoutingOptions = {}) {
+// A stretch of travel as the rungs I passed through, joined into legs in place of the ones it had. The stops it runs
+// between stay where the itinerary has them, whatever the form sent. Only a place I typed in is looked up, and one the
+// map can't find fails the lot, so a typo never quietly draws a straight line past it
+export async function setStretchCommand(db: Db, tripId: number, input: StretchInput, { geocode: find = geocode, pause = wait, route: router = route }: GeocodeOptions & RoutingOptions = {}) {
+  const segment = choice(input.segment, SEGMENTS, 'errors.invalidSegment')
+  if (!segment)
+    throw new ValidationError('errors.invalidSegment')
+
   const itinerary = db.select().from(stops).where(eq(stops.tripId, tripId)).orderBy(asc(stops.position)).all()
-  const index = itinerary.findIndex(stop => stop.id === stopId)
-  if (index < 0)
-    throw new ValidationError('errors.invalidStop')
-  if (index === 0)
-    throw new ValidationError('errors.stationsNeedStopBefore')
-
-  const before = itinerary[index - 1]
-  const stop = itinerary[index]
-  if (before.lat === null || before.lng === null || stop.lat === null || stop.lng === null)
-    throw new ValidationError('errors.stationsNeedPlacedStops')
-
-  const names = parseStations(input.stations)
-  if (names.length > MAX_STATIONS)
-    throw new ValidationError('errors.tooManyStations', { count: MAX_STATIONS })
-
-  // Checked before the lookups, so a bad mode doesn't cost a second a station first
   const trip = db.select({ mode: trips.mode }).from(trips).where(eq(trips.id, tripId)).get()
-  const mode = choice(input.mode, MODES, 'errors.invalidMode') ?? stop.arrivedBy ?? trip?.mode ?? null
+  if (!trip || !itinerary.length)
+    throw new ValidationError('errors.invalidStop')
 
-  const stations = []
-  for (const [count, name] of names.entries()) {
-    if (count)
-      await pause(1000)
-
-    const place = await find(name)
-    if (!place)
-      throw new ValidationError('errors.stationNotFound', { name })
-    stations.push({ name, lat: place.lat, lng: place.lng })
+  const placed = (stop: Stop): Station => {
+    if (stop.lat === null || stop.lng === null)
+      throw new ValidationError('errors.stationsNeedPlacedStops')
+    return { name: stop.name, lat: stop.lat, lng: stop.lng }
   }
 
-  const from = { name: before.name, lat: before.lat, lng: before.lng }
-  const to = { name: stop.name, lat: stop.lat, lng: stop.lng }
-  // A bus through the towns follows the roads between each of them. A train's stations are already the way it went
-  const chain = replaceStretch(db, tripId, 'arrive', stopId, stationChain(from, stations, to, mode))
-  const routed = []
-  for (const leg of chain)
-    routed.push(await routeLeg(db, leg, { route: router }))
-  return routed
+  // The way out ends at the first stop and the way home starts at the last. A way in runs between two stops
+  let first: Station | null = null
+  let last: Station | null = null
+  let stopId: number | null = null
+  let fallback = trip.mode
+  if (segment === 'arrive') {
+    const index = itinerary.findIndex(stop => stop.id === Number(input.stopId))
+    if (index < 0)
+      throw new ValidationError('errors.invalidStop')
+    if (index === 0)
+      throw new ValidationError('errors.stationsNeedStopBefore')
+
+    first = placed(itinerary[index - 1])
+    last = placed(itinerary[index])
+    stopId = itinerary[index].id
+    fallback = itinerary[index].arrivedBy ?? trip.mode
+  }
+  else if (segment === 'out') {
+    last = placed(itinerary[0])
+  }
+  else {
+    first = placed(itinerary.at(-1)!)
+  }
+
+  if (input.places.length - 2 > MAX_STATIONS)
+    throw new ValidationError('errors.tooManyStations', { count: MAX_STATIONS })
+
+  // Checked before the lookups, so a bad mode doesn't cost a second a place first
+  const modes = input.legs.map(leg => choice(leg.mode, MODES, 'errors.invalidMode') ?? fallback)
+
+  const points: Station[] = []
+  let lookups = 0
+  for (const [index, place] of input.places.entries()) {
+    const fixed = index === 0
+      ? first
+      : index === input.places.length - 1
+        ? last
+        : null
+    if (fixed) {
+      points.push(fixed)
+      continue
+    }
+
+    if (!place.name)
+      throw new ValidationError('errors.nameRequired')
+    if (place.lat !== null && place.lng !== null) {
+      points.push({ name: place.name, lat: place.lat, lng: place.lng })
+      continue
+    }
+
+    if (lookups++)
+      await pause(1000)
+    const found = await find(place.name)
+    if (!found)
+      throw new ValidationError('errors.stationNotFound', { name: place.name })
+    points.push({ name: place.name, lat: found.lat, lng: found.lng })
+  }
+
+  const before = new Map(legsOf(db, [tripId])
+    .filter(leg => leg.segment === segment && leg.stopId === stopId)
+    .map(leg => [leg.id, leg]))
+  const chain = replaceStretch(db, tripId, segment, stopId, ladderChain(points, input.legs.map((leg, index) => ({ ...leg, mode: modes[index] }))))
+
+  // A leg whose ends and mode didn't change keeps the bends I dragged into it and the roads it found, without asking
+  // the routing service again
+  const saved = []
+  for (const [index, leg] of chain.entries()) {
+    const old = before.get(input.legs[index].id ?? -1)
+    const same = old
+      && old.mode === leg.mode
+      && old.fromLat === leg.fromLat
+      && old.fromLng === leg.fromLng
+      && old.toLat === leg.toLat
+      && old.toLng === leg.toLng
+    saved.push(same
+      ? setLegRoute(db, leg.id, { via: old.via, path: old.path })
+      : await routeLeg(db, leg, { route: router }))
+  }
+  return saved
 }
 
 export function addJournalEntryCommand(db: Db, tripId: number, input: JournalInput, { notify = true }: NotifyOptions = {}) {

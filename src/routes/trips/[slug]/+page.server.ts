@@ -7,20 +7,21 @@ import { error, fail, redirect } from '@sveltejs/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
-import { LEG_FIELDS, PHOTO_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
-import { addJournalEntryCommand, addLegCommand, addStopCommand, dragLegCommand, setStationsCommand, updateLegCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
+import { PHOTO_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
+import { addJournalEntryCommand, addStopCommand, dragLegCommand, setStretchCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip, stopInTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, photos, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 import { listHomes, placedHome } from '#lib/server/homes.ts'
-import { deleteLeg, drawableLeg, legInTrip, legsOf, moveLeg } from '#lib/server/legs.ts'
+import { drawableLeg, legInTrip, legsOf } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
 import { assignEntryPhotos, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { visiblePings } from '#lib/server/pings.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
 import { tripVisibleTo } from '#lib/server/visibility.ts'
+import { parseLadder } from '#lib/stations.ts'
 
 // The map sends a leg's route as JSON. Only the shape is checked here, the leg checks every coordinate
 function dragged(value: FormDataEntryValue | null): { from: LngLat, to: LngLat, via: unknown } | null {
@@ -255,34 +256,6 @@ export const actions: Actions = {
     if (stopInTrip(db, id, trip.id))
       deleteStop(db, id)
   },
-  addLeg: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
-    const form = await request.formData()
-    const scope = `newLeg-${form.get('stretch')}`
-    const values = fields(form, LEG_FIELDS)
-    const added = await attempt(locals.locale, scope, values, () => addLegCommand(db, trip.id, values))
-    if (!added.ok)
-      return added.failure
-    return { scope, saved: true }
-  },
-  updateLeg: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
-    const form = await request.formData()
-    const id = Number(form.get('id'))
-    const scope = `leg-${form.get('id')}`
-    if (!legInTrip(db, id, trip.id)) {
-      return fail(404, {
-        scope,
-        error: createT(locals.locale)('errors.legNotFound'),
-      })
-    }
-
-    const values = fields(form, LEG_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updateLegCommand(db, id, values))
-    if (!updated.ok)
-      return updated.failure
-    return { scope, saved: true }
-  },
   // The ends and bends of a leg as I left them on the map, routed again along the roads
   dragLeg: async ({ request, params, locals }) => {
     const trip = ownedTrip(params, locals)
@@ -310,28 +283,24 @@ export const actions: Actions = {
       return moved.failure
     return { scope, saved: true }
   },
-  moveLeg: async ({ request, params, locals }) => {
+  // A stretch of travel as the route ladder left it, the places in order and a leg between each pair
+  setStretch: async ({ request, params, locals }) => {
     const trip = ownedTrip(params, locals)
     const form = await request.formData()
-    const id = Number(form.get('id'))
-    const direction = form.get('direction')
-    if (legInTrip(db, id, trip.id) && (direction === 'up' || direction === 'down'))
-      moveLeg(db, id, direction)
-  },
-  deleteLeg: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
-    const form = await request.formData()
-    const id = Number(form.get('id'))
-    if (legInTrip(db, id, trip.id))
-      deleteLeg(db, id)
-  },
-  setStations: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
-    const form = await request.formData()
-    const stopId = Number(form.get('stopId'))
-    const scope = `stations-${form.get('stopId')}`
-    const values = fields(form, ['stations', 'mode'] as const)
-    const saved = await attempt(locals.locale, scope, values, () => setStationsCommand(db, trip.id, stopId, values))
+    const scope = `stretch-${form.get('stretch')}`
+    const ladder = parseLadder(form.get('ladder'))
+    if (!ladder) {
+      return fail(400, {
+        scope,
+        error: createT(locals.locale)('errors.invalidStretch'),
+      })
+    }
+
+    const input = {
+      ...fields(form, ['segment', 'stopId'] as const),
+      ...ladder,
+    }
+    const saved = await attempt(locals.locale, scope, {}, () => setStretchCommand(db, trip.id, input))
     if (!saved.ok)
       return saved.failure
     return { scope, saved: true }

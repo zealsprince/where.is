@@ -1,3 +1,4 @@
+import type { LadderPlace } from '#lib/stations.ts'
 import type { Email } from './email.ts'
 import type { Place } from './geocode.ts'
 import type { LngLat } from './legs.ts'
@@ -18,7 +19,7 @@ import {
   createTripCommand,
   dragLegCommand,
   planDestinationCommand,
-  setStationsCommand,
+  setStretchCommand,
   updateDestinationCommand,
   updateLegCommand,
   updateStopCommand,
@@ -29,7 +30,7 @@ import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
 import { notifications, photos, stops, users } from './db/schema.ts'
 import { createDestination } from './destinations.ts'
-import { addLeg, legsOf } from './legs.ts'
+import { addLeg, legsOf, setLegRoute } from './legs.ts'
 import { processOutbox } from './notifications.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { follow, followDestination } from './subscriptions.ts'
@@ -388,10 +389,21 @@ describe('addLegCommand and updateLegCommand', () => {
   })
 })
 
-describe('setStationsCommand', () => {
+describe('setStretchCommand', () => {
   let tripId: number
   let butjadingen: number
   let copenhagen: number
+
+  const BUTJADINGEN = { name: 'Butjadingen', lat: 53.56, lng: 8.3 }
+  const COPENHAGEN = { name: 'Copenhagen', lat: 55.68, lng: 12.57 }
+  const typed = (name: string) => ({ name, lat: null, lng: null })
+  const by = (mode: string | null, more: { id?: number, label?: string, date?: string } = {}) => ({
+    id: null,
+    mode,
+    label: '',
+    date: '',
+    ...more,
+  })
 
   beforeEach(() => {
     tripId = createTrip(db, { title: 'Europe', startDate: '2025-10-18', mode: 'flight' }).id
@@ -404,7 +416,7 @@ describe('setStationsCommand', () => {
     }).id
   })
 
-  it('chains the stations from the stop before into the stop, in the stop\'s mode, in place of the old legs', async () => {
+  it('joins the places into a stop in place of the old legs, looking up only the ones I typed', async () => {
     addLeg(db, tripId, {
       segment: 'arrive',
       stopId: copenhagen,
@@ -417,51 +429,171 @@ describe('setStationsCommand', () => {
     })
     const lookup = atlas(STATIONS)
 
-    await setStationsCommand(db, tripId, copenhagen, { stations: 'Bremen Hbf, Hamburg Hbf\nCopenhagen H' }, lookup)
+    await setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [
+        typed('Ignored'),
+        typed('Bremen Hbf'),
+        { name: 'Hamburg Hbf', lat: 53.55, lng: 10.01 },
+        typed('Copenhagen H'),
+        typed('Ignored'),
+      ],
+      legs: [
+        by(null),
+        by('road'),
+        by('train', { label: 'ICE 33' }),
+        by(null),
+      ],
+    }, lookup)
 
-    expect(lookup.pauses).toEqual([1000, 1000])
+    expect(lookup.queries).toEqual(['Bremen Hbf', 'Copenhagen H'])
+    expect(lookup.pauses).toEqual([1000])
     expect(legsOf(db, [tripId]).map(leg => [
       leg.fromName,
       leg.toName,
       leg.mode,
+      leg.label,
       leg.position,
     ])).toEqual([
       [
         'Butjadingen',
         'Bremen Hbf',
         'train',
+        null,
         1,
       ],
       [
         'Bremen Hbf',
         'Hamburg Hbf',
-        'train',
+        'road',
+        null,
         2,
       ],
       [
         'Hamburg Hbf',
         'Copenhagen H',
         'train',
+        'ICE 33',
         3,
       ],
       [
         'Copenhagen H',
         'Copenhagen',
         'train',
+        null,
         4,
       ],
     ])
   })
 
-  it('takes the mode I pick, and goes straight there with no stations', async () => {
-    await setStationsCommand(db, tripId, copenhagen, { stations: ' ', mode: 'road' }, atlas(STATIONS))
+  it('starts the way out wherever I say and ends it at the first stop, in the trip\'s mode', async () => {
+    await setStretchCommand(db, tripId, {
+      segment: 'out',
+      places: [
+        { name: 'Calgary', lat: 51.05, lng: -114.07 },
+        typed('Ignored'),
+      ],
+      legs: [
+        by(null, { date: '2025-10-18' }),
+      ],
+    }, atlas(STATIONS))
 
-    expect(legsOf(db, [tripId]).map(leg => [leg.fromName, leg.toName, leg.mode])).toEqual([
-      ['Butjadingen', 'Copenhagen', 'road'],
+    expect(legsOf(db, [tripId]).map(leg => [
+      leg.segment,
+      leg.stopId,
+      leg.fromName,
+      leg.toName,
+      leg.mode,
+      leg.date,
+    ])).toEqual([
+      [
+        'out',
+        null,
+        'Calgary',
+        'Butjadingen',
+        'flight',
+        '2025-10-18',
+      ],
     ])
   })
 
-  it('fails the whole save on a station it can\'t find and keeps the legs there were', async () => {
+  it('keeps the bends and roads of a leg whose ends and mode didn\'t change, and routes the rest', async () => {
+    const kept = addLeg(db, tripId, {
+      segment: 'arrive',
+      stopId: copenhagen,
+      fromName: 'Butjadingen',
+      fromLat: 53.56,
+      fromLng: 8.3,
+      toName: 'Copenhagen',
+      toLat: 55.68,
+      toLng: 12.57,
+      mode: 'road',
+    })
+    setLegRoute(db, kept.id, {
+      via: [
+        [10, 54],
+      ],
+      path: [
+        [8.3, 53.56],
+        [10, 54],
+        [12.57, 55.68],
+      ],
+    })
+    const roads = router([
+      [0, 0],
+      [1, 1],
+    ])
+
+    await setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [BUTJADINGEN, COPENHAGEN],
+      legs: [
+        by('road', { id: kept.id }),
+      ],
+    }, {
+      ...atlas(STATIONS),
+      route: roads.route,
+    })
+
+    expect(roads.calls).toEqual([])
+    expect(legsOf(db, [tripId]).map(leg => [leg.via, leg.path])).toEqual([
+      [
+        [
+          [10, 54],
+        ],
+        [
+          [8.3, 53.56],
+          [10, 54],
+          [12.57, 55.68],
+        ],
+      ],
+    ])
+
+    const [now] = legsOf(db, [tripId])
+    await setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [
+        BUTJADINGEN,
+        typed('Bremen Hbf'),
+        COPENHAGEN,
+      ],
+      legs: [
+        by('road', { id: now.id }),
+        by('road'),
+      ],
+    }, {
+      ...atlas(STATIONS),
+      route: roads.route,
+    })
+
+    expect(roads.calls).toHaveLength(2)
+    expect(legsOf(db, [tripId]).map(leg => leg.via)).toEqual([null, null])
+  })
+
+  it('fails the whole save on a place it can\'t find and keeps the legs there were', async () => {
     const old = addLeg(db, tripId, {
       segment: 'arrive',
       stopId: copenhagen,
@@ -474,7 +606,23 @@ describe('setStationsCommand', () => {
     })
     const lookup = atlas(STATIONS)
 
-    const error = await setStationsCommand(db, tripId, copenhagen, { stations: 'Bremen Hbf, Hambrug Hbf, Copenhagen H' }, lookup).catch(caught => caught)
+    const error = await setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [
+        BUTJADINGEN,
+        typed('Bremen Hbf'),
+        typed('Hambrug Hbf'),
+        typed('Copenhagen H'),
+        COPENHAGEN,
+      ],
+      legs: [
+        by(null),
+        by(null),
+        by(null),
+        by(null),
+      ],
+    }, lookup).catch(caught => caught)
 
     expect(error).toMatchObject({
       key: 'errors.stationNotFound',
@@ -484,17 +632,36 @@ describe('setStationsCommand', () => {
     expect(legsOf(db, [tripId]).map(leg => leg.id)).toEqual([old.id])
   })
 
-  it('needs a stop of this trip with a placed stop before it', async () => {
+  it('needs a stop of this trip with a placed stop before it, named places and good modes', async () => {
     const other = createTrip(db, { title: 'Elsewhere', startDate: '2025-01-01' }).id
     const foreign = addStop(db, other, { name: 'Lisbon', lat: '38.7', lng: '-9.1' }).id
     const unplaced = addStop(db, tripId, { name: 'Nowhere' }).id
     const lookup = atlas(STATIONS)
-    const keyOf = (stopId: number, stations = '') => setStationsCommand(db, tripId, stopId, { stations }, lookup).catch(caught => caught.key)
+    const keyOf = (stopId: number, places: LadderPlace[] = [BUTJADINGEN, COPENHAGEN], legs = places.slice(1).map(() => by(null)), segment = 'arrive') =>
+      setStretchCommand(db, tripId, {
+        segment,
+        stopId: String(stopId),
+        places,
+        legs,
+      }, lookup).catch(caught => caught.key)
 
     expect(await keyOf(foreign)).toBe('errors.invalidStop')
     expect(await keyOf(butjadingen)).toBe('errors.stationsNeedStopBefore')
     expect(await keyOf(unplaced)).toBe('errors.stationsNeedPlacedStops')
-    expect(await keyOf(copenhagen, Array.from({ length: 21 }, (_, index) => `Station ${index}`).join(','))).toBe('errors.tooManyStations')
+    expect(await keyOf(copenhagen, [
+      BUTJADINGEN,
+      typed(''),
+      COPENHAGEN,
+    ])).toBe('errors.nameRequired')
+    expect(await keyOf(copenhagen, [BUTJADINGEN, COPENHAGEN], [
+      by('hovercraft'),
+    ])).toBe('errors.invalidMode')
+    expect(await keyOf(copenhagen, undefined, undefined, 'sideways')).toBe('errors.invalidSegment')
+    expect(await keyOf(copenhagen, [
+      BUTJADINGEN,
+      ...Array.from({ length: 21 }, (_, index) => typed(`Station ${index}`)),
+      COPENHAGEN,
+    ])).toBe('errors.tooManyStations')
     expect(lookup.queries).toEqual([])
   })
 })

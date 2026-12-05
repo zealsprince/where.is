@@ -233,6 +233,31 @@ button {
   }
 }
 
+// A small square editing button with a glyph in it, in the dashed paper of the other editing toggles. The words go in
+// its title and aria-label
+.glyph-button {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.35rem;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  letter-spacing: 0;
+
+  &[aria-pressed='true'],
+  &[aria-expanded='true'] {
+    border-style: solid;
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+  }
+}
+
 input:not([type='checkbox'], [type='radio'], [type='file']),
 select,
 textarea {

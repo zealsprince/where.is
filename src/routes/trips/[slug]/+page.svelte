@@ -15,6 +15,8 @@
   import Prints from '#lib/components/Prints.svelte'
   import PushPin from '#lib/components/PushPin.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
+  import StretchLadder from '#lib/components/StretchLadder.svelte'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { placeEntries } from '#lib/itinerary.ts'
@@ -24,7 +26,6 @@
   import { strung } from '#lib/map/strung.ts'
   import { buildThreads, exactStretch } from '#lib/map/threads.ts'
   import { photosByEntry, photoUrl, thumbSize } from '#lib/photos.ts'
-  import { stationsOf } from '#lib/stations.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
@@ -38,10 +39,6 @@
   let addingEntry = $state<{ stopId: number | null } | null>(null)
   // The legs of one stretch at a time: the way out, the way into a stop, or the way home
   let openStretch = $state<string | null>(null)
-  let editingLeg = $state<number | null>(null)
-  let addingLeg = $state<string | null>(null)
-  // Stations are looked up a second apart, so a long list keeps the form waiting a while
-  let lookingUp = $state(false)
   // The one leg I'm dragging about on the map, and how its last drop went
   let onMap = $state<number | null>(null)
   let rerouting = $state(false)
@@ -101,28 +98,6 @@
   const failed = (scope: string) => form?.scope === scope && 'error' in form
     ? form
     : null
-
-  // Saving the stations replaces the legs of the stretch, so whatever leg form was open is stale
-  const saveStations: SubmitFunction = () => {
-    lookingUp = true
-    return async ({ result, update }) => {
-      await update({ reset: false })
-      lookingUp = false
-      if (result.type === 'success') {
-        editingLeg = null
-        addingLeg = null
-      }
-    }
-  }
-
-  // Editing a place's name clears its coordinates, so the old ones don't stay behind under a new name
-  const renamed = (end: 'from' | 'to') => (event: Event & { currentTarget: HTMLInputElement }) => {
-    for (const axis of ['Lat', 'Lng']) {
-      const input = event.currentTarget.form?.elements.namedItem(`${end}${axis}`)
-      if (input instanceof HTMLInputElement)
-        input.value = ''
-    }
-  }
 
   // A save that went through without finding the place on the map, so I know to add the coordinates by hand
   const unplaced = (scope: string) => form?.scope === scope && 'geocodeFailed' in form && form.geocodeFailed
@@ -306,33 +281,10 @@
 
   const chainOf = ({ segment, stopId }: Stretch) => data.legRows.filter(leg => leg.segment === segment && leg.stopId === stopId)
 
-  // A new leg carries on from the last one, or spans the whole stretch when it's the first
-  function freshLeg(stretch: Stretch) {
-    const last = chainOf(stretch).at(-1)
-    const from = last
-      ? { name: last.toName, lat: last.toLat, lng: last.toLng }
-      : stretch.start
-    const to = last
-      ? null
-      : stretch.end
-
-    return {
-      fromName: from?.name,
-      fromLat: from?.lat,
-      fromLng: from?.lng,
-      toName: to?.name,
-      toLat: to?.lat,
-      toLng: to?.lng,
-      mode: stretch.mode,
-    }
-  }
-
   function toggleStretch(key: string) {
     openStretch = openStretch === key
       ? null
       : key
-    editingLeg = null
-    addingLeg = null
   }
 
   let viewing: number | null = $state(null)
@@ -580,173 +532,18 @@
     {/if}
   {/snippet}
 
-  {#snippet legFields(values: { fromName?: string | null, fromLat?: string | number | null, fromLng?: string | number | null, toName?: string | null, toLat?: string | number | null, toLng?: string | number | null, mode?: string | null, date?: string | null, label?: string | null })}
-    <div class="row">
-      <label class="grow">
-        {t('admin.trips.fields.fromName')}
-        <input name="fromName" required value={values.fromName ?? ''} oninput={renamed('from')} />
-      </label>
-      <label>
-        {t('admin.trips.fields.lat')}
-        <input name="fromLat" type="number" step="any" min="-90" max="90" value={values.fromLat ?? ''} />
-      </label>
-      <label>
-        {t('admin.trips.fields.lng')}
-        <input name="fromLng" type="number" step="any" min="-180" max="180" value={values.fromLng ?? ''} />
-      </label>
-    </div>
-    <div class="row">
-      <label class="grow">
-        {t('admin.trips.fields.toName')}
-        <input name="toName" required value={values.toName ?? ''} oninput={renamed('to')} />
-      </label>
-      <label>
-        {t('admin.trips.fields.lat')}
-        <input name="toLat" type="number" step="any" min="-90" max="90" value={values.toLat ?? ''} />
-      </label>
-      <label>
-        {t('admin.trips.fields.lng')}
-        <input name="toLng" type="number" step="any" min="-180" max="180" value={values.toLng ?? ''} />
-      </label>
-    </div>
-    <div class="row">
-      <label>
-        {t('admin.trips.fields.mode')}
-        <select name="mode">
-          <option value="" selected={!values.mode}>{t('admin.trips.modeNone')}</option>
-          {#each MODES as option (option)}
-            <option value={option} selected={option === values.mode}>{t(`look.modes.${option}`)}</option>
-          {/each}
-        </select>
-      </label>
-      <label>
-        {t('admin.trips.fields.legDate')}
-        <input name="date" type="date" value={values.date ?? ''} />
-      </label>
-      <label class="grow">
-        {t('admin.trips.fields.legLabel')}
-        <input name="label" value={values.label ?? ''} />
-      </label>
-    </div>
-    <p class="hint">{t('trip.legHint')}</p>
-  {/snippet}
-
-  {#snippet stationsForm(stretch: Stretch, values: { stations?: string | null, mode?: string | null })}
-    {@const scope = `stations-${stretch.stopId}`}
-    <form method="POST" action="?/setStations" class="edit" use:enhance={saveStations}>
-      <input type="hidden" name="stopId" value={stretch.stopId} />
-      <label>
-        {t('trip.stations')}
-        <textarea name="stations" rows="2">{values.stations ?? ''}</textarea>
-      </label>
-      <div class="row">
-        <label>
-          {t('admin.trips.fields.mode')}
-          <select name="mode">
-            {#each MODES as option (option)}
-              <option value={option} selected={option === (values.mode || 'train')}>{t(`look.modes.${option}`)}</option>
-            {/each}
-          </select>
-        </label>
-      </div>
-      <p class="hint">{t('trip.stationsHint', { from: stretch.start?.name ?? '', to: stretch.end?.name ?? '' })}</p>
-      {#if failed(scope)}
-        <p class="error">{failed(scope)?.error}</p>
-      {/if}
-      <div class="actions">
-        <button type="submit" disabled={lookingUp}>
-          {lookingUp
-            ? t('trip.lookingUp')
-            : t('trip.saveStations')}
-        </button>
-      </div>
-    </form>
-  {/snippet}
-
-  <!-- The legs of one stretch, each editable in place, then a new leg and, on the way into a stop, its stations -->
+  <!-- One stretch of travel as a route ladder, the places in order with a leg between each pair -->
   {#snippet stretchPanel(stretch: Stretch)}
-    {@const chain = chainOf(stretch)}
-    <div class="stretch">
-      {#if chain.length}
-        <ol class="legs plain-list">
-          {#each chain as leg, legIndex (leg.id)}
-            {@const scope = `leg-${leg.id}`}
-            <li>
-              {#if editingLeg === leg.id}
-                <form method="POST" action="?/updateLeg" class="edit" use:enhance={closeOnSave(() => editingLeg = null)}>
-                  <input type="hidden" name="id" value={leg.id} />
-                  {@render stretchFields(stretch)}
-                  {@render legFields(failed(scope) ?? leg)}
-                  {#if failed(scope)}
-                    <p class="error">{failed(scope)?.error}</p>
-                  {/if}
-                  <div class="actions">
-                    <button type="submit">{t('trip.save')}</button>
-                    <button type="button" onclick={() => editingLeg = null}>{t('trip.cancel')}</button>
-                    <button type="submit" formaction="?/deleteLeg" class="danger" onclick={guardDelete(t('trip.confirmDeleteLeg'))}>{t('trip.deleteLeg')}</button>
-                  </div>
-                </form>
-              {:else}
-                <p class="leg">
-                  {#if leg.mode}
-                    <ModeGlyph mode={leg.mode} label={t(`look.modes.${leg.mode}`)} />
-                  {/if}
-                  {t('trip.legRoute', { from: leg.fromName, to: leg.toName })}{#if leg.label}, {leg.label}{/if}{#if leg.date}, <time class="when" datetime={leg.date}>{formatDate(leg.date)}</time>{/if}
-                </p>
-                <div class="tools">
-                  <button type="button" class="edit-toggle" onclick={() => editingLeg = leg.id}>{t('trip.edit')}</button>
-                  <button type="button" class="edit-toggle" aria-pressed={onMap === leg.id} onclick={() => showOnMap(leg.id)}>{t('trip.onMap')}</button>
-                  <form method="POST" action="?/moveLeg" use:enhance>
-                    <input type="hidden" name="id" value={leg.id} />
-                    <button type="submit" class="edit-toggle" name="direction" value="up" disabled={legIndex === 0}>{t('trip.earlier')}</button>
-                    <button type="submit" class="edit-toggle" name="direction" value="down" disabled={legIndex === chain.length - 1}>{t('trip.later')}</button>
-                  </form>
-                </div>
-              {/if}
-            </li>
-          {/each}
-        </ol>
-      {:else}
-        <p class="hint">{t('trip.noLegs')}</p>
-      {/if}
-
-      {#if addingLeg === stretch.key}
-        {@const scope = `newLeg-${stretch.key}`}
-        <form method="POST" action="?/addLeg" class="edit" use:enhance={closeOnSave(() => addingLeg = null)}>
-          <input type="hidden" name="stretch" value={stretch.key} />
-          {@render stretchFields(stretch)}
-          {@render legFields(failed(scope) ?? freshLeg(stretch))}
-          {#if failed(scope)}
-            <p class="error">{failed(scope)?.error}</p>
-          {/if}
-          <div class="actions">
-            <button type="submit">{t('trip.save')}</button>
-            <button type="button" onclick={() => addingLeg = null}>{t('trip.cancel')}</button>
-          </div>
-        </form>
-      {:else}
-        <button type="button" class="edit-toggle" onclick={() => addingLeg = stretch.key}>{t('trip.addLeg')}</button>
-      {/if}
-
-      {#if stretch.segment === 'arrive'}
-        {@render stationsForm(stretch, failed(`stations-${stretch.stopId}`) ?? {
-          stations: stationsOf(chain),
-          mode: stretch.mode,
-        })}
-      {/if}
-    </div>
+    <StretchLadder {stretch} chain={chainOf(stretch)} {onMap} onshow={showOnMap} onclose={() => openStretch = null} />
   {/snippet}
 
-  <!-- Which stretch a leg belongs to. The page never moves a leg from one stretch to another -->
-  {#snippet stretchFields(stretch: Stretch)}
-    <input type="hidden" name="segment" value={stretch.segment} />
-    <input type="hidden" name="stopId" value={stretch.stopId ?? ''} />
-  {/snippet}
-
-  {#snippet stretchToggle(stretch: Stretch, label: string)}
+  <!-- Under a stop it is a glyph and a count beside the other tools. At the foot of the list it keeps its words -->
+  {#snippet stretchToggle(stretch: Stretch, label: string, spelled: boolean)}
     {@const count = chainOf(stretch).length}
-    <button type="button" class="edit-toggle" aria-expanded={openStretch === stretch.key} onclick={() => toggleStretch(stretch.key)}>
-      {label}{#if count}&nbsp;({count}){/if}
+    <button type="button" class="glyph-button" aria-expanded={openStretch === stretch.key} title={label} aria-label={label} onclick={() => toggleStretch(stretch.key)}>
+      <ToolGlyph tool="route" />{#if spelled}{label}{/if}{#if count}{spelled
+        ? ` (${count})`
+        : count}{/if}
     </button>
   {/snippet}
 
@@ -861,13 +658,35 @@
                 </form>
               {:else}
                 <div class="info">
-                  <h3>
-                    {#if onMap}
-                      <button type="button" class="locate" title={t('trip.showOnMap')} onclick={() => locate(stop)}>{stop.name}</button>
-                    {:else}
-                      {stop.name}
-                    {/if}{#if stop.country}, {stop.country}<Flag country={stop.country} />{/if}
-                  </h3>
+                  <div class="title">
+                    <h3>
+                      {#if onMap}
+                        <button type="button" class="locate" title={t('trip.showOnMap')} onclick={() => locate(stop)}>{stop.name}</button>
+                      {:else}
+                        {stop.name}
+                      {/if}{#if stop.country}, {stop.country}<Flag country={stop.country} />{/if}
+                    </h3>
+                    {#if data.owner}
+                      {@const wayIn = stretchInto(index)}
+                      <div class="tools" class:held={openStretch === wayIn.key}>
+                        <button type="button" class="glyph-button" title={t('trip.edit')} aria-label={t('trip.edit')} onclick={() => editingStop = stop.id}>
+                          <ToolGlyph tool="edit" />
+                        </button>
+                        <form method="POST" action="?/moveStop" use:enhance>
+                          <input type="hidden" name="id" value={stop.id} />
+                          <button type="submit" class="glyph-button" name="direction" value="up" disabled={index === 0} title={t('trip.earlier')} aria-label={t('trip.earlier')}>
+                            <ToolGlyph tool="up" />
+                          </button>
+                          <button type="submit" class="glyph-button" name="direction" value="down" disabled={index === data.stops.length - 1} title={t('trip.later')} aria-label={t('trip.later')}>
+                            <ToolGlyph tool="down" />
+                          </button>
+                        </form>
+                        {@render stretchToggle(wayIn, index === 0
+                          ? t('trip.wayOut')
+                          : t('trip.wayHere'), false)}
+                      </div>
+                    {/if}
+                  </div>
                   {#if stop.base}
                     <p class="base-note">{t('trip.base')}</p>
                   {/if}
@@ -887,19 +706,6 @@
                   {/if}
                   {#if unplaced(scope)}
                     <p class="hint" role="status">{t('admin.trips.geocodeFailed')}</p>
-                  {/if}
-                  {#if data.owner}
-                    <div class="tools">
-                      <button type="button" class="edit-toggle" onclick={() => editingStop = stop.id}>{t('trip.edit')}</button>
-                      <form method="POST" action="?/moveStop" use:enhance>
-                        <input type="hidden" name="id" value={stop.id} />
-                        <button type="submit" class="edit-toggle" name="direction" value="up" disabled={index === 0}>{t('trip.earlier')}</button>
-                        <button type="submit" class="edit-toggle" name="direction" value="down" disabled={index === data.stops.length - 1}>{t('trip.later')}</button>
-                      </form>
-                      {@render stretchToggle(stretchInto(index), index === 0
-                        ? t('trip.wayOut')
-                        : t('trip.wayHere'))}
-                    </div>
                   {/if}
                   {#each data.dayTrips[stop.id] ?? [] as dayTrip (dayTrip.id)}
                     <div class="day-trip">
@@ -960,7 +766,7 @@
         {/if}
         {@render addEntry(null, data.trip.startDate, t('trip.addEntry'))}
         {#if wayHome}
-          {@render stretchToggle(wayHome, t('trip.wayBack'))}
+          {@render stretchToggle(wayHome, t('trip.wayBack'), true)}
           {#if openStretch === wayHome.key}
             {@render stretchPanel(wayHome)}
           {/if}
@@ -1250,54 +1056,42 @@
     }
   }
 
+  // The stop's name with my editing tools beside it. On a phone they're always there, over on the right
+  .title {
+    display: flex;
+    gap: 0.5rem 0.75rem;
+    align-items: center;
+
+    h3 {
+      min-width: 0;
+    }
+  }
+
   .tools {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    margin: 0.35rem 0 0;
+    flex: none;
+    gap: 0.3rem;
+    margin-inline-start: auto;
 
     form {
       display: flex;
-      gap: 0.4rem;
+      gap: 0.3rem;
     }
   }
 
-  // The legs of a stretch under the stop they lead into, set off like a day trip but in the line colour
-  .stretch {
-    display: grid;
-    gap: 0.6rem;
-    justify-items: start;
-    margin: 0.75rem 0 0;
-    padding-left: 0.75rem;
-    border-left: 2px dashed var(--line);
-
-    > .edit,
-    > .legs {
-      justify-self: stretch;
-      margin: 0;
-    }
-
-    .hint {
-      margin: 0;
-    }
-  }
-
-  .adds > .stretch {
-    flex-basis: 100%;
-  }
-
-  .legs {
-    display: grid;
-    gap: 0.5rem;
-
+  // Where there's a pointer they sit right after the name and wait until I'm on the stop, or its way in is open
+  @media (hover: hover) and (min-width: 48rem) {
     .tools {
-      margin: 0.15rem 0 0;
+      margin-inline-start: 0;
+      opacity: 0;
+      transition: opacity 120ms ease-out;
     }
-  }
 
-  .leg {
-    margin: 0;
-    font-size: 0.95rem;
+    .itinerary > li:hover .tools,
+    .title:focus-within .tools,
+    .tools.held {
+      opacity: 1;
+    }
   }
 
   // Entries that don't sit under any stop, before the first or with nothing to place them by
@@ -1320,7 +1114,8 @@
     margin: 2rem 0 0;
     padding-left: 3.25rem;
 
-    > .adding {
+    > .adding,
+    > :global(.ladder) {
       flex-basis: 100%;
     }
   }
