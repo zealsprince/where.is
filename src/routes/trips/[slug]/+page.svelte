@@ -20,6 +20,7 @@
   import StretchLadder from '#lib/components/StretchLadder.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
+  import VisibilityMenu from '#lib/components/VisibilityMenu.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { placeEntries } from '#lib/itinerary.ts'
   import { dateMark, MODES, tripLook } from '#lib/look.ts'
@@ -180,9 +181,6 @@
     observer.observe(grid)
     return () => observer.disconnect()
   }
-
-  // The same choices as the admin's, an empty one leaving the photo to the trip's visibility
-  const photoVisibilities = ['guests', 'private'] as const
 
   const placed = $derived(placeEntries(data.entries, data.stops))
 
@@ -834,37 +832,10 @@
               <figcaption>{photo.caption}</figcaption>
             {/if}
             {#if data.owner}
-              <!-- Saves as soon as it's picked. Without scripts the button does it -->
-              <!-- An icon in the corner for who sees it. The select lies invisible over it, so a tap opens the usual picker -->
+              <!-- A disc in the corner for who sees it, opening onto the three choices. Saves as soon as one's picked -->
               <form method="POST" action="?/photoVisibility" class="seen" use:enhance={() => async ({ update }) => update({ reset: false })}>
                 <input type="hidden" name="id" value={photo.id} />
-                <span class="seen-glyph" aria-hidden="true">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    {#if photo.visibility === 'private'}
-                      <rect x="5" y="11" width="14" height="10" rx="2" />
-                      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                    {:else if photo.visibility === 'guests'}
-                      <circle cx="9" cy="8" r="3.5" />
-                      <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" />
-                      <path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.4c2 .8 3.5 2.8 3.5 5.6" />
-                    {:else}
-                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
-                      <circle cx="12" cy="12" r="3" />
-                    {/if}
-                  </svg>
-                </span>
-                <select
-                  name="visibility"
-                  aria-label={t('admin.trips.fields.photoVisibility')}
-                  title={t(`admin.trips.photoVisibility.${photo.visibility ?? 'all'}`)}
-                  onchange={event => event.currentTarget.form?.requestSubmit()}
-                >
-                  <option value="" selected={!photo.visibility}>{t('admin.trips.photoVisibility.all')}</option>
-                  {#each photoVisibilities as visibility (visibility)}
-                    <option value={visibility} selected={photo.visibility === visibility}>{t(`admin.trips.photoVisibility.${visibility}`)}</option>
-                  {/each}
-                </select>
-                <noscript><button type="submit" class="edit-toggle">{t('trip.save')}</button></noscript>
+                <VisibilityMenu value={photo.visibility ?? null} />
               </form>
             {/if}
           </figure>
@@ -1435,6 +1406,11 @@
     border-color: var(--ink-soft);
   }
 
+  // A photo with its menu open sits over the ones beside it, which each tilt in a layer of their own
+  figure:has(.seen :global([aria-expanded='true'])) {
+    z-index: 5;
+  }
+
   // A small paper disc in the photo's top corner
   .seen {
     position: absolute;
@@ -1442,33 +1418,6 @@
     right: 0.85rem;
     width: 1.9rem;
     height: 1.9rem;
-
-    .seen-glyph {
-      display: grid;
-      place-items: center;
-      width: 100%;
-      height: 100%;
-      border-radius: 50%;
-      background: color-mix(in srgb, var(--paper-light) 90%, transparent);
-      color: var(--ink);
-      box-shadow: var(--shadow);
-      pointer-events: none;
-    }
-
-    select {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      opacity: 0;
-      cursor: pointer;
-    }
-
-    // The invisible select takes the focus, so its ring goes on the disc that shows
-    &:has(select:focus-visible) .seen-glyph {
-      outline: 2px solid var(--ink);
-      outline-offset: 2px;
-    }
   }
 
   .all-photos {
