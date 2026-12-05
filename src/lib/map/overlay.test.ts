@@ -5,8 +5,9 @@ import { threadOverlay } from './overlay.ts'
 
 // Every stroke with the points of the path it drew, keyed by the colour it was drawn in
 function recorder() {
-  const strokes: { style: string, points: ScreenPoint[] }[] = []
+  const strokes: { style: string, points: ScreenPoint[], dashed: boolean }[] = []
   let path: ScreenPoint[] = []
+  let dash: number[] = []
   const ctx = {
     canvas: { width: 200, height: 100 },
     strokeStyle: '',
@@ -19,7 +20,9 @@ function recorder() {
     restore() {},
     setTransform() {},
     clearRect() {},
-    setLineDash() {},
+    setLineDash(next: number[]) {
+      dash = next
+    },
     beginPath() {
       path = []
     },
@@ -39,6 +42,7 @@ function recorder() {
       strokes.push({
         style: ctx.strokeStyle,
         points: [...path],
+        dashed: dash.length > 0,
       })
     },
   }
@@ -141,6 +145,45 @@ describe('threadOverlay', () => {
 
     expect(drawn('exact').every(point => point.y === 0)).toBe(true)
     expect(Math.max(...drawn('flight').map(point => point.y))).toBeGreaterThan(1)
+  })
+})
+
+describe('the way out and back', () => {
+  const threads: Thread[] = [
+    {
+      kind: 'home',
+      from: { lat: 0, lng: 0 },
+      to: { lat: 0, lng: 100 },
+      tripId: 3,
+      color: 'drive',
+      mode: 'road',
+      exact: true,
+    },
+    {
+      kind: 'home',
+      from: { lat: 0, lng: 100 },
+      to: { lat: 0, lng: 200 },
+      tripId: 3,
+      color: 'fly',
+      mode: 'flight',
+    },
+  ]
+
+  it('draws a drive like any other leg and leaves a flight dashed', () => {
+    const overlay = threadOverlay({
+      target: { clientWidth: 300, clientHeight: 100 } as HTMLElement,
+      insert() {},
+      threads,
+      project: ({ lat, lng }) => ({ x: lng, y: lat }),
+      palette: { route: 'red', shadow: 'shadow', daytrip: 'sepia' },
+      reducedMotion: true,
+    })
+    overlay.showHomes(3)
+    const strokes = (style: string) => recorded.strokes.filter(stroke => stroke.style === style)
+
+    expect(strokes('drive').length).toBeGreaterThan(0)
+    expect(strokes('drive').some(stroke => stroke.dashed)).toBe(false)
+    expect(strokes('fly').every(stroke => stroke.dashed)).toBe(true)
   })
 })
 

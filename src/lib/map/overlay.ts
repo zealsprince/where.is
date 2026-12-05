@@ -263,7 +263,11 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       return shape && shape.points.length > 1 && active(strand)
         ? [
             {
-              kind,
+              // The way out and back by road or rail looks like any other leg. Only a flight, or a gap I never said how
+              // I crossed, keeps home's dashes
+              kind: kind === 'home' && thread.exact
+                ? 'route'
+                : kind,
               rope: shape,
               color: inks[index],
               mode: thread.mode,
