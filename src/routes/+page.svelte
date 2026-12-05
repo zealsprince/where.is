@@ -524,7 +524,15 @@
         {@const onlyCountry = trip.countries.length === 1
           ? trip.countries[0]
           : null}
-        <a class="return" href={resolve('/')} data-sveltekit-reset="false">{t('trip.allTrips')}</a>
+        <div class="top" style:--stamp={trip.look.color}>
+          <a class="return" href={resolve('/')} data-sveltekit-reset="false">{t('trip.allTrips')}</a>
+          {#if trip.phase !== 'past'}
+            <Stamp tone="sepia" size="small" tilt={-2}>{t(`home.phases.${trip.phase}`)}</Stamp>
+          {/if}
+          {#if trip.visibility !== 'public'}
+            <Stamp size="small" tilt={3}>{t(`admin.trips.visibility.${trip.visibility}`)}</Stamp>
+          {/if}
+        </div>
 
         <!-- Everything in here that's drawn in the stamp red takes the trip's ink: pin numbers, the here-now mark, link underlines -->
         <article class="detail" style:--stamp={trip.look.color}>
@@ -534,35 +542,15 @@
           {/if}
 
           <div class="struck">
-            <TripStamp title={trip.title} startDate={trip.startDate} endDate={trip.endDate} shape={trip.look.stamp} color={trip.look.color} mode={trip.mode} tilt={-4} />
+            <div class="entry">
+              <TripStamp title={trip.title} startDate={trip.startDate} endDate={trip.endDate} shape={trip.look.stamp} color={trip.look.color} mode={trip.mode} tilt={-4} />
+            </div>
+            {#each trip.countries as country, index (country)}
+              <span class="country">
+                <Stamp variant="postage" color={trip.look.color} size="small" tilt={[-8, 6, 10][index]}><Flag {country} variant="stamp" />{country}</Stamp>
+              </span>
+            {/each}
           </div>
-
-          {#if trip.shots.photos.length}
-            <!-- A taste of the photos, each a way into the whole trip -->
-            <Prints
-              class="taste"
-              photos={trip.shots.photos}
-              total={trip.shots.total}
-              seed={trip.id}
-              trip={trip.slug}
-            />
-          {/if}
-
-          {#if trip.countries.length || trip.phase !== 'past' || trip.visibility !== 'public'}
-            <p class="marks">
-              {#each trip.countries as country, index (country)}
-                <Stamp variant="postage" color={trip.look.color} size="small" tilt={index % 2
-                  ? 3
-                  : -2}><Flag {country} variant="stamp" />{country}</Stamp>
-              {/each}
-              {#if trip.phase !== 'past'}
-                <Stamp tone="sepia" size="small" tilt={-2}>{t(`home.phases.${trip.phase}`)}</Stamp>
-              {/if}
-              {#if trip.visibility !== 'public'}
-                <Stamp size="small" tilt={3}>{t(`admin.trips.visibility.${trip.visibility}`)}</Stamp>
-              {/if}
-            </p>
-          {/if}
 
           <!-- Above the stops, so a long list never pushes the way into the trip off the bottom of the sidebar -->
           <a class="whole" href={resolve('/trips/[slug]', { slug: trip.slug })}>{t('home.openTrip')}</a>
@@ -586,6 +574,17 @@
             </ol>
           {:else}
             <p>{t('trip.noStops')}</p>
+          {/if}
+
+          {#if trip.shots.photos.length}
+            <!-- A taste of the photos at the foot of the trip, each a way into it -->
+            <Prints
+              class="taste"
+              photos={trip.shots.photos}
+              total={trip.shots.total}
+              seed={trip.id}
+              trip={trip.slug}
+            />
           {/if}
         </article>
       {:else}
@@ -1641,24 +1640,59 @@
     .summary {
       color: var(--ink-soft);
     }
+  }
 
-    .marks {
-      margin: 0 0 1.25rem;
+  // The way back with the trip's status beside it
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem 0.9rem;
+    align-items: center;
+    margin: 0 0 1rem;
+
+    .return {
+      margin: 0;
     }
   }
 
-  // A fifth bigger than its own size, which the stamp sets by shape
+  // The trip's stamp with a postage stamp for each country stuck on around it, one at each of three corners
   .struck {
+    position: relative;
     display: grid;
     place-items: center;
-    margin: 1.5rem 0;
+    margin: 1.5rem 0 2rem;
+  }
+
+  // A fifth bigger than its own size, which the stamp sets by shape
+  .entry {
     zoom: 1.2;
   }
 
-  .detail :global(.taste) {
-    --print-width: min(100%, 12rem);
+  .country {
+    position: absolute;
+    z-index: 1;
 
-    margin-block: 0 2rem;
+    &:nth-of-type(1) {
+      top: -0.5rem;
+      left: 0;
+    }
+
+    &:nth-of-type(2) {
+      right: 0;
+      bottom: -0.75rem;
+    }
+
+    &:nth-of-type(3) {
+      top: -0.25rem;
+      right: 0.25rem;
+    }
+  }
+
+  // As wide as the column leaves once the pile's scatter has room
+  .detail :global(.taste) {
+    --print-width: min(100% - 2.5rem, 20rem);
+
+    margin-block: 0.5rem 2rem;
   }
 
   .itinerary {
