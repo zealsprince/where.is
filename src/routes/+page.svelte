@@ -520,6 +520,10 @@
     <div class="body" id="drawer-body" bind:this={body} inert={!open && wide.current}>
       {#if selected}
         {@const trip = selected}
+        <!-- A trip in one country stamps it once and leaves it off each place, as the trip page does -->
+        {@const onlyCountry = trip.countries.length === 1
+          ? trip.countries[0]
+          : null}
         <a class="return" href={resolve('/')} data-sveltekit-reset="false">{t('trip.allTrips')}</a>
 
         <!-- Everything in here that's drawn in the stamp red takes the trip's ink: pin numbers, the here-now mark, link underlines -->
@@ -544,8 +548,13 @@
             />
           {/if}
 
-          {#if trip.phase !== 'past' || trip.visibility !== 'public'}
+          {#if trip.countries.length || trip.phase !== 'past' || trip.visibility !== 'public'}
             <p class="marks">
+              {#each trip.countries as country, index (country)}
+                <Stamp variant="postage" color={trip.look.color} size="small" tilt={index % 2
+                  ? 3
+                  : -2}><Flag {country} variant="stamp" />{country}</Stamp>
+              {/each}
               {#if trip.phase !== 'past'}
                 <Stamp tone="sepia" size="small" tilt={-2}>{t(`home.phases.${trip.phase}`)}</Stamp>
               {/if}
@@ -564,7 +573,7 @@
                 <li class:passing={stop.id === passing}>
                   <span class="pin-number" class:base={stop.base} aria-hidden="true">{stopNumbers(trip.stops).get(stop.id) ?? ''}</span>
                   <div>
-                    <h3>{stop.name}{#if stop.country}, {stop.country}<Flag country={stop.country} />{/if}</h3>
+                    <h3>{stop.name}{#if stop.country && stop.country !== onlyCountry}, {stop.country}<Flag country={stop.country} />{/if}</h3>
                     {#if stop.id === trip.hereId}
                       <p class="here">{t('trip.here')}</p>
                     {/if}

@@ -31,8 +31,14 @@ const date = check<string>('a date like 2026-05-01', isDate)
 const slug = check<string>('lowercase letters, digits and single hyphens', value => typeof value === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value))
 const visibility = check<'public' | 'guests' | 'private'>('public, guests or private', value => value === 'public' || value === 'guests' || value === 'private')
 
-// A copy of MODES in src/lib/look.ts, which the CLI can't import. Change both together.
-const MODES = ['flight', 'train', 'road', 'ship'] as const
+// A copy of MODES in src/lib/look.ts, which the CLI can't import. Change both together: a test checks they match.
+export const MODES = [
+  'flight',
+  'train',
+  'road',
+  'ship',
+  'hike',
+] as const
 const mode = check<typeof MODES[number]>(MODES.join(', '), value => MODES.includes(value as typeof MODES[number]))
 
 function nullable<T>(inner: Check<T>): Check<T | null> {

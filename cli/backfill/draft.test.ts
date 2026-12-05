@@ -3,7 +3,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { draftLine, parseDraft, slugOf, titleOf, uniqueSlugs, writeDrafts } from './draft.ts'
+import { MODES as SITE_MODES } from '../../src/lib/look.ts'
+import { draftLine, MODES, parseDraft, slugOf, titleOf, uniqueSlugs, writeDrafts } from './draft.ts'
+
+// The CLI keeps its own copy of the modes, since it can't import the site's when it runs
+it('knows every way the site can say I travelled', () => {
+  expect(MODES).toEqual(SITE_MODES)
+})
 
 function sample(slug = 'porto-2024'): Draft {
   return {
@@ -115,7 +121,7 @@ describe('parseDraft', () => {
       mode: 'teleport',
       stops,
     })))
-      .toThrow('mode must be flight, train, road, ship or null; stops[0].arrivedBy must be flight, train, road, ship or null')
+      .toThrow('mode must be flight, train, road, ship, hike or null; stops[0].arrivedBy must be flight, train, road, ship, hike or null')
   })
 
   it('lists every problem with its path', () => {
