@@ -31,6 +31,11 @@ describe('parseLadder', () => {
           label: ' ICE 33 ',
           date: '2025-10-22',
           via: [],
+          track: [
+            [8.8, 53.1],
+            [12.6, 55.7],
+          ],
+          ascent: 120,
         },
       ],
     })
@@ -50,6 +55,8 @@ describe('parseLadder', () => {
           via: [
             [9.2, 53.4],
           ],
+          track: null,
+          ascent: null,
         },
         {
           id: null,
@@ -57,6 +64,11 @@ describe('parseLadder', () => {
           label: 'ICE 33',
           date: '2025-10-22',
           via: [],
+          track: [
+            [8.8, 53.1],
+            [12.6, 55.7],
+          ],
+          ascent: 120,
         },
       ],
     })
@@ -106,6 +118,8 @@ describe('parseLadder', () => {
           label: '',
           date: '',
           via: [],
+          track: null,
+          ascent: null,
         },
       ],
     })

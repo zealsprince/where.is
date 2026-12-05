@@ -74,7 +74,7 @@ How I actually travelled, where a straight line won't do. A leg's `segment` is `
 - `DELETE /api/legs/[id]`
 - `POST /api/legs/[id]/move`: `direction`, within its stretch.
 
-`GET /api/trips/[slug]` carries the trip's `legs`.
+`GET /api/trips/[slug]` carries the trip's `legs`. A leg with `recorded` set runs along a GPS track laid on it from the trip page rather than a routed path, and its `ascent` is the metres climbed when the track had heights.
 
 ### Journal entries
 

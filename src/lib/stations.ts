@@ -13,13 +13,15 @@ export interface LadderPlace {
 }
 
 // The leg between two rungs, with the points on the map a road leg is routed through. Its id is the leg it was, so one
-// that didn't change can keep the roads it found
+// that didn't change can keep the roads it found. A track is a line I recorded, sent once when it's laid on the leg
 export interface LadderLeg {
   id: number | null
   mode: string | null
   label: string
   date: string
   via: unknown[]
+  track?: unknown[] | null
+  ascent?: number | null
 }
 
 export interface Ladder {
@@ -76,6 +78,10 @@ export function parseLadder(raw: unknown): Ladder | null {
       via: Array.isArray(leg?.via)
         ? leg.via
         : [],
+      track: Array.isArray(leg?.track)
+        ? leg.track
+        : null,
+      ascent: number(leg?.ascent),
     })),
   }
 }

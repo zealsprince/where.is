@@ -19,7 +19,7 @@ import { legs, stops, trips } from './db/schema.ts'
 import { createDestination, findDestination, planDestination, updateDestination } from './destinations.ts'
 import { geocode, reverseGeocode } from './geocode.ts'
 import { createHome, updateHome } from './homes.ts'
-import { addLeg, legMode, legsOf, lngLats, replaceStretch, SEGMENTS, setLegRoute, updateLeg } from './legs.ts'
+import { addLeg, legMode, legsOf, lngLats, replaceStretch, SEGMENTS, setLegRoute, trackLine, updateLeg } from './legs.ts'
 import { enqueue, enqueueDestination, enqueuePing, notifyTripPublished } from './notifications.ts'
 import { addPhoto, orderByTakenAt } from './photos.ts'
 import { createPing } from './pings.ts'
@@ -146,8 +146,12 @@ export interface RoutingOptions {
 }
 
 // A leg by road follows the roads, and one on foot the trails, from its start through any points I dragged it through
-// to its end. Anything else, or a way the service can't find, has no path and draws straight between its ends
+// to its end. Anything else, or a way the service can't find, has no path and draws straight between its ends. A track
+// I recorded is already the way I went
 export async function routeLeg(db: Db, leg: Leg, { route: find = route }: RoutingOptions = {}) {
+  if (leg.recorded)
+    return leg
+
   const profile = profileOf(legMode(db, leg))
   const path = profile
     ? await find([
@@ -245,6 +249,7 @@ export async function setStretchCommand(db: Db, tripId: number, input: StretchIn
   // Checked before the lookups, so a bad mode or bend doesn't cost a second a place first
   const modes = input.legs.map(leg => choice(leg.mode, MODES, 'errors.invalidMode') ?? fallback)
   const bends = input.legs.map(leg => lngLats(leg.via) ?? [])
+  const tracks = input.legs.map(leg => trackLine(leg.track))
 
   const points: Station[] = []
   let lookups = 0
@@ -287,20 +292,38 @@ export async function setStretchCommand(db: Db, tripId: number, input: StretchIn
     .map(leg => [leg.id, leg]))
   const chain = replaceStretch(db, tripId, segment, stopId, ladderChain(points, input.legs.map((leg, index) => ({ ...leg, mode: modes[index] }))))
 
-  // A leg whose ends, mode and bends didn't change keeps the roads it found, without asking the routing service again
+  // A leg whose ends, mode and bends didn't change keeps the roads it found, without asking the routing service again.
+  // A recorded track is where I actually went, so it stays through a new mode or a nudged end
   const saved = []
   for (const [index, leg] of chain.entries()) {
+    const track = tracks[index]
+    if (track) {
+      saved.push(setLegRoute(db, leg.id, {
+        via: null,
+        path: track,
+        recorded: true,
+        ascent: input.legs[index].ascent,
+      }) ?? leg)
+      continue
+    }
+
     const old = before.get(input.legs[index].id ?? -1)
     const via = bends[index]
-    const same = old
-      && old.mode === leg.mode
+    const same = old && (old.recorded || (
+      old.mode === leg.mode
       && old.fromLat === leg.fromLat
       && old.fromLng === leg.fromLng
       && old.toLat === leg.toLat
       && old.toLng === leg.toLng
       && JSON.stringify(old.via ?? []) === JSON.stringify(via)
+    ))
     if (same) {
-      saved.push(setLegRoute(db, leg.id, { via: old.via, path: old.path }) ?? leg)
+      saved.push(setLegRoute(db, leg.id, {
+        via: old.via,
+        path: old.path,
+        recorded: old.recorded,
+        ascent: old.ascent,
+      }) ?? leg)
       continue
     }
 

@@ -5,6 +5,7 @@ import type { Leg } from './db/schema.ts'
 import type { Field } from './trips.ts'
 import { and, asc, desc, eq, gt, inArray, isNull, lt, max } from 'drizzle-orm'
 import { MODES } from '#lib/look.ts'
+import { simplify } from '#lib/simplify.ts'
 import { legs, stops, trips } from './db/schema.ts'
 import { choice, coordinate, date, optional, required, touch, tripStopId, ValidationError } from './trips.ts'
 
@@ -14,6 +15,9 @@ export type LngLat = [number, number]
 
 // The routing service takes 50 waypoints a request, and the two ends are two of them
 export const MAX_VIA = 48
+
+// A recorded track comes simplified from the page. This is room for a long day, not the raw GPS points
+export const MAX_TRACK = 2000
 
 export type Segment = typeof SEGMENTS[number]
 
@@ -203,10 +207,10 @@ export function legMode(db: Db, leg: Pick<Leg, 'tripId' | 'segment' | 'stopId' |
 }
 
 // A dragged point is only kept if it's a real place
-export function lngLats(points: unknown): LngLat[] | null {
+export function lngLats(points: unknown, most = MAX_VIA): LngLat[] | null {
   if (points === null || points === undefined)
     return null
-  if (!Array.isArray(points) || points.length > MAX_VIA)
+  if (!Array.isArray(points) || points.length > most)
     throw new ValidationError('errors.invalidCoordinates')
 
   return points.map((point) => {
@@ -222,8 +226,18 @@ export function lngLats(points: unknown): LngLat[] | null {
   })
 }
 
-// Where a leg's route runs. via is left as it was when it isn't given
-export function setLegRoute(db: Db, id: number, route: { via?: unknown, path: LngLat[] | null }): Leg | undefined {
+// A track I recorded, as a line short enough to store, or null when there isn't one
+export function trackLine(points: unknown): LngLat[] | null {
+  const line = lngLats(points, MAX_TRACK)
+  if (line && line.length < 2)
+    throw new ValidationError('errors.invalidCoordinates')
+
+  return line && simplify(line)
+}
+
+// Where a leg's route runs. via is left as it was when it isn't given. A path is the routing service's unless it says
+// it's a track I recorded
+export function setLegRoute(db: Db, id: number, route: { via?: unknown, path: LngLat[] | null, recorded?: boolean, ascent?: number | null }): Leg | undefined {
   return db.update(legs)
     .set({
       ...route.via === undefined
@@ -232,6 +246,8 @@ export function setLegRoute(db: Db, id: number, route: { via?: unknown, path: Ln
             via: lngLats(route.via),
           },
       path: route.path,
+      recorded: route.recorded ?? false,
+      ascent: route.ascent ?? null,
     })
     .where(eq(legs.id, id))
     .returning()

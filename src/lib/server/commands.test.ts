@@ -590,6 +590,153 @@ describe('setStretchCommand', () => {
     expect(legsOf(db, [tripId]).map(leg => leg.via)).toEqual([null, null])
   })
 
+  it('keeps a track I recorded through a new mode, a nudged hut and a new label, without routing it', async () => {
+    const trails = router([
+      [0, 0],
+      [1, 1],
+    ])
+    const day1 = [
+      [8.3, 53.56],
+      [9.4, 53.5],
+      [10, 54],
+    ]
+    const day2 = [
+      [10, 54],
+      [11.5, 55.2],
+      [12.57, 55.68],
+    ]
+    const hut = { name: 'Hut', lat: 54, lng: 10 }
+    const [first, second] = await setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [BUTJADINGEN, hut, COPENHAGEN],
+      legs: [
+        {
+          ...by('hike'),
+          track: day1,
+          ascent: 640,
+        },
+        {
+          ...by('hike'),
+          track: day2,
+          ascent: null,
+        },
+      ],
+    }, {
+      ...atlas(STATIONS),
+      route: trails.route,
+    })
+
+    expect(trails.calls).toEqual([])
+    expect([first.path, first.recorded, first.ascent]).toEqual([day1, true, 640])
+    expect([second.path, second.recorded, second.ascent]).toEqual([day2, true, null])
+
+    await setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [
+        BUTJADINGEN,
+        { ...hut, lat: 54.1 },
+        COPENHAGEN,
+      ],
+      legs: [
+        by('road', { id: first.id }),
+        by('hike', { id: second.id }),
+      ],
+    }, {
+      ...atlas(STATIONS),
+      route: trails.route,
+    })
+
+    const [walked] = legsOf(db, [tripId])
+    expect(trails.calls).toEqual([])
+    expect([
+      walked.mode,
+      walked.path,
+      walked.recorded,
+      walked.ascent,
+    ]).toEqual(['road', day1, true, 640])
+
+    const named = await updateLegCommand(db, walked.id, {
+      segment: 'arrive',
+      stopId: copenhagen,
+      fromName: walked.fromName,
+      fromLat: walked.fromLat,
+      fromLng: walked.fromLng,
+      toName: walked.toName,
+      toLat: walked.toLat,
+      toLng: walked.toLng,
+      mode: 'hike',
+      label: 'Day one',
+    }, { route: trails.route })
+    expect(trails.calls).toEqual([])
+    expect(named?.path).toEqual(day1)
+  })
+
+  it('routes a leg again once its track is forgotten', async () => {
+    const trails = router([
+      [0, 0],
+      [1, 1],
+    ])
+    const options = {
+      ...atlas(STATIONS),
+      route: trails.route,
+    }
+    const track = [
+      [8.3, 53.56],
+      [10, 55],
+      [12.57, 55.68],
+    ]
+    await setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [BUTJADINGEN, COPENHAGEN],
+      legs: [
+        {
+          ...by('hike'),
+          track,
+          ascent: 300,
+        },
+      ],
+    }, options)
+
+    // The page sends a forgotten track's leg without its id
+    const [leg] = await setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [BUTJADINGEN, COPENHAGEN],
+      legs: [
+        by('hike'),
+      ],
+    }, options)
+
+    expect(trails.profiles).toEqual(['foot-hiking'])
+    expect([leg.path, leg.recorded, leg.ascent]).toEqual([
+      [
+        [0, 0],
+        [1, 1],
+      ],
+      false,
+      null,
+    ])
+  })
+
+  it('turns away a track that isn\'t a line', async () => {
+    await expect(setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [BUTJADINGEN, COPENHAGEN],
+      legs: [
+        {
+          ...by('hike'),
+          track: [
+            [8.3, 53.56],
+          ],
+        },
+      ],
+    }, atlas(STATIONS))).rejects.toThrow()
+  })
+
   it('routes a road leg again through the bends I moved', async () => {
     const roads = router([
       [0, 0],

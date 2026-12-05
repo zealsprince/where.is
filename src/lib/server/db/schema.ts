@@ -67,6 +67,11 @@ export const legs = sqliteTable('legs', {
   // The way along the roads from the start through the via points to the end, [lng, lat] each and simplified. Empty
   // for anything that isn't routed, which then draws straight between its ends
   path: text({ mode: 'json' }).$type<[number, number][]>(),
+  // The path is a track I recorded rather than one the routing service found, so nothing routes over it while the
+  // leg's ends stay put
+  recorded: integer({ mode: 'boolean' }).notNull().default(false),
+  // How far I climbed, in metres, when the track has heights
+  ascent: real(),
   createdAt: text().notNull().default(now),
 }, table => [
   index('legs_trip_segment_idx').on(table.tripId, table.segment, table.position),

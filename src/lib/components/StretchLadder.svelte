@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Mode } from '#lib/look.ts'
   import type { StretchDraft } from '#lib/stretch.svelte.ts'
+  import { distanceOf, parseGpx } from '#lib/gpx.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { MODES } from '#lib/look.ts'
   import ModeGlyph from './postal/ModeGlyph.svelte'
@@ -11,7 +12,8 @@
   }
 
   const { draft }: Props = $props()
-  const { t, formatDate } = useI18n()
+  const i18n = useI18n()
+  const { t, formatDate } = i18n
 
   // Which leg has its label and date open, and which one I'm typing a new place into. By position, since a save
   // hands every leg a new key
@@ -36,6 +38,35 @@
   const focus = (node: HTMLInputElement) => {
     node.focus()
   }
+
+  // What went wrong with the last file, before it got as far as a save
+  let trackError = $state<string | null>(null)
+
+  async function pick(event: Event & { currentTarget: HTMLInputElement }) {
+    const input = event.currentTarget
+    const [file] = input.files ?? []
+    input.value = ''
+    if (!file)
+      return
+
+    const problem = draft.lay(parseGpx(await file.text()))
+    trackError = problem && t(problem, { count: 20 })
+  }
+
+  // How long a leg's line runs, and how far I climbed when a track I recorded says
+  function stats(leg: StretchDraft['legs'][number]) {
+    if (!leg.path)
+      return null
+
+    const distance = (distanceOf(leg.path.map(([lng, lat]) => ({ lat, lng }))) / 1000)
+      .toLocaleString(i18n.locale, { maximumFractionDigits: 1 })
+    return leg.ascent === null
+      ? t('trip.distance', { distance })
+      : t('trip.distanceClimb', {
+          distance,
+          ascent: Math.round(leg.ascent).toLocaleString(i18n.locale),
+        })
+  }
 </script>
 
 <div class="ladder" aria-busy={draft.saving}>
@@ -47,6 +78,17 @@
       </button>
     {/each}
   </div>
+
+  <div class="track">
+    <label class:disabled={draft.saving}>
+      <input type="file" accept=".gpx,application/gpx+xml" disabled={draft.saving} onchange={pick} />
+      {t('trip.layTrack')}
+    </label>
+    <p class="hint">{t('trip.trackHint')}</p>
+  </div>
+  {#if trackError}
+    <p class="error" role="alert">{trackError}</p>
+  {/if}
 
   {#if !draft.stored}
     <div class="unstored">
@@ -91,6 +133,9 @@
           {#if leg.label || leg.date}
             <span class="detail">{[leg.label, leg.date && formatDate(leg.date)].filter(Boolean).join(', ')}</span>
           {/if}
+          {#if stats(leg)}
+            <span class="detail">{stats(leg)}</span>
+          {/if}
 
           <span class="tools">
             <button type="button" class="glyph-button" aria-expanded={open === index} title={t('trip.legDetails')} aria-label={t('trip.legDetails')} onclick={() => open = open === index
@@ -98,6 +143,11 @@
               : index}>
               <ToolGlyph tool="edit" />
             </button>
+            {#if leg.recorded}
+              <button type="button" class="glyph-button" title={t('trip.forgetTrack')} aria-label={t('trip.forgetTrack')} disabled={draft.saving} onclick={() => draft.forget(index)}>
+                <ToolGlyph tool="straight" />
+              </button>
+            {/if}
             {#if leg.via.length}
               <button type="button" class="glyph-button" title={t('trip.straighten')} aria-label={t('trip.straighten')} disabled={draft.saving} onclick={() => draft.bend(index, [])}>
                 <ToolGlyph tool="straight" />
@@ -173,6 +223,54 @@
     :global(.mode-glyph) {
       width: 1rem;
       height: 1rem;
+    }
+  }
+
+  .track {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.75rem;
+    align-items: center;
+
+    .hint {
+      flex: 1 1 16rem;
+      margin: 0;
+    }
+
+    // The file picker itself is hidden behind its label, which looks like every other button here
+    input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+    }
+
+    // Dressed as the buttons are in app.scss, at the size of the route button below
+    label {
+      position: relative;
+      padding: 0.3rem 0.8rem;
+      border: 1.5px solid var(--ink);
+      border-radius: var(--radius);
+      font-family: var(--font-type);
+      font-size: 0.85rem;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+
+      &:hover:not(.disabled) {
+        background: var(--ink);
+        color: var(--paper);
+      }
+
+      &:has(:focus-visible) {
+        outline: 3px solid var(--gold);
+        outline-offset: 2px;
+        box-shadow: 0 0 0 2px var(--ink);
+      }
+
+      &.disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
     }
   }
 

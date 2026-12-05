@@ -1,5 +1,8 @@
+import type { TrackPoint } from './gpx.ts'
 import type { Mode } from './look.ts'
+import { layTrack } from './gpx.ts'
 import { MODES, ROUTED } from './look.ts'
+import { MAX_STATIONS } from './stations.ts'
 
 export type LngLat = [number, number]
 
@@ -32,6 +35,8 @@ export interface StretchLegRow {
   date: string | null
   via: LngLat[] | null
   path: LngLat[] | null
+  recorded: boolean
+  ascent: number | null
 }
 
 export interface Rung extends StretchEnd {
@@ -47,6 +52,10 @@ export interface Rail {
   date: string
   via: LngLat[]
   path: LngLat[] | null
+  // The path is a track I recorded, and track is one waiting to be sent
+  recorded: boolean
+  ascent: number | null
+  track: LngLat[] | null
 }
 
 // What the map is handed to edit: every place and the legs between them
@@ -140,6 +149,8 @@ export class StretchDraft {
           date: leg.date ?? '',
           via: leg.via ?? [],
           path: leg.path,
+          recorded: leg.recorded,
+          ascent: leg.ascent,
         }))
       : [
           this.#rail(fallback),
@@ -156,8 +167,22 @@ export class StretchDraft {
       date: '',
       via: [],
       path: null,
+      recorded: false,
+      ascent: null,
+      track: null,
       ...from,
     }
+  }
+
+  // A track laid on the map as it's sent, so it shows before the save comes back
+  #recorded(mode: Mode, line: LngLat[], ascent: number | null, from: Partial<Rail> = {}): Rail {
+    return this.#rail(mode, {
+      ...from,
+      path: line,
+      track: line,
+      recorded: true,
+      ascent,
+    })
   }
 
   // Every place has a name to look up or a spot on the map to name it from
@@ -177,8 +202,9 @@ export class StretchDraft {
         at: [rung.lng!, rung.lat!],
         fixed: rung.fixed,
       })),
+      // A recorded track is already the way I went, so pulling on it drops a place rather than bending it
       legs: this.legs.map(leg => ({
-        routed: ROUTED.includes(leg.mode),
+        routed: ROUTED.includes(leg.mode) && !leg.recorded,
         via: leg.via,
         path: leg.path,
       })),
@@ -202,7 +228,14 @@ export class StretchDraft {
         lat,
         lng,
       })),
-      legs: this.legs.map(({ id, mode, label, date, via }) => ({ id, mode, label, date, via })),
+      legs: this.legs.map(({ id, mode, label, date, via, track, ascent }) => ({
+        id,
+        mode,
+        label,
+        date,
+        via,
+        ...track && { track, ascent },
+      })),
     })
 
     this.saving = true
@@ -276,6 +309,9 @@ export class StretchDraft {
       return
 
     const split = this.legs[index]
+    const pieces = 'at' in place && split.recorded && split.path
+      ? cut(split.path, place.at)
+      : null
     const rung: Rung = 'at' in place
       ? {
           key: this.#next++,
@@ -292,7 +328,17 @@ export class StretchDraft {
           fixed: false,
         }
     this.rungs.splice(index + 1, 0, rung)
-    this.legs.splice(index, 1, this.#rail(split.mode, { label: split.label, date: split.date }), this.#rail(split.mode))
+    // A track cut in two keeps the way I went on both sides. How much of the climb fell on each side is lost with the
+    // heights, which only the file had
+    this.legs.splice(index, 1, ...pieces
+      ? [
+          this.#recorded(split.mode, pieces[0], null, { label: split.label, date: split.date }),
+          this.#recorded(split.mode, pieces[1], null),
+        ]
+      : [
+          this.#rail(split.mode, { label: split.label, date: split.date }),
+          this.#rail(split.mode),
+        ])
     return this.save()
   }
 
@@ -328,9 +374,94 @@ export class StretchDraft {
       this.legs.splice(-1, 1)
     }
     else {
-      const before = this.legs[index - 1]
-      this.legs.splice(index - 1, 2, this.#rail(before.mode, { label: before.label, date: before.date }))
+      const [before, after] = this.legs.slice(index - 1, index + 1)
+      const kept = { label: before.label, date: before.date }
+      this.legs.splice(index - 1, 2, before.recorded && after.recorded && before.path && after.path
+        ? this.#recorded(before.mode, [
+            ...before.path,
+            ...after.path,
+          ], before.ascent !== null && after.ascent !== null
+            ? before.ascent + after.ascent
+            : null, kept)
+        : this.#rail(before.mode, kept))
     }
     return this.save()
   }
+
+  // A file's track over the whole stretch, from a watch or an app. Each day it recorded ends at a new place, unless
+  // the places in between are there already, when it's cut at them instead. Comes back with what stopped it
+  lay(segments: readonly TrackPoint[][]): 'errors.trackEmpty' | 'errors.trackUnplaced' | 'errors.tooManyStations' | null {
+    if (this.saving)
+      return null
+    if (!segments.length)
+      return 'errors.trackEmpty'
+    if (this.rungs.some(rung => rung.lat === null || rung.lng === null))
+      return 'errors.trackUnplaced'
+
+    const between = this.rungs.slice(1, -1).map(rung => ({ lat: rung.lat!, lng: rung.lng! }))
+    const { stops, pieces } = layTrack(segments, between)
+    if (this.rungs.length - 2 + stops.length > MAX_STATIONS)
+      return 'errors.tooManyStations'
+
+    this.rungs.splice(1, 0, ...stops.map(([lng, lat]) => ({
+      key: this.#next++,
+      name: '',
+      lat,
+      lng,
+      fixed: false,
+    })))
+    const old = this.legs
+    this.legs = pieces.map((piece, index) => {
+      const was = old.length === pieces.length
+        ? old[index]
+        : old[0]
+      return this.#recorded(was.mode, piece.line, piece.ascent, old.length === pieces.length
+        ? { id: was.id, label: was.label, date: was.date }
+        : {})
+    })
+    void this.save()
+    return null
+  }
+
+  // Back to a way the routing service finds. Sent without its id, the leg can't keep the track it had
+  forget(index: number) {
+    if (this.saving)
+      return
+    Object.assign(this.legs[index], {
+      id: null,
+      path: null,
+      recorded: false,
+      ascent: null,
+      track: null,
+    })
+    return this.save()
+  }
+}
+
+// A line split where it passes closest to a point, the point joining both halves. Never at an end, where one half
+// would be a single point, and not at all when the line is too short to split
+function cut(line: readonly LngLat[], [lng, lat]: LngLat): [LngLat[], LngLat[]] | null {
+  if (line.length < 3)
+    return null
+
+  let nearest = 1
+  let best = Infinity
+  for (const [index, [x, y]] of line.slice(0, -1).entries()) {
+    if (index === 0)
+      continue
+    const far = (x - lng) ** 2 + (y - lat) ** 2
+    if (far < best) {
+      best = far
+      nearest = index
+    }
+  }
+
+  return [
+    [
+      ...line.slice(0, nearest + 1),
+    ],
+    [
+      ...line.slice(nearest),
+    ],
+  ]
 }
