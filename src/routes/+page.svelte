@@ -25,6 +25,7 @@
   import { tripLook } from '#lib/look.ts'
   import { stopNumbers } from '#lib/map/bounds.ts'
   import { tripStrengths, withHidden } from '#lib/map/emphasis.ts'
+  import { stayDays } from '#lib/map/trace.ts'
   import { countryTally } from '#lib/passport.ts'
 
   const { data, form }: PageProps = $props()
@@ -101,8 +102,9 @@
   // way the panel's list numbers them
   const pins = $derived(trips.flatMap((trip) => {
     const numbers = stopNumbers(trip.stops)
+    const stays = stayDays(trip.stops, trip.endDate)
 
-    return trip.stops.flatMap(({ id, name, lat, lng, position, arrivedBy, base }): Pin[] =>
+    return trip.stops.flatMap(({ id, name, lat, lng, position, arrivedBy, base }, index): Pin[] =>
       lat !== null && lng !== null
         ? [
             {
@@ -116,10 +118,14 @@
               mode: arrivedBy ?? trip.mode ?? undefined,
               base,
               number: numbers.get(id),
+              days: stays[index],
             },
           ]
         : [])
   }))
+
+  // The stop the picked trip is passing as it plays out on the map
+  let passing = $state<number | null>(null)
 
   // Empty for a visitor, who isn't told where home is. Only the card I'm pointing at draws its legs
   const homes = $derived(trips.map((trip): TripHome => ({
@@ -400,6 +406,9 @@
       {emphasis}
       {spot}
       onselect={pick}
+      ontrace={(stop) => {
+        passing = stop
+      }}
     />
   </div>
 
@@ -552,7 +561,7 @@
           {#if trip.stops.length}
             <ol class="itinerary plain-list">
               {#each trip.stops as stop (stop.id)}
-                <li>
+                <li class:passing={stop.id === passing}>
                   <span class="pin-number" class:base={stop.base} aria-hidden="true">{stopNumbers(trip.stops).get(stop.id) ?? ''}</span>
                   <div>
                     <h3>{stop.name}{#if stop.country}, {stop.country}<Flag country={stop.country} />{/if}</h3>
@@ -1653,10 +1662,24 @@
       grid-template-columns: 1.3rem minmax(0, 1fr);
       gap: 0.7rem;
       align-items: start;
+      margin-inline: -0.4rem;
+      padding: 0.2rem 0.4rem;
+      border-radius: var(--radius);
+      transition: background-color 250ms ease-out;
     }
 
     .pin-number {
       margin-top: 0.15rem;
+      transition: scale 250ms ease-out;
+    }
+
+    // Where the trip has got to as it plays out on the map, marked over like a highlighter in the trip's ink
+    > li.passing {
+      background: color-mix(in srgb, var(--stamp) 14%, transparent);
+
+      .pin-number {
+        scale: 1.2;
+      }
     }
 
     h3 {

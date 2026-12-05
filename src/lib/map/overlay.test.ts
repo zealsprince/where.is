@@ -144,8 +144,8 @@ describe('threadOverlay', () => {
   })
 })
 
-describe('tracing a picked trip', () => {
-  // Given out of order: the second stretch of the way first
+describe('playing a picked trip out', () => {
+  // Given out of order: the way into the second stop first
   const threads: Thread[] = [
     {
       kind: 'route',
@@ -155,6 +155,7 @@ describe('tracing a picked trip', () => {
       color: 'second',
       mode: 'road',
       exact: true,
+      step: 2,
     },
     {
       kind: 'route',
@@ -164,10 +165,18 @@ describe('tracing a picked trip', () => {
       color: 'first',
       mode: 'road',
       exact: true,
+      step: 1,
     },
   ]
+  // No way out to draw, so it starts resting at the first stop
+  const steps = [
+    { travel: 1000, dwell: 500, stop: 10 },
+    { travel: 1000, dwell: 500, stop: 11 },
+    { travel: 1000, dwell: 500, stop: 12 },
+    { travel: 1000, dwell: 0, stop: null },
+  ]
 
-  it('draws the way out from its start, a stretch at a time', () => {
+  it('draws the way into each stop in turn, rests there, and says where it is', () => {
     const now = vi.spyOn(performance, 'now').mockReturnValue(0)
     const overlay = threadOverlay({
       target: { clientWidth: 300, clientHeight: 100 } as HTMLElement,
@@ -177,23 +186,30 @@ describe('tracing a picked trip', () => {
       palette: { route: 'red', shadow: 'shadow', daytrip: 'sepia' },
       reducedMotion: false,
     })
-    const strokes = (style: string) => recorded.strokes.filter(stroke => stroke.style === style)
+    const last = (style: string) => recorded.strokes.filter(stroke => stroke.style === style).at(-1)
+    const passed: (number | null)[] = []
+    const at = (time: number) => {
+      now.mockReturnValue(time)
+      recorded.strokes.length = 0
+      overlay.move()
+    }
 
-    overlay.trace(2)
-    // A fifth of the way in time, eased to just under half the length: most of the first stretch and none of the second
-    now.mockReturnValue(320)
-    recorded.strokes.length = 0
-    overlay.move()
+    overlay.trace(2, steps, step => passed.push(step))
 
-    expect(strokes('second')).toEqual([])
-    const first = strokes('first').at(-1)!.points
-    expect(first[0]).toEqual({ x: 0, y: 0 })
-    expect(first.at(-1)!.x).toBeCloseTo(97.6, 1)
+    // Halfway along the way into the second stop, after resting half a second at the first
+    at(1000)
+    expect(last('first')!.points.at(-1)!.x).toBeCloseTo(50)
+    expect(last('second')).toBeUndefined()
 
-    // Done drawing, both stretches are whole again
-    now.mockReturnValue(2000)
-    overlay.move()
-    expect(strokes('second').at(-1)!.points.at(-1)).toEqual({ x: 200, y: 0 })
+    // Halfway into the third
+    at(2500)
+    expect(last('first')!.points.at(-1)).toEqual({ x: 100, y: 0 })
+    expect(last('second')!.points.at(-1)!.x).toBeCloseTo(150)
+
+    // Played out, everything whole again
+    at(5000)
+    expect(last('second')!.points.at(-1)).toEqual({ x: 200, y: 0 })
+    expect(passed).toEqual([1, 2, null])
     now.mockRestore()
   })
 })

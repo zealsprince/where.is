@@ -1,6 +1,7 @@
 import type { Strengths } from './emphasis.ts'
 import type { Rope, ScreenPoint } from './rope.ts'
 import type { Thread, ThreadKind, ThreadPalette } from './threads.ts'
+import type { TraceStep } from './trace.ts'
 import { strengthOf } from './emphasis.ts'
 import { createRope, distance, follow, isSettled, restingShape, setRestLength, step } from './rope.ts'
 import { DAMPING, drawThreads, ITERATIONS, STEP_DT, SUBSTEPS, threadPhysics } from './threads.ts'
@@ -30,27 +31,6 @@ interface Strand {
 
 // Keeps swinging this long after the map stops, so the last frames of a move are never skipped
 const TAIL = 250
-// How long a picked trip takes to draw itself out along the way I went
-const TRACE = 1600
-
-const near = (a: { lat: number, lng: number }, b: { lat: number, lng: number }) => Math.abs(a.lat - b.lat) < 1e-6 && Math.abs(a.lng - b.lng) < 1e-6
-
-// A trip's threads in the order I travelled them: from the one nothing leads into, each to the one that starts where it
-// ended. Whatever doesn't chain goes on the end
-function travelled<T extends { thread: Thread }>(strands: readonly T[]): T[] {
-  const left = [...strands]
-  const order: T[] = []
-  while (left.length) {
-    const last = order.at(-1)
-    let index = last
-      ? left.findIndex(strand => near(strand.thread.from, last.thread.to))
-      : left.findIndex(strand => !left.some(other => other !== strand && near(other.thread.to, strand.thread.from)))
-    if (index < 0)
-      index = 0
-    order.push(...left.splice(index, 1))
-  }
-  return order
-}
 
 // The first stretch of a line, so much of its length along
 function cut(points: readonly ScreenPoint[], length: number): ScreenPoint[] {
@@ -147,8 +127,16 @@ export function threadOverlay({ target, insert, threads, project, palette: first
   // A trip filtered out of the list has no strength at all, and its threads are neither moved nor drawn
   const active = ({ kind, thread }: Strand) => (kind !== 'home' || thread.tripId === homeTrip) && strengthOf(strengths, thread.tripId) > 0
   const swinging = (strand: Strand) => active(strand) && strengthOf(strengths, strand.thread.tripId) >= 1
-  // A trip I just picked, drawing itself out from the start of its way
-  let traced: { trip: number, since: number } | null = null
+  // A trip I just picked, playing itself out a step at a time: the way into each stop, then a rest there
+  let traced: { trip: number, steps: readonly TraceStep[], since: number, at: number, onstep?: (step: number | null) => void } | null = null
+
+  // Has the trip's page told of a step change since the last frame. Null once it's done
+  function reach(step: number | null) {
+    if (!traced || traced.at === step)
+      return
+    traced.at = step ?? -1
+    traced.onstep?.(step)
+  }
 
   function size() {
     dpr = window.devicePixelRatio || 1
@@ -199,33 +187,64 @@ export function threadOverlay({ target, insert, threads, project, palette: first
     if (!traced)
       return null
 
-    const progress = Math.min(1, (performance.now() - traced.since) / TRACE)
-    if (progress >= 1) {
-      traced = null
-      return null
+    const { trip, steps } = traced
+    const mine = strands.filter(strand => strand.kind !== 'daytrip' && strand.thread.tripId === trip && active(strand))
+    const shapeOf = (strand: Strand) => strand.rope?.points ?? strand.still ?? []
+    const drawn = new Map<Strand, ScreenPoint[]>()
+
+    // A thread with no step of its own isn't part of the way, so it's there from the start
+    for (const strand of mine) {
+      if (strand.thread.step === undefined)
+        drawn.set(strand, shapeOf(strand))
     }
 
-    const trip = traced.trip
-    const shown = travelled(strands.filter(strand => strand.kind !== 'daytrip' && strand.thread.tripId === trip && active(strand)))
-    const shapes = shown.map(strand => strand.rope?.points ?? strand.still ?? [])
-    const total = shapes.reduce((sum, points) => sum + lengthOf(points), 0)
-    // Quick off the mark and gentle into the last stop
-    let left = total * (1 - (1 - progress) ** 3)
-    const drawn = new Map<Strand, ScreenPoint[]>()
+    let clock = performance.now() - traced.since
     let pen: ScreenPoint | undefined
-    for (const [index, strand] of shown.entries()) {
-      const points = cut(shapes[index], left)
-      drawn.set(strand, points)
-      left -= lengthOf(shapes[index])
-      if (points.length > 1)
-        pen = points.at(-1)
+    for (const [index, step] of steps.entries()) {
+      const going = mine.filter(strand => strand.thread.step === index)
+      const shapes = going.map(shapeOf)
+      // Nothing to draw, as on the way out of a trip with no home on file, takes no time
+      const travel = going.length
+        ? step.travel
+        : 0
+
+      if (clock < travel + step.dwell) {
+        reach(index)
+        const total = shapes.reduce((sum, points) => sum + lengthOf(points), 0)
+        // Eased in and out, so the pen sets off and pulls in rather than jumping
+        const share = clock < travel
+          ? (1 - Math.cos(Math.PI * clock / travel)) / 2
+          : 1
+        let left = total * share
+        for (const [at, strand] of going.entries()) {
+          const points = cut(shapes[at], left)
+          drawn.set(strand, points)
+          left -= lengthOf(shapes[at])
+          if (points.length > 1)
+            pen = points.at(-1)
+        }
+
+        // Resting at a stop with nothing drawn yet: the pen waits where the next stretch sets off
+        const next = mine.find(strand => (strand.thread.step ?? -1) > index)
+        pen ??= next && shapeOf(next)[0]
+        return {
+          trip,
+          drawn,
+          pen,
+          ink: inks[strands.indexOf(going[0] ?? mine[0])],
+        }
+      }
+
+      clock -= travel + step.dwell
+      for (const [at, strand] of going.entries()) {
+        drawn.set(strand, shapes[at])
+        pen = shapes[at].at(-1) ?? pen
+      }
     }
-    return {
-      trip,
-      drawn,
-      pen,
-      ink: inks[strands.indexOf(shown[0])],
-    }
+
+    reach(null)
+    traced = null
+    return null
   }
 
   function draw() {
@@ -363,13 +382,22 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       draw()
       wake()
     },
-    // Draws a trip out along the way I went, once. Left as it is when motion is turned down
-    trace(trip: number) {
-      if (reducedMotion)
+    // Plays a trip out along the way I went, once, telling which step it's on. Left as it is when motion is turned down.
+    // Null stops whatever was playing
+    trace(trip: number | null, steps: readonly TraceStep[] = [], onstep?: (step: number | null) => void) {
+      traced?.onstep?.(null)
+      traced = null
+      if (trip === null || reducedMotion) {
+        draw()
         return
+      }
+
       traced = {
         trip,
+        steps,
         since: performance.now(),
+        at: -1,
+        onstep,
       }
       wake()
     },

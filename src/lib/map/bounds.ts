@@ -16,6 +16,8 @@ export interface Pin {
   // Its number in the list beside the map. A stop without coordinates still takes a number there, so the map can't
   // count its own pins and match
   number?: number | null
+  // How many days I stayed, so a trip played out on the map rests here as long
+  days?: number
 }
 
 // What each stop of one trip is called, in position order: a base gets no number and the rest count up past it

@@ -229,6 +229,7 @@ describe('buildThreads', () => {
         from: { lat: 51, lng: -114 },
         to: { lat: 50, lng: 20 },
         mode: 'flight',
+        step: 0,
       },
       {
         kind: 'home',
@@ -236,6 +237,7 @@ describe('buildThreads', () => {
         from: { lat: 52, lng: 21 },
         to: { lat: 53.5, lng: 8.3 },
         mode: 'train',
+        step: 2,
       },
     ])
   })
@@ -270,12 +272,14 @@ describe('buildThreads', () => {
         tripId: 1,
         from: { lat: 41, lng: -8 },
         to: { lat: 40, lng: -8 },
+        step: 1,
       },
       {
         kind: 'route',
         tripId: 1,
         from: { lat: 40, lng: -8 },
         to: { lat: 39, lng: -9 },
+        step: 2,
       },
     ])
   })

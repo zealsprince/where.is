@@ -9,6 +9,7 @@
   import type { ScreenPoint } from '#lib/map/rope.ts'
   import type { Rect } from '#lib/map/sketch.ts'
   import type { Thread, TripHome, TripLeg } from '#lib/map/threads.ts'
+  import type { TraceStep } from '#lib/map/trace.ts'
   import type { LngLat, StretchChange, StretchShape } from '#lib/stretch.svelte.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
   import { mount, unmount, untrack } from 'svelte'
@@ -23,7 +24,8 @@
   import { threadPalette } from '#lib/map/palette.ts'
   import { tiltFor } from '#lib/map/pins.ts'
   import { headRect, placeLabels, sketchProjection } from '#lib/map/sketch.ts'
-  import { buildThreads } from '#lib/map/threads.ts'
+  import { buildThreads, overGround } from '#lib/map/threads.ts'
+  import { tracePlan } from '#lib/map/trace.ts'
   import { watchTheme } from '#lib/theme.ts'
 
   interface Props {
@@ -50,6 +52,8 @@
     spot?: { lat: number, lng: number } | null
     /** Makes the pins clickable. They stay out of the tab order, so whatever lists the same places has to offer the same choice */
     onselect?: (target: PinTarget) => void
+    /** The stop a picked trip is passing as it plays out on the map, and null once it's done */
+    ontrace?: (stop: number | null) => void
     class?: string
     labelLocale?: string
     /** One stretch of travel to edit on the map: its places and the legs between them, each point [lng, lat]. Mine alone */
@@ -71,7 +75,7 @@
     color?: string
   }
 
-  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onstretch }: Props = $props()
+  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onstretch, ontrace }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
   const NOW = '★'
@@ -163,7 +167,7 @@
     showHomes: (trip: number | null) => void
     goTo: (point: { lat: number, lng: number }, bottom: number, left: number) => void
     rethread: (next: Thread[], key: string) => void
-    trace: (trip: number) => void
+    trace: (trip: number | null, steps?: readonly TraceStep[], onstep?: (step: number | null) => void) => void
     edit: (stretch: StretchShape) => () => void
   }
   let stage = $state.raw<Stage>()
@@ -216,16 +220,27 @@
     ? pins
     : pins.filter(pin => pin.target.tripId === trip)
 
-  // Everything a picked trip covers: its pins, the roads and stations its legs run through, and home at either end
-  const coverOf = (trip: number) => [
-    ...inFocus(trip),
-    ...legs.filter(leg => leg.tripId === trip).flatMap(leg => [
-      leg.from,
-      leg.to,
-      ...leg.path ?? [],
-    ]),
-    ...homes.filter(home => home.tripId === trip).flatMap(home => [home.from, home.to].filter(point => point !== null)),
-  ]
+  // Everything in view: the pins, the roads and stations the legs run through, and home at either end of the one trip
+  // whose way out and back is shown. A picked trip shows its own. With none picked, only a trip page has one. Home only
+  // counts when I went there over the ground: a flight to Europe would leave the trip itself a speck mid-ocean
+  const coverOf = (trip: number | null) => {
+    const homeTrip = trip ?? homeFor
+    const home = homes.find(each => each.tripId === homeTrip)
+    const homeLeg = (leg: TripLeg) => leg.tripId === homeTrip && overGround(leg.mode ?? home?.mode)
+    return [
+      ...inFocus(trip),
+      ...legs
+        .filter(leg => (trip === null || leg.tripId === trip) && (leg.segment === 'arrive' || homeLeg(leg)))
+        .flatMap(leg => [
+          leg.from,
+          leg.to,
+          ...leg.path ?? [],
+        ]),
+      ...home && overGround(home.mode)
+        ? [home.from, home.to].filter(point => point !== null)
+        : [],
+    ]
+  }
 
   // Runs only in the browser, so the server never loads MapLibre
   $effect(() => {
@@ -262,8 +277,9 @@
         return
 
       maplibre.setWorkerUrl(worker.default)
-      const bounds = boundsFor(points)!
-      const single = points.length === 1
+      const cover = untrack(() => coverOf(null))
+      const bounds = boundsFor(cover)!
+      const single = cover.length === 1
       const padding = untrack(() => fitPadding(reserveBottom, reserveLeft))
       const first = paletteFrom(element)
 
@@ -352,6 +368,8 @@
       overlay = lay(strings)
       let laid = untrack(() => threaded)
       let shownStretch: string | undefined
+      // A trace waiting on the map to finish moving to its trip
+      let landing: (() => void) | undefined
 
       const started = () => overlay?.moving(true)
       const moved = () => overlay?.move()
@@ -420,9 +438,7 @@
             dim(elements[index], pinStrength(pin, of))
         },
         frame(trip, bottom, left, animate) {
-          const shown = trip === null
-            ? inFocus(null)
-            : coverOf(trip)
+          const shown = coverOf(trip)
           if (!shown.length)
             return
 
@@ -443,8 +459,23 @@
             })
           }
         },
-        trace(trip) {
-          overlay?.trace(trip)
+        // Waits for the map to land on the trip, so it plays where I can see it
+        trace(trip, steps, onstep) {
+          if (landing)
+            instance.off('moveend', landing)
+          landing = undefined
+
+          const play = () => {
+            landing = undefined
+            overlay?.trace(trip, steps, onstep)
+          }
+          if (trip !== null && instance.isMoving()) {
+            landing = play
+            instance.once('moveend', play)
+          }
+          else {
+            play()
+          }
         },
         rethread(next, key) {
           if (key === laid)
@@ -471,11 +502,14 @@
                 ...leg.path ?? [],
               ]),
             ].map(([lng, lat]) => ({ lat, lng }))
-            instance.fitBounds(boundsFor(around)!, {
-              maxZoom: 12,
-              padding: fitPadding(untrack(() => reserveBottom), untrack(() => reserveLeft)),
-              animate: !reducedMotion(),
-            })
+            const bounds = boundsFor(around)
+            if (bounds) {
+              instance.fitBounds(bounds, {
+                maxZoom: 12,
+                padding: fitPadding(untrack(() => reserveBottom), untrack(() => reserveLeft)),
+                animate: !reducedMotion(),
+              })
+            }
           }
 
           const handle = (kind: string, at: LngLat, moved?: (point: LngLat) => void) => {
@@ -644,18 +678,28 @@
     framed = built
   })
 
-  // A trip picked fresh draws itself out along the way I went, once the map has gone to it
+  // A trip picked fresh plays itself out along the way I went, once the map has gone to it: into each stop in turn,
+  // resting there as long as I stayed
   let traced: number | null = null
   $effect(() => {
     const built = stage
     const trip = focus
-    if (!built || trip === null || trip === traced) {
-      traced = trip
+    if (!built || trip === traced)
+      return
+
+    traced = trip
+    if (trip === null) {
+      built.trace(null)
       return
     }
 
-    traced = trip
-    built.trace(trip)
+    const group = untrack(() => stops)
+      .filter(pin => pin.tripId === trip)
+      .sort((a, b) => a.position - b.position)
+    const steps = tracePlan(group.map(pin => ({ id: pin.id, days: pin.days ?? 1 })))
+    built.trace(trip, steps, step => ontrace?.(step === null
+      ? null
+      : steps[step].stop))
   })
 
   $effect(() => {
