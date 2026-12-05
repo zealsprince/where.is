@@ -5,7 +5,7 @@ import { threadOverlay } from './overlay.ts'
 
 // Every stroke with the points of the path it drew, keyed by the colour it was drawn in
 function recorder() {
-  const strokes: { style: string, points: ScreenPoint[], dashed: boolean }[] = []
+  const strokes: { style: string, points: ScreenPoint[], dashed: boolean, alpha: number }[] = []
   let path: ScreenPoint[] = []
   let dash: number[] = []
   const ctx = {
@@ -43,6 +43,7 @@ function recorder() {
         style: ctx.strokeStyle,
         points: [...path],
         dashed: dash.length > 0,
+        alpha: ctx.globalAlpha,
       })
     },
   }
@@ -229,7 +230,9 @@ describe('playing a picked trip out', () => {
       palette: { route: 'red', shadow: 'shadow', daytrip: 'sepia' },
       reducedMotion: false,
     })
-    const last = (style: string) => recorded.strokes.filter(stroke => stroke.style === style).at(-1)
+    // Drawn in full, and the faded whole that stays underneath while it plays
+    const last = (style: string) => recorded.strokes.filter(stroke => stroke.style === style && stroke.alpha === 1).at(-1)
+    const faded = (style: string) => recorded.strokes.filter(stroke => stroke.style === style && stroke.alpha < 1)
     const passed: (number | null)[] = []
     const at = (time: number) => {
       now.mockReturnValue(time)
@@ -243,6 +246,7 @@ describe('playing a picked trip out', () => {
     at(1000)
     expect(last('first')!.points.at(-1)!.x).toBeCloseTo(50)
     expect(last('second')).toBeUndefined()
+    expect(faded('second').at(-1)!.points.at(-1)).toEqual({ x: 200, y: 0 })
 
     // Halfway into the third
     at(2500)

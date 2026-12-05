@@ -1,6 +1,6 @@
 import type { Strengths } from './emphasis.ts'
 import type { Rope, ScreenPoint } from './rope.ts'
-import type { Thread, ThreadKind, ThreadPalette } from './threads.ts'
+import type { DrawnThread, Thread, ThreadKind, ThreadPalette } from './threads.ts'
 import type { TraceStep } from './trace.ts'
 import { strengthOf } from './emphasis.ts'
 import { createRope, distance, follow, isSettled, restingShape, setRestLength, step } from './rope.ts'
@@ -31,6 +31,8 @@ interface Strand {
 
 // Keeps swinging this long after the map stops, so the last frames of a move are never skipped
 const TAIL = 250
+// How strongly a playing trip's way ahead of the pen still shows
+const GHOST = 0.3
 
 // The first stretch of a line, so much of its length along
 function cut(points: readonly ScreenPoint[], length: number): ScreenPoint[] {
@@ -252,30 +254,48 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       return
 
     const trace = tracing()
-    drawThreads(ctx, strands.flatMap((strand, index) => {
+    const ghosts: DrawnThread[] = []
+    const ropes: DrawnThread[] = []
+    for (const [index, strand] of strands.entries()) {
       const { kind, rope, still, thread } = strand
+      const whole = rope ?? (still && { points: still })
+      if (!whole || !active(strand))
+        continue
+
+      const drawn = {
+        // The way out and back by road or rail looks like any other leg. Only a flight, or a gap I never said how I
+        // crossed, keeps home's dashes
+        kind: kind === 'home' && thread.exact
+          ? 'route'
+          : kind,
+        rope: whole,
+        color: inks[index],
+        mode: thread.mode,
+        strength: strengthOf(strengths, thread.tripId),
+      }
+
+      // While a trip plays out, the whole of it stays on the map, faded, with the part drawn so far over it
       const traced = trace && thread.tripId === trace.trip && kind !== 'daytrip'
         ? trace.drawn.get(strand) ?? []
         : null
-      const shape = traced
-        ? { points: traced }
-        : rope ?? (still && { points: still })
-      return shape && shape.points.length > 1 && active(strand)
-        ? [
-            {
-              // The way out and back by road or rail looks like any other leg. Only a flight, or a gap I never said how
-              // I crossed, keeps home's dashes
-              kind: kind === 'home' && thread.exact
-                ? 'route'
-                : kind,
-              rope: shape,
-              color: inks[index],
-              mode: thread.mode,
-              strength: strengthOf(strengths, thread.tripId),
-            },
-          ]
-        : []
-    }), palette, dpr)
+      if (traced) {
+        ghosts.push({ ...drawn, strength: drawn.strength * GHOST })
+        if (traced.length > 1) {
+          ropes.push({
+            ...drawn,
+            rope: { points: traced },
+          })
+        }
+        continue
+      }
+
+      if (whole.points.length > 1)
+        ropes.push(drawn)
+    }
+    drawThreads(ctx, [
+      ...ghosts,
+      ...ropes,
+    ], palette, dpr)
 
     // The pen at the front of the line while it draws
     if (trace?.pen) {
