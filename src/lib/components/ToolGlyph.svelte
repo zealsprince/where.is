@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Tool = 'edit' | 'up' | 'down' | 'route' | 'map' | 'add' | 'remove'
+  export type Tool = 'edit' | 'up' | 'down' | 'route' | 'add' | 'straight' | 'remove'
 </script>
 
 <script lang="ts">
@@ -23,10 +23,12 @@
     <circle cx="4" cy="3.5" r="1.6" />
     <circle cx="12" cy="12.5" r="1.6" />
     <path d="M4 5.1v1.4c0 1.4 1 2 2.5 2h3c1.5 0 2.5.6 2.5 2v.4" stroke-dasharray="1.6 1.6" />
-  {:else if tool === 'map'}
-    <path d="M2 4l4-1.5 4 1.5 4-1.5v9.5L10 13.5 6 12l-4 1.5zM6 2.5V12M10 4v9.5" />
   {:else if tool === 'add'}
     <path d="M8 3v10M3 8h10" />
+  {:else if tool === 'straight'}
+    <circle cx="3" cy="13" r="1.4" />
+    <circle cx="13" cy="3" r="1.4" />
+    <path d="M4.2 11.8 11.8 4.2" />
   {:else if tool === 'remove'}
     <path d="M4 4l8 8M12 4l-8 8" />
   {/if}

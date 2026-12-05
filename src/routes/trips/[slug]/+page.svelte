@@ -3,10 +3,12 @@
   import type { Attachment } from 'svelte/attachments'
   import type { Marker, Pin } from '#lib/map/bounds.ts'
   import type { PinTarget } from '#lib/map/pins.ts'
+  import type { SendStretch, Stretch, StretchEnd } from '#lib/stretch.svelte.ts'
   import type { PageProps } from './$types'
   import { deserialize, enhance } from '$app/forms'
   import { invalidateAll } from '$app/navigation'
   import { resolve } from '$app/paths'
+  import { untrack } from 'svelte'
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
   import PhotoViewer from '#lib/components/PhotoViewer.svelte'
@@ -26,6 +28,7 @@
   import { strung } from '#lib/map/strung.ts'
   import { buildThreads, exactStretch } from '#lib/map/threads.ts'
   import { photosByEntry, photoUrl, thumbSize } from '#lib/photos.ts'
+  import { StretchDraft } from '#lib/stretch.svelte.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
@@ -40,46 +43,35 @@
   // The legs of one stretch at a time: the way out, the way into a stop, or the way home
   let openStretch = $state<string | null>(null)
   // The one leg I'm dragging about on the map, and how its last drop went
-  let onMap = $state<number | null>(null)
-  let rerouting = $state(false)
-  let rerouteError = $state<string | null>(null)
+  // The stretch I'm editing, in the list and on the map at once
+  let draft = $state.raw<StretchDraft | null>(null)
 
-  const mapLeg = $derived(data.legRows.find(leg => leg.id === onMap) ?? null)
-  const mapEdit = $derived(mapLeg && {
-    id: mapLeg.id,
-    from: [mapLeg.fromLng, mapLeg.fromLat] as [number, number],
-    to: [mapLeg.toLng, mapLeg.toLat] as [number, number],
-    via: mapLeg.via ?? [],
-    path: mapLeg.path,
-  })
-
-  // Every drop on the map saves at once and comes back routed along the roads again
-  async function reroute(route: { from: [number, number], to: [number, number], via: [number, number][] }) {
-    if (onMap === null)
-      return
-
+  // Every change to a stretch saves at once. It comes back with what went wrong, or null once the page has the new legs
+  const sendStretch: SendStretch = async (stretch, ladder) => {
     const body = new FormData()
-    body.set('id', String(onMap))
-    body.set('route', JSON.stringify(route))
-    rerouting = true
+    body.set('stretch', stretch.key)
+    body.set('segment', stretch.segment)
+    body.set('stopId', String(stretch.stopId ?? ''))
+    body.set('ladder', ladder)
+
     try {
-      const response = await fetch('?/dragLeg', {
+      const response = await fetch('?/setStretch', {
         method: 'POST',
         body,
         headers: { 'x-sveltekit-action': 'true' },
       })
       const result = deserialize(await response.text())
-      rerouteError = result.type === 'failure'
-        ? String(result.data?.error ?? '')
-        : result.type === 'error'
-          ? String(result.error?.message ?? result.error ?? '')
-          : null
+      if (result.type === 'failure')
+        return String(result.data?.error ?? t('trip.rerouteFailed'))
+      if (result.type === 'error')
+        return String(result.error?.message ?? t('trip.rerouteFailed'))
     }
     catch {
-      rerouteError = t('trip.rerouteFailed')
+      return t('trip.rerouteFailed')
     }
+
     await invalidateAll()
-    rerouting = false
+    return null
   }
 
   // A save that went through closes its form, one that didn't keeps it open with the error under it
@@ -131,12 +123,6 @@
   let spot = $state<{ lat: number, lng: number } | null>(null)
   let mapWrap = $state<HTMLDivElement>()
   let tall = $state(false)
-
-  function showOnMap(id: number) {
-    onMap = id
-    rerouteError = null
-    mapWrap?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
 
   // A stop's pin and its day trip pins lead to that stop in the list, the check-in star to the check-ins
   function jump({ kind, id }: PinTarget) {
@@ -225,26 +211,7 @@
     ? { ...thread, exact: true }
     : thread))
 
-  type Segment = 'out' | 'arrive' | 'back'
-
-  interface End {
-    name: string
-    lat: number | null
-    lng: number | null
-  }
-
-  // A stretch of legs and what a new leg in it starts from and heads for. The way out starts at home, which the page
-  // has no name for
-  interface Stretch {
-    key: string
-    segment: Segment
-    stopId: number | null
-    start: End | null
-    end: End | null
-    mode: string | null
-  }
-
-  const endOf = ({ name, lat, lng }: End): End => ({ name, lat, lng })
+  const endOf = ({ name, lat, lng }: StretchEnd): StretchEnd => ({ name, lat, lng })
 
   // The first stop's way in is the way out from home, every other stop's is its own
   const stretchInto = (index: number): Stretch => {
@@ -281,11 +248,52 @@
 
   const chainOf = ({ segment, stopId }: Stretch) => data.legRows.filter(leg => leg.segment === segment && leg.stopId === stopId)
 
+  // The stretch a key names now, from the itinerary as it stands
+  function stretchFor(key: string): Stretch | null {
+    if (key === 'back')
+      return wayHome
+
+    const index = key === 'out'
+      ? 0
+      : data.stops.findIndex(stop => `arrive-${stop.id}` === key)
+    return index >= 0 && index < data.stops.length
+      ? stretchInto(index)
+      : null
+  }
+
+  // The way out starts at home and the way home ends there, unless I've said otherwise
+  const homeEnd = (stretch: Stretch) => stretch.segment === 'out'
+    ? data.homeEnds?.from ?? null
+    : stretch.segment === 'back'
+      ? data.homeEnds?.to ?? null
+      : null
+
   function toggleStretch(key: string) {
     openStretch = openStretch === key
       ? null
       : key
+    const stretch = openStretch && stretchFor(openStretch)
+    draft = stretch
+      ? new StretchDraft(stretch, sendStretch)
+      : null
   }
+
+  function closeStretch() {
+    openStretch = null
+    draft = null
+  }
+
+  // The draft follows the legs the page loads, a save of its own included
+  $effect(() => {
+    const current = draft
+    const stretch = current && stretchFor(current.stretch.key)
+    if (!current || !stretch)
+      return
+
+    const chain = chainOf(stretch)
+    const home = homeEnd(stretch)
+    untrack(() => current.load(stretch, chain, home))
+  })
 
   let viewing: number | null = $state(null)
 
@@ -410,27 +418,31 @@
 
   {#if pins.length || markers.length || routes.length}
     <!-- Out of the page's measure to nearly the window's width, and as tall as I ask for -->
-    <div class="map-wrap" class:tall bind:this={mapWrap}>
+    <!-- While I edit a stretch the map stays pinned above the list, so I can work in both at once -->
+    <div class="map-wrap" class:tall class:editing={draft !== null} bind:this={mapWrap}>
       <TripMap class="trip-map" stops={pins} {markers} dayTrips={routes} legs={data.legs} homes={data.home
         ? [data.home]
-        : []} homeFor={data.trip.id} {spot} onselect={jump} editing={mapEdit} onroute={reroute} />
-      {#if mapLeg}
+        : []} homeFor={data.trip.id} {spot} onselect={jump} editing={draft?.shape ?? null} onstretch={change => draft?.apply(change)} />
+      {#if draft}
+        {@const [first, last] = [
+          draft.rungs[0],
+          draft.rungs.at(-1),
+        ]}
         <div class="route-bar" role="status">
-          <p class="route-leg">{t('trip.legRoute', { from: mapLeg.fromName, to: mapLeg.toName })}</p>
+          <p class="route-leg">{t('trip.legRoute', { from: first?.name || '?', to: last?.name || '?' })}</p>
           <p class="hint">
-            {#if rerouting}
+            {#if draft.saving}
               {t('trip.routing')}
-            {:else if rerouteError}
-              <span class="error">{rerouteError}</span>
+            {:else if draft.error}
+              <span class="error">{draft.error}</span>
+            {:else if draft.shape}
+              {t('trip.routeHint')}
             {:else}
-              {mapLeg.path
-                ? t('trip.routeHint')
-                : t('trip.routeHintEnds')}
+              {t('trip.routeHintUnplaced')}
             {/if}
           </p>
           <div class="actions">
-            <button type="button" disabled={rerouting || !mapLeg.via?.length} onclick={() => mapEdit && reroute({ from: mapEdit.from, to: mapEdit.to, via: [] })}>{t('trip.straighten')}</button>
-            <button type="button" onclick={() => onMap = null}>{t('trip.doneOnMap')}</button>
+            <button type="button" onclick={closeStretch}>{t('trip.doneOnMap')}</button>
           </div>
         </div>
       {/if}
@@ -534,7 +546,9 @@
 
   <!-- One stretch of travel as a route ladder, the places in order with a leg between each pair -->
   {#snippet stretchPanel(stretch: Stretch)}
-    <StretchLadder {stretch} chain={chainOf(stretch)} {onMap} onshow={showOnMap} onclose={() => openStretch = null} />
+    {#if draft && draft.stretch.key === stretch.key}
+      <StretchLadder {draft} />
+    {/if}
   {/snippet}
 
   <!-- Under a stop it is a glyph and a count beside the other tools. At the foot of the list it keeps its words -->
@@ -934,8 +948,22 @@
     }
   }
 
-  // A paper tab hanging under the map's bottom edge
-  // A slip of paper over the map's corner while I drag a leg about, with the way out of it
+  // Pinned under the header while I edit a stretch, shorter, so the list scrolls up beneath it
+  .map-wrap.editing {
+    position: sticky;
+    top: var(--header-height, 3.8rem);
+    z-index: 4;
+
+    :global(.map.trip-map) {
+      height: clamp(14rem, 42svh, 26rem);
+    }
+
+    .map-toggle {
+      visibility: hidden;
+    }
+  }
+
+  // A slip of paper over the map's corner while I edit a stretch, with the way out of it
   .route-bar {
     position: absolute;
     z-index: 2;

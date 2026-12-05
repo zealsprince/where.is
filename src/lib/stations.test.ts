@@ -5,7 +5,7 @@ const BUTJADINGEN = { name: 'Butjadingen', lat: 53.56, lng: 8.3 }
 const BREMEN = { name: 'Bremen Hbf', lat: 53.08, lng: 8.81 }
 const COPENHAGEN = { name: 'Copenhagen', lat: 55.68, lng: 12.57 }
 
-const leg = (mode: string, label = '', date = '') => ({ id: null, mode, label, date })
+const leg = (mode: string, label = '', date = '') => ({ id: null, mode, label, date, via: [] })
 
 describe('parseLadder', () => {
   it('shapes the places and legs the form sent', () => {
@@ -21,12 +21,16 @@ describe('parseLadder', () => {
           mode: 'road',
           label: '',
           date: '',
+          via: [
+            [9.2, 53.4],
+          ],
         },
         {
           id: null,
           mode: 'train',
           label: ' ICE 33 ',
           date: '2025-10-22',
+          via: [],
         },
       ],
     })
@@ -43,12 +47,16 @@ describe('parseLadder', () => {
           mode: 'road',
           label: '',
           date: '',
+          via: [
+            [9.2, 53.4],
+          ],
         },
         {
           id: null,
           mode: 'train',
           label: 'ICE 33',
           date: '2025-10-22',
+          via: [],
         },
       ],
     })
@@ -97,6 +105,7 @@ describe('parseLadder', () => {
           mode: null,
           label: '',
           date: '',
+          via: [],
         },
       ],
     })

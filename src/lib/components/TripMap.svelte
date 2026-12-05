@@ -9,6 +9,7 @@
   import type { ScreenPoint } from '#lib/map/rope.ts'
   import type { Rect } from '#lib/map/sketch.ts'
   import type { Thread, TripHome, TripLeg } from '#lib/map/threads.ts'
+  import type { LngLat, StretchChange, StretchShape } from '#lib/stretch.svelte.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
   import { mount, unmount, untrack } from 'svelte'
   import Compass from '#lib/components/postal/Compass.svelte'
@@ -51,24 +52,10 @@
     onselect?: (target: PinTarget) => void
     class?: string
     labelLocale?: string
-    /** One leg to drag about: its ends and the bends I routed it through, each [lng, lat]. Mine alone */
-    editing?: LegEdit | null
-    /** Where the leg's ends and bends were left after a drag */
-    onroute?: (route: LegRoute) => void
-  }
-
-  type LngLat = [number, number]
-
-  interface LegRoute {
-    from: LngLat
-    to: LngLat
-    via: LngLat[]
-  }
-
-  interface LegEdit extends LegRoute {
-    id: number
-    // The way along the roads, when it has one. Only a routed leg can be bent
-    path: LngLat[] | null
+    /** One stretch of travel to edit on the map: its places and the legs between them, each point [lng, lat]. Mine alone */
+    editing?: StretchShape | null
+    /** What I did to the stretch on the map */
+    onstretch?: (change: StretchChange) => void
   }
 
   interface MapPin {
@@ -84,7 +71,7 @@
     color?: string
   }
 
-  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onroute }: Props = $props()
+  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onstretch }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
   const NOW = '★'
@@ -176,7 +163,7 @@
     showHomes: (trip: number | null) => void
     goTo: (point: { lat: number, lng: number }, bottom: number, left: number) => void
     rethread: (next: Thread[], key: string) => void
-    edit: (leg: LegEdit) => () => void
+    edit: (stretch: StretchShape) => () => void
   }
   let stage = $state.raw<Stage>()
   // The sketch's string, for the same reason
@@ -352,7 +339,7 @@
       })
       overlay = lay(strings)
       let laid = untrack(() => threaded)
-      let shownLeg: number | undefined
+      let shownStretch: string | undefined
 
       const started = () => overlay?.moving(true)
       const moved = () => overlay?.move()
@@ -451,81 +438,113 @@
           overlay = lay(next)
           overlay.showHomes(untrack(() => homeFor))
         },
-        edit(leg) {
-          const route = {
-            from: leg.from,
-            to: leg.to,
-            via: [...leg.via],
-          }
-          const commit = () => onroute?.({ from: route.from, to: route.to, via: route.via })
+        edit(stretch) {
           const handles: MapLibreMarker[] = []
           const canvas = instance.getCanvas()
           const ink = untrack(() => stops[0]?.color) ?? ''
+          const change = (next: StretchChange) => onstretch?.(next)
 
-          // A leg picked fresh is shown whole. One that comes back routed after a drag stays where I was looking
-          if (shownLeg !== leg.id) {
-            shownLeg = leg.id
+          // A stretch opened fresh is shown whole. One that comes back routed after a change stays where I was looking
+          if (shownStretch !== stretch.key) {
+            shownStretch = stretch.key
             const around = [
-              leg.from,
-              leg.to,
-              ...leg.via,
-              ...leg.path ?? [],
+              ...stretch.places.map(place => place.at),
+              ...stretch.legs.flatMap(leg => [
+                ...leg.via,
+                ...leg.path ?? [],
+              ]),
             ].map(([lng, lat]) => ({ lat, lng }))
             instance.fitBounds(boundsFor(around)!, {
-              maxZoom: 13,
+              maxZoom: 12,
               padding: fitPadding(untrack(() => reserveBottom), untrack(() => reserveLeft)),
               animate: !reducedMotion(),
             })
           }
 
-          const handle = (kind: 'end' | 'bend', at: LngLat, place?: (point: LngLat) => void) => {
+          const handle = (kind: string, at: LngLat, moved?: (point: LngLat) => void) => {
             const element = document.createElement('div')
             element.className = `leg-handle ${kind}`
             element.style.setProperty('--handle', ink)
             const marker = new maplibre.Marker({
               element,
-              draggable: Boolean(place),
+              draggable: Boolean(moved),
             })
               .setLngLat(at)
               .addTo(instance)
             marker.on('dragend', () => {
               const { lng, lat } = marker.getLngLat()
-              place?.([lng, lat])
-              commit()
+              moved?.([lng, lat])
             })
             handles.push(marker)
             return { element, marker }
           }
 
-          handle('end', route.from, point => route.from = point)
-          handle('end', route.to, point => route.to = point)
-          for (const [index, bend] of route.via.entries()) {
-            const { element } = handle('bend', bend, point => route.via[index] = point)
-            element.title = t('map.dropBend')
-            element.addEventListener('dblclick', () => {
-              route.via.splice(index, 1)
-              commit()
-            })
+          // The stops at the ends stay where the itinerary has them. Everything between moves, and a double click takes
+          // it out
+          for (const [index, place] of stretch.places.entries()) {
+            if (place.fixed) {
+              handle('end fixed', place.at)
+              continue
+            }
+
+            const { element } = handle('end', place.at, at => change({ kind: 'move', index, at }))
+            element.title = t('map.dropPlace')
+            element.addEventListener('dblclick', () => change({ kind: 'remove', index }))
           }
 
-          // The route on screen the way it's drawn: along its roads, or straight between the ends without any
-          const line = () => (leg.path ?? [route.from, route.to]).map(point => instance.project(point))
-          const near = (event: MapMouseEvent | MapTouchEvent) => leg.path !== null && nearestSegment(line(), event.point).distance <= GRAB
+          for (const [leg, { road, via }] of stretch.legs.entries()) {
+            if (!road)
+              continue
 
-          // Pressing on the road pulls a new bend out of it, carried along until it's let go
+            for (const [index, bend] of via.entries()) {
+              const { element } = handle('bend', bend, (at) => {
+                const next = [...via]
+                next[index] = at
+                change({ kind: 'bend', leg, via: next })
+              })
+              element.title = t('map.dropBend')
+              element.addEventListener('dblclick', () => change({
+                kind: 'bend',
+                leg,
+                via: via.filter((_, at) => at !== index),
+              }))
+            }
+          }
+
+          // Each leg on screen the way it's drawn: along its roads, or straight through its points without any
+          const lines = () => stretch.legs.map((leg, index) => (leg.path ?? [
+            stretch.places[index].at,
+            ...leg.via,
+            stretch.places[index + 1].at,
+          ]).map(point => instance.project(point)))
+
+          const nearest = (event: MapMouseEvent | MapTouchEvent) => {
+            let best: { leg: number, segment: number, distance: number } | null = null
+            for (const [leg, line] of lines().entries()) {
+              const { index, distance } = nearestSegment(line, event.point)
+              if (distance <= GRAB && (!best || distance < best.distance))
+                best = { leg, segment: index, distance }
+            }
+            return best
+          }
+
+          // Pressing on a leg pulls a new point out of it, carried along until it's let go. On a road it's a bend the
+          // route goes through. On a train or a ferry it's a station, named from where it lands
           const grab = (event: MapMouseEvent | MapTouchEvent) => {
             if ('points' in event && event.points.length !== 1)
               return
             // A press on a handle or a pin bubbles up to the map too, and that one is the marker's own drag
             if (event.originalEvent.target instanceof Element && event.originalEvent.target.closest('.maplibregl-marker'))
               return
-            if (!near(event))
+            const hit = nearest(event)
+            if (!hit)
               return
 
             event.preventDefault()
-            const bends = route.via.map(point => instance.project(point))
-            const index = bendIndex(line(), bends, nearestSegment(line(), event.point).index)
-            const { marker } = handle('bend', [event.lngLat.lng, event.lngLat.lat])
+            const leg = stretch.legs[hit.leg]
+            const { marker } = handle(leg.road
+              ? 'bend'
+              : 'end', [event.lngLat.lng, event.lngLat.lat])
 
             const touch = 'points' in event
             const follow = (move: MapMouseEvent | MapTouchEvent) => marker.setLngLat(move.lngLat)
@@ -533,13 +552,25 @@
             instance.once(touch ? 'touchend' : 'mouseup', () => {
               instance.off(touch ? 'touchmove' : 'mousemove', follow)
               const { lng, lat } = marker.getLngLat()
-              route.via.splice(index, 0, [lng, lat])
-              commit()
+              if (!leg.road) {
+                change({
+                  kind: 'insert',
+                  leg: hit.leg,
+                  at: [lng, lat],
+                })
+                return
+              }
+
+              const line = lines()[hit.leg]
+              const index = bendIndex(line, leg.via.map(point => instance.project(point)), hit.segment)
+              const via = [...leg.via]
+              via.splice(index, 0, [lng, lat])
+              change({ kind: 'bend', leg: hit.leg, via })
             })
           }
 
           const hover = (event: MapMouseEvent) => {
-            canvas.style.cursor = near(event)
+            canvas.style.cursor = nearest(event)
               ? 'grab'
               : ''
           }
@@ -547,7 +578,7 @@
           instance.on('mousedown', grab)
           instance.on('touchstart', grab)
           instance.on('mousemove', hover)
-          // A double click drops a bend, so it mustn't zoom the map as well
+          // A double click takes a point out, so it mustn't zoom the map as well
           instance.doubleClickZoom.disable()
 
           return () => {
@@ -601,12 +632,12 @@
     stage?.rethread(untrack(() => threads), key)
   })
 
-  // A new leg to drag, or the same one back from the server routed again: its handles go where it is now
+  // A new stretch to edit, or the same one back from the server routed again: its handles go where it is now
   $effect(() => {
     const built = stage
-    const leg = editing
-    if (built && leg)
-      return built.edit(leg)
+    const stretch = editing
+    if (built && stretch)
+      return built.edit(stretch)
   })
 
   // On its own, so scrolling the list only repaints and never moves the map
@@ -914,6 +945,12 @@
     width: 1.15rem;
     height: 1.15rem;
     border-width: 3px;
+  }
+
+  // A stop at the end of the stretch, which stays where the itinerary has it
+  .map :global(.leg-handle.fixed) {
+    background: var(--handle, var(--ink));
+    cursor: default;
   }
 
   .map :global(.leg-handle:active) {

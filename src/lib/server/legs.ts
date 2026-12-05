@@ -203,7 +203,7 @@ export function legMode(db: Db, leg: Pick<Leg, 'tripId' | 'segment' | 'stopId' |
 }
 
 // A dragged point is only kept if it's a real place
-function lngLats(points: unknown): LngLat[] | null {
+export function lngLats(points: unknown): LngLat[] | null {
   if (points === null || points === undefined)
     return null
   if (!Array.isArray(points) || points.length > MAX_VIA)

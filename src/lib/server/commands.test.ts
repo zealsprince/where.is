@@ -17,7 +17,6 @@ import {
   createDestinationCommand,
   createPingCommand,
   createTripCommand,
-  dragLegCommand,
   planDestinationCommand,
   setStretchCommand,
   updateDestinationCommand,
@@ -329,32 +328,23 @@ describe('addLegCommand and updateLegCommand', () => {
     expect(leg.path).toBeNull()
   })
 
-  it('routes through the points I dragged, and forgets them when the form moves an end', async () => {
+  it('keeps the points a leg is bent through until the form moves an end', async () => {
     const roads = router([
       [8.81, 53.08],
       [10.01, 53.55],
     ])
-    const leg = await addLegCommand(db, tripId, { ...placed, mode: 'road' }, roads)
-
-    const dragged = await dragLegCommand(db, leg.id, {
-      from: [8.8, 53.1],
-      to: [10.01, 53.55],
-      via: [
-        [9.2, 53.4],
-      ],
+    const leg = await addLegCommand(db, tripId, {
+      ...placed,
+      fromLat: '53.1',
+      fromLng: '8.8',
+      mode: 'road',
     }, roads)
-    expect(dragged).toMatchObject({
-      fromLng: 8.8,
-      fromLat: 53.1,
+    setLegRoute(db, leg.id, {
       via: [
         [9.2, 53.4],
       ],
+      path: null,
     })
-    expect(roads.calls.at(-1)).toEqual([
-      [8.8, 53.1],
-      [9.2, 53.4],
-      [10.01, 53.55],
-    ])
 
     const kept = await updateLegCommand(db, leg.id, {
       ...placed,
@@ -374,19 +364,6 @@ describe('addLegCommand and updateLegCommand', () => {
       [10.01, 53.55],
     ])
   })
-
-  it('won\'t take a dragged point that isn\'t a place', async () => {
-    const leg = await addLegCommand(db, tripId, { ...placed, mode: 'road' }, router(null))
-    const error = await dragLegCommand(db, leg.id, {
-      from: [8.8, 53.1],
-      to: [10, 53.5],
-      via: [
-        [9, 200],
-      ],
-    }, router(null)).catch(caught => caught)
-
-    expect(error).toMatchObject({ key: 'errors.invalidCoordinates' })
-  })
 })
 
 describe('setStretchCommand', () => {
@@ -397,11 +374,12 @@ describe('setStretchCommand', () => {
   const BUTJADINGEN = { name: 'Butjadingen', lat: 53.56, lng: 8.3 }
   const COPENHAGEN = { name: 'Copenhagen', lat: 55.68, lng: 12.57 }
   const typed = (name: string) => ({ name, lat: null, lng: null })
-  const by = (mode: string | null, more: { id?: number, label?: string, date?: string } = {}) => ({
+  const by = (mode: string | null, more: { id?: number, label?: string, date?: string, via?: unknown[] } = {}) => ({
     id: null,
     mode,
     label: '',
     date: '',
+    via: [],
     ...more,
   })
 
@@ -550,7 +528,12 @@ describe('setStretchCommand', () => {
       stopId: String(copenhagen),
       places: [BUTJADINGEN, COPENHAGEN],
       legs: [
-        by('road', { id: kept.id }),
+        by('road', {
+          id: kept.id,
+          via: [
+            [10, 54],
+          ],
+        }),
       ],
     }, {
       ...atlas(STATIONS),
@@ -591,6 +574,90 @@ describe('setStretchCommand', () => {
 
     expect(roads.calls).toHaveLength(2)
     expect(legsOf(db, [tripId]).map(leg => leg.via)).toEqual([null, null])
+  })
+
+  it('routes a road leg again through the bends I moved', async () => {
+    const roads = router([
+      [0, 0],
+      [1, 1],
+    ])
+    const options = {
+      ...atlas(STATIONS),
+      route: roads.route,
+    }
+    const [leg] = await setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [BUTJADINGEN, COPENHAGEN],
+      legs: [
+        by('road'),
+      ],
+    }, options)
+
+    await setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [BUTJADINGEN, COPENHAGEN],
+      legs: [
+        by('road', {
+          id: leg.id,
+          via: [
+            [10, 54],
+          ],
+        }),
+      ],
+    }, options)
+
+    expect(roads.calls.at(-1)).toEqual([
+      [8.3, 53.56],
+      [10, 54],
+      [12.57, 55.68],
+    ])
+    expect(legsOf(db, [tripId]).map(each => [each.via, each.path])).toEqual([
+      [
+        [
+          [10, 54],
+        ],
+        [
+          [0, 0],
+          [1, 1],
+        ],
+      ],
+    ])
+  })
+
+  it('names a point I dropped on the map from where it lies', async () => {
+    const lookup = atlas(STATIONS)
+    const spots: number[][] = []
+    const reverseGeocode = async (lat: number, lng: number) => {
+      spots.push([lat, lng])
+      return lat > 54
+        ? null
+        : { place: 'Hamburg', country: 'Germany' }
+    }
+
+    await setStretchCommand(db, tripId, {
+      segment: 'arrive',
+      stopId: String(copenhagen),
+      places: [
+        BUTJADINGEN,
+        { name: '', lat: 53.55, lng: 10.01 },
+        { name: '', lat: 54.5, lng: 11.2 },
+        COPENHAGEN,
+      ],
+      legs: [
+        by('train'),
+        by('train'),
+        by('train'),
+      ],
+    }, { ...lookup, reverseGeocode })
+
+    expect(spots).toEqual([
+      [53.55, 10.01],
+      [54.5, 11.2],
+    ])
+    expect(lookup.pauses).toEqual([1000])
+    expect(legsOf(db, [tripId]).map(leg => leg.toName)).toEqual(['Hamburg', '54.500, 11.200', 'Copenhagen'])
   })
 
   it('fails the whole save on a place it can\'t find and keeps the legs there were', async () => {
@@ -656,6 +723,13 @@ describe('setStretchCommand', () => {
     expect(await keyOf(copenhagen, [BUTJADINGEN, COPENHAGEN], [
       by('hovercraft'),
     ])).toBe('errors.invalidMode')
+    expect(await keyOf(copenhagen, [BUTJADINGEN, COPENHAGEN], [
+      by('road', {
+        via: [
+          [9, 200],
+        ],
+      }),
+    ])).toBe('errors.invalidCoordinates')
     expect(await keyOf(copenhagen, undefined, undefined, 'sideways')).toBe('errors.invalidSegment')
     expect(await keyOf(copenhagen, [
       BUTJADINGEN,

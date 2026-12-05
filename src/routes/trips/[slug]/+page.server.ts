@@ -1,6 +1,5 @@
 import type { Locale } from '#lib/i18n/index.ts'
 import type { Trip, User } from '#lib/server/db/schema.ts'
-import type { LngLat } from '#lib/server/legs.ts'
 import type { Actions, PageServerLoad } from './$types'
 import { resolve } from '$app/paths'
 import { error, fail, redirect } from '@sveltejs/kit'
@@ -8,13 +7,13 @@ import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
 import { PHOTO_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
-import { addJournalEntryCommand, addStopCommand, dragLegCommand, setStretchCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
+import { addJournalEntryCommand, addStopCommand, setStretchCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip, stopInTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, photos, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
-import { listHomes, placedHome } from '#lib/server/homes.ts'
-import { drawableLeg, legInTrip, legsOf } from '#lib/server/legs.ts'
+import { listHomes, namedHome, placedHome } from '#lib/server/homes.ts'
+import { drawableLeg, legsOf } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
 import { assignEntryPhotos, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { visiblePings } from '#lib/server/pings.ts'
@@ -22,19 +21,6 @@ import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/su
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
 import { tripVisibleTo } from '#lib/server/visibility.ts'
 import { parseLadder } from '#lib/stations.ts'
-
-// The map sends a leg's route as JSON. Only the shape is checked here, the leg checks every coordinate
-function dragged(value: FormDataEntryValue | null): { from: LngLat, to: LngLat, via: unknown } | null {
-  try {
-    const { from, to, via } = JSON.parse(String(value))
-    return Array.isArray(from) && from.length === 2 && Array.isArray(to) && to.length === 2
-      ? { from: from as LngLat, to: to as LngLat, via }
-      : null
-  }
-  catch {
-    return null
-  }
-}
 
 function visibleTrip(slug: string, user: User | null, locale: Locale) {
   const trip = db.select().from(trips).where(and(eq(trips.slug, slug), tripVisibleTo(user))).get()
@@ -106,10 +92,22 @@ export const load: PageServerLoad = ({ params, locals }) => {
     legRows: owner
       ? legs
       : [],
+    // Where the way out starts and the way home ends when I haven't said otherwise
+    homeEnds: owner
+      ? homeEnds(trip)
+      : null,
     // Where it left from and came back to, for the dashed legs. Home only ever goes to signed-in readers
     home: locals.user
       ? tripHome(trip, day)
       : null,
+  }
+}
+
+function homeEnds(trip: { startDate: string, endDate: string | null }) {
+  const moves = listHomes(db)
+  return {
+    from: namedHome(moves, trip.startDate),
+    to: namedHome(moves, trip.endDate ?? trip.startDate),
   }
 }
 
@@ -255,33 +253,6 @@ export const actions: Actions = {
     const id = Number(form.get('id'))
     if (stopInTrip(db, id, trip.id))
       deleteStop(db, id)
-  },
-  // The ends and bends of a leg as I left them on the map, routed again along the roads
-  dragLeg: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
-    const form = await request.formData()
-    const id = Number(form.get('id'))
-    const scope = `drag-${form.get('id')}`
-    const t = createT(locals.locale)
-    if (!legInTrip(db, id, trip.id)) {
-      return fail(404, {
-        scope,
-        error: t('errors.legNotFound'),
-      })
-    }
-
-    const drag = dragged(form.get('route'))
-    if (!drag) {
-      return fail(400, {
-        scope,
-        error: t('errors.invalidCoordinates'),
-      })
-    }
-
-    const moved = await attempt(locals.locale, scope, {}, () => dragLegCommand(db, id, drag))
-    if (!moved.ok)
-      return moved.failure
-    return { scope, saved: true }
   },
   // A stretch of travel as the route ladder left it, the places in order and a leg between each pair
   setStretch: async ({ request, params, locals }) => {

@@ -4,19 +4,22 @@ export interface Station {
   lng: number
 }
 
-// One rung of a stretch as the form sends it. A place I typed in has no coordinates until it's looked up
+// One rung of a stretch as the form sends it. A place I typed in has no coordinates until it's looked up, and one I
+// dropped on the map has no name until it's looked up the other way
 export interface LadderPlace {
   name: string
   lat: number | null
   lng: number | null
 }
 
-// The leg between two rungs. Its id is the leg it was, so one that didn't change can keep what it had
+// The leg between two rungs, with the points on the map a road leg is routed through. Its id is the leg it was, so one
+// that didn't change can keep the roads it found
 export interface LadderLeg {
   id: number | null
   mode: string | null
   label: string
   date: string
+  via: unknown[]
 }
 
 export interface Ladder {
@@ -70,12 +73,15 @@ export function parseLadder(raw: unknown): Ladder | null {
       mode: text(leg?.mode) || null,
       label: text(leg?.label).trim(),
       date: text(leg?.date).trim(),
+      via: Array.isArray(leg?.via)
+        ? leg.via
+        : [],
     })),
   }
 }
 
 // The places joined in order, each leg with how I went and its own label and date
-export function ladderChain(points: readonly Station[], legs: readonly Omit<LadderLeg, 'id'>[]) {
+export function ladderChain(points: readonly Station[], legs: readonly Pick<LadderLeg, 'mode' | 'label' | 'date'>[]) {
   return points.slice(1).map((end, index) => {
     const start = points[index]
     const { mode, label, date } = legs[index]

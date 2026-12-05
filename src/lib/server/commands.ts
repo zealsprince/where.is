@@ -5,7 +5,7 @@ import type { Db } from './db/client.ts'
 import type { Leg, Photo, Stop } from './db/schema.ts'
 import type { DestinationInput } from './destinations.ts'
 import type { HomeInput } from './homes.ts'
-import type { LegInput, LngLat } from './legs.ts'
+import type { LegInput } from './legs.ts'
 import type { PhotoInput } from './photos.ts'
 import type { PingInput } from './pings.ts'
 import type { Storage } from './storage/client.ts'
@@ -19,7 +19,7 @@ import { legs, stops, trips } from './db/schema.ts'
 import { createDestination, findDestination, planDestination, updateDestination } from './destinations.ts'
 import { geocode, reverseGeocode } from './geocode.ts'
 import { createHome, updateHome } from './homes.ts'
-import { addLeg, legMode, legsOf, replaceStretch, SEGMENTS, setLegRoute, updateLeg } from './legs.ts'
+import { addLeg, legMode, legsOf, lngLats, replaceStretch, SEGMENTS, setLegRoute, updateLeg } from './legs.ts'
 import { enqueue, enqueueDestination, enqueuePing, notifyTripPublished } from './notifications.ts'
 import { addPhoto, orderByTakenAt } from './photos.ts'
 import { createPing } from './pings.ts'
@@ -189,33 +189,16 @@ export async function updateLegCommand(db: Db, id: number, input: LegInput, opti
   return routeLeg(db, placed, options)
 }
 
-// The leg's ends and the points between them as I dragged them on the map, routed again along the roads
-export async function dragLegCommand(db: Db, id: number, drag: { from: LngLat, to: LngLat, via: unknown }, options: RoutingOptions = {}) {
-  const current = db.select().from(legs).where(eq(legs.id, id)).get()
-  if (!current)
-    return undefined
-
-  const leg = updateLeg(db, id, {
-    ...current,
-    stopId: current.stopId ?? undefined,
-    fromLng: drag.from[0],
-    fromLat: drag.from[1],
-    toLng: drag.to[0],
-    toLat: drag.to[1],
-  })
-  const placed = leg && setLegRoute(db, leg.id, { via: drag.via, path: leg.path })
-  return placed && routeLeg(db, placed, options)
-}
-
 export interface StretchInput extends Ladder {
   segment: Field
   stopId?: Field | number
 }
 
 // A stretch of travel as the rungs I passed through, joined into legs in place of the ones it had. The stops it runs
-// between stay where the itinerary has them, whatever the form sent. Only a place I typed in is looked up, and one the
-// map can't find fails the lot, so a typo never quietly draws a straight line past it
-export async function setStretchCommand(db: Db, tripId: number, input: StretchInput, { geocode: find = geocode, pause = wait, route: router = route }: GeocodeOptions & RoutingOptions = {}) {
+// between stay where the itinerary has them, whatever the form sent. A place I typed in is looked up by name, and one the
+// map can't find fails the lot, so a typo never quietly draws a straight line past it. One I dropped on the map is named
+// from where it lies
+export async function setStretchCommand(db: Db, tripId: number, input: StretchInput, { geocode: find = geocode, reverseGeocode: name = reverseGeocode, pause = wait, route: router = route }: GeocodeOptions & RoutingOptions = {}) {
   const segment = choice(input.segment, SEGMENTS, 'errors.invalidSegment')
   if (!segment)
     throw new ValidationError('errors.invalidSegment')
@@ -258,8 +241,9 @@ export async function setStretchCommand(db: Db, tripId: number, input: StretchIn
   if (input.places.length - 2 > MAX_STATIONS)
     throw new ValidationError('errors.tooManyStations', { count: MAX_STATIONS })
 
-  // Checked before the lookups, so a bad mode doesn't cost a second a place first
+  // Checked before the lookups, so a bad mode or bend doesn't cost a second a place first
   const modes = input.legs.map(leg => choice(leg.mode, MODES, 'errors.invalidMode') ?? fallback)
+  const bends = input.legs.map(leg => lngLats(leg.via) ?? [])
 
   const points: Station[] = []
   let lookups = 0
@@ -274,13 +258,21 @@ export async function setStretchCommand(db: Db, tripId: number, input: StretchIn
       continue
     }
 
-    if (!place.name)
-      throw new ValidationError('errors.nameRequired')
     if (place.lat !== null && place.lng !== null) {
-      points.push({ name: place.name, lat: place.lat, lng: place.lng })
+      if (place.name) {
+        points.push({ name: place.name, lat: place.lat, lng: place.lng })
+        continue
+      }
+
+      if (lookups++)
+        await pause(1000)
+      const named = await name(place.lat, place.lng)
+      points.push({ name: named?.place ?? `${place.lat.toFixed(3)}, ${place.lng.toFixed(3)}`, lat: place.lat, lng: place.lng })
       continue
     }
 
+    if (!place.name)
+      throw new ValidationError('errors.nameRequired')
     if (lookups++)
       await pause(1000)
     const found = await find(place.name)
@@ -294,20 +286,30 @@ export async function setStretchCommand(db: Db, tripId: number, input: StretchIn
     .map(leg => [leg.id, leg]))
   const chain = replaceStretch(db, tripId, segment, stopId, ladderChain(points, input.legs.map((leg, index) => ({ ...leg, mode: modes[index] }))))
 
-  // A leg whose ends and mode didn't change keeps the bends I dragged into it and the roads it found, without asking
-  // the routing service again
+  // A leg whose ends, mode and bends didn't change keeps the roads it found, without asking the routing service again
   const saved = []
   for (const [index, leg] of chain.entries()) {
     const old = before.get(input.legs[index].id ?? -1)
+    const via = bends[index]
     const same = old
       && old.mode === leg.mode
       && old.fromLat === leg.fromLat
       && old.fromLng === leg.fromLng
       && old.toLat === leg.toLat
       && old.toLng === leg.toLng
-    saved.push(same
-      ? setLegRoute(db, leg.id, { via: old.via, path: old.path })
-      : await routeLeg(db, leg, { route: router }))
+      && JSON.stringify(old.via ?? []) === JSON.stringify(via)
+    if (same) {
+      saved.push(setLegRoute(db, leg.id, { via: old.via, path: old.path }) ?? leg)
+      continue
+    }
+
+    const bent = setLegRoute(db, leg.id, {
+      via: via.length
+        ? via
+        : null,
+      path: null,
+    }) ?? leg
+    saved.push(await routeLeg(db, bent, { route: router }))
   }
   return saved
 }

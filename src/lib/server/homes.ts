@@ -57,6 +57,19 @@ export function homeIn(moves: readonly Home[], day: string): Home | undefined {
 
 // Where home was on a day, as coarsely as the at home line has it, for the dashed legs out and back. Null with no
 // home on file then, or none placed on the map
+// Home on a day with its name, for my own editing: the way out starts there and the way home ends there. Kept as coarse
+// as everywhere else, since the legs it makes are drawn for every signed-in reader
+export function namedHome(moves: readonly Home[], day: string) {
+  const home = homeIn(moves, day)
+  return home && home.lat !== null && home.lng !== null
+    ? {
+        name: home.name,
+        lat: coarse(home.lat)!,
+        lng: coarse(home.lng)!,
+      }
+    : null
+}
+
 export function placedHome(moves: readonly Home[], day: string | null) {
   const home = day === null
     ? undefined

@@ -1,272 +1,88 @@
-<script lang="ts" module>
-  export interface LadderEnd {
-    name: string
-    lat: number | null
-    lng: number | null
-  }
-
-  export interface LadderStretch {
-    key: string
-    segment: 'out' | 'arrive' | 'back'
-    stopId: number | null
-    // The stop at either end, fixed in place. The way out starts and the way home ends wherever I say
-    start: LadderEnd | null
-    end: LadderEnd | null
-    mode: string | null
-  }
-
-  export interface LadderLegRow {
-    id: number
-    fromName: string
-    fromLat: number
-    fromLng: number
-    toName: string
-    toLat: number
-    toLng: number
-    mode: string | null
-    label: string | null
-    date: string | null
-  }
-</script>
-
 <script lang="ts">
-  import type { SubmitFunction } from '$app/forms'
   import type { Mode } from '#lib/look.ts'
-  import { enhance } from '$app/forms'
+  import type { StretchDraft } from '#lib/stretch.svelte.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { MODES } from '#lib/look.ts'
   import ModeGlyph from './postal/ModeGlyph.svelte'
   import ToolGlyph from './ToolGlyph.svelte'
 
   interface Props {
-    stretch: LadderStretch
-    chain: readonly LadderLegRow[]
-    // The leg out on the map for dragging, if any
-    onMap: number | null
-    onshow: (id: number) => void
-    onclose: () => void
+    draft: StretchDraft
   }
 
-  const { stretch, chain, onMap, onshow, onclose }: Props = $props()
+  const { draft }: Props = $props()
   const { t, formatDate } = useI18n()
 
-  interface Rung extends LadderEnd {
-    key: number
-  }
+  // Which leg has its label and date open, and which one I'm typing a new place into. By position, since a save
+  // hands every leg a new key
+  let open = $state<number | null>(null)
+  let adding = $state<number | null>(null)
 
-  interface Gap {
-    key: number
-    id: number | null
-    mode: Mode
-    label: string
-    date: string
-    open: boolean
-  }
-
-  const isMode = (value: string | null | undefined): value is Mode => MODES.includes(value as Mode)
-
-  let next = 0
-  let rungs = $state<Rung[]>([])
-  let gaps = $state<Gap[]>([])
-  let dirty = $state(false)
-  let saving = $state(false)
-  let error = $state<string | null>(null)
-  // A place I just added, to put the cursor in
-  let fresh = $state<number | null>(null)
-
-  const firstFixed = $derived(stretch.segment !== 'out')
-  const lastFixed = $derived(stretch.segment !== 'back')
-  const fallback = $derived<Mode>(isMode(stretch.mode)
-    ? stretch.mode
-    : 'train')
-
-  const blank = (): Rung => ({
-    key: next++,
-    name: '',
-    lat: null,
-    lng: null,
-  })
-  const rung = (end: LadderEnd): Rung => ({
-    key: next++,
-    name: end.name,
-    lat: end.lat,
-    lng: end.lng,
-  })
-  const gap = (mode: Mode, from?: Partial<Gap>): Gap => ({
-    key: next++,
-    id: null,
-    mode,
-    label: '',
-    date: '',
-    open: false,
-    ...from,
-  })
-
-  // The ladder as the stretch's legs have it, the stops at the ends as the itinerary has them now
-  function reset() {
-    const ends = chain.length
-      ? [
-          { name: chain[0].fromName, lat: chain[0].fromLat, lng: chain[0].fromLng },
-          ...chain.map(leg => ({ name: leg.toName, lat: leg.toLat, lng: leg.toLng })),
-        ]
-      : [stretch.start, stretch.end]
-
-    if (firstFixed && stretch.start)
-      ends[0] = stretch.start
-    if (lastFixed && stretch.end)
-      ends[ends.length - 1] = stretch.end
-
-    rungs = ends.map(end => end
-      ? rung(end)
-      : blank())
-    gaps = chain.length
-      ? chain.map(leg => gap(isMode(leg.mode)
-          ? leg.mode
-          : fallback, { id: leg.id, label: leg.label ?? '', date: leg.date ?? '' }))
-      : [
-          gap(fallback),
-        ]
-    error = null
-  }
-
-  // Fresh from the page whenever it loads new legs, a drag on the map or a save, unless I'm partway through changes
-  $effect.pre(() => {
-    void [chain, stretch.start, stretch.end]
-    if (!dirty)
-      reset()
-  })
-
-  function changed() {
-    dirty = true
-    error = null
-  }
-
-  // A new place splits the leg it goes into, both halves going the way the whole one did
-  function insert(index: number) {
-    const place = blank()
-    const split = gaps[index]
-    rungs.splice(index + 1, 0, place)
-    gaps.splice(index, 1, gap(split.mode, { label: split.label, date: split.date }), gap(split.mode))
-    fresh = place.key
-    changed()
-  }
-
-  // Taking a place out joins the legs either side of it into one. An open end just loses its leg
-  function remove(index: number) {
-    rungs.splice(index, 1)
-    if (index === 0)
-      gaps.splice(0, 1)
-    else if (index === gaps.length)
-      gaps.splice(-1, 1)
-    else
-      gaps.splice(index - 1, 2, gap(gaps[index - 1].mode, { label: gaps[index - 1].label, date: gaps[index - 1].date }))
-    changed()
-  }
-
-  // A renamed place is somewhere new, so it's looked up again when I save
-  function rename(index: number, name: string) {
-    rungs[index].name = name
-    rungs[index].lat = null
-    rungs[index].lng = null
-    changed()
-  }
-
-  function allBy(mode: Mode) {
-    for (const each of gaps)
-      each.mode = mode
-    changed()
-  }
-
-  const shared = $derived(gaps.every(each => each.mode === gaps[0]?.mode)
-    ? gaps[0]?.mode
-    : null)
-
-  // Only a leg that's saved as the ladder shows it can go out on the map
-  function saved(index: number) {
-    const leg = chain.find(each => each.id === gaps[index].id)
-    const [from, to] = [rungs[index], rungs[index + 1]]
-    return leg !== undefined
-      && leg.mode === gaps[index].mode
-      && leg.fromLat === from.lat && leg.fromLng === from.lng
-      && leg.toLat === to.lat && leg.toLng === to.lng
-  }
-
-  const fixed = (index: number) => (index === 0 && firstFixed) || (index === rungs.length - 1 && lastFixed)
-
-  const ladder = $derived(JSON.stringify({
-    places: rungs.map(({ name, lat, lng }) => ({ name, lat, lng })),
-    legs: gaps.map(({ id, mode, label, date }) => ({ id, mode, label, date })),
-  }))
-
-  const submit: SubmitFunction = () => {
-    saving = true
-    error = null
-
-    return async ({ result, update }) => {
-      saving = false
-      if (result.type === 'failure') {
-        error = String(result.data?.error ?? '')
-        return
-      }
-
-      if (result.type === 'success')
-        dirty = false
-      await update({ reset: false })
+  // Enter takes what's typed, Escape leaves it be
+  function typed(event: KeyboardEvent & { currentTarget: HTMLInputElement }, done: (value: string) => void) {
+    if (event.key === 'Escape') {
+      adding = null
+      return
     }
+    if (event.key !== 'Enter')
+      return
+
+    event.preventDefault()
+    const value = event.currentTarget.value.trim()
+    if (value)
+      done(value)
+  }
+
+  const focus = (node: HTMLInputElement) => {
+    node.focus()
   }
 </script>
 
-<form class="ladder" method="POST" action="?/setStretch" use:enhance={submit}>
-  <input type="hidden" name="stretch" value={stretch.key} />
-  <input type="hidden" name="segment" value={stretch.segment} />
-  <input type="hidden" name="stopId" value={stretch.stopId ?? ''} />
-  <input type="hidden" name="ladder" value={ladder} />
-
+<div class="ladder" aria-busy={draft.saving}>
   <div class="all" role="group" aria-label={t('trip.allBy')}>
     <span>{t('trip.allBy')}</span>
     {#each MODES as mode (mode)}
-      <button type="button" class="glyph-button" aria-pressed={shared === mode} title={t(`look.modes.${mode}`)} aria-label={t(`look.modes.${mode}`)} onclick={() => allBy(mode)}>
+      <button type="button" class="glyph-button" aria-pressed={draft.allBy === mode} title={t(`look.modes.${mode}`)} aria-label={t(`look.modes.${mode}`)} disabled={draft.saving} onclick={() => draft.everyLeg(mode)}>
         <ModeGlyph {mode} />
       </button>
     {/each}
   </div>
 
+  {#if !draft.stored}
+    <div class="unstored">
+      <p class="hint">{t('trip.notStored')}</p>
+      <button type="button" disabled={draft.saving || !draft.complete} onclick={() => draft.route()}>{t('trip.routeIt')}</button>
+    </div>
+  {/if}
+
   <ol class="rungs plain-list">
-    {#each rungs as place, index (place.key)}
-      <li class="place" class:fixed={fixed(index)}>
-        {#if fixed(index)}
+    {#each draft.rungs as place, index (place.key)}
+      <li class="place" class:fixed={place.fixed}>
+        {#if place.fixed}
           <span class="name">{place.name}</span>
         {:else}
           <input
             value={place.name}
             placeholder={t('trip.place')}
             aria-label={t('trip.place')}
-            required
-            oninput={event => rename(index, event.currentTarget.value)}
-            {@attach (node) => {
-              if (place.key === fresh) {
-                node.focus()
-                fresh = null
-              }
-            }}
+            disabled={draft.saving}
+            onkeydown={event => typed(event, name => draft.rename(index, name))}
+            onchange={event => draft.rename(index, event.currentTarget.value)}
           />
-          {#if rungs.length > 2}
-            <button type="button" class="glyph-button" title={t('trip.takeOut', { name: place.name })} aria-label={t('trip.takeOut', { name: place.name })} onclick={() => remove(index)}>
+          {#if draft.rungs.length > 2}
+            <button type="button" class="glyph-button" title={t('trip.takeOut', { name: place.name })} aria-label={t('trip.takeOut', { name: place.name })} disabled={draft.saving} onclick={() => draft.remove(index)}>
               <ToolGlyph tool="remove" />
             </button>
           {/if}
         {/if}
       </li>
 
-      {#if index < gaps.length}
-        {@const leg = gaps[index]}
+      {#if index < draft.legs.length}
+        {@const leg = draft.legs[index]}
         <li class="gap">
           <label class="mode">
             <ModeGlyph mode={leg.mode} />
-            <select aria-label={t('trip.legMode')} value={leg.mode} onchange={(event) => {
-              leg.mode = event.currentTarget.value as Mode
-              changed()
-            }}>
+            <select aria-label={t('trip.legMode')} value={leg.mode} disabled={draft.saving} onchange={event => draft.mode(index, event.currentTarget.value as Mode)}>
               {#each MODES as mode (mode)}
                 <option value={mode}>{t(`look.modes.${mode}`)}</option>
               {/each}
@@ -277,35 +93,46 @@
           {/if}
 
           <span class="tools">
-            <button type="button" class="glyph-button" aria-expanded={leg.open} title={t('trip.legDetails')} aria-label={t('trip.legDetails')} onclick={() => leg.open = !leg.open}>
+            <button type="button" class="glyph-button" aria-expanded={open === index} title={t('trip.legDetails')} aria-label={t('trip.legDetails')} onclick={() => open = open === index
+              ? null
+              : index}>
               <ToolGlyph tool="edit" />
             </button>
-            {#if leg.id !== null && saved(index)}
-              {@const id = leg.id}
-              <button type="button" class="glyph-button" aria-pressed={onMap === id} title={t('trip.onMap')} aria-label={t('trip.onMap')} onclick={() => onshow(id)}>
-                <ToolGlyph tool="map" />
+            {#if leg.via.length}
+              <button type="button" class="glyph-button" title={t('trip.straighten')} aria-label={t('trip.straighten')} disabled={draft.saving} onclick={() => draft.bend(index, [])}>
+                <ToolGlyph tool="straight" />
               </button>
             {/if}
-            <button type="button" class="glyph-button" title={t('trip.addPlace')} aria-label={t('trip.addPlace')} onclick={() => insert(index)}>
+            <button type="button" class="glyph-button" aria-expanded={adding === index} title={t('trip.addPlace')} aria-label={t('trip.addPlace')} onclick={() => adding = adding === index
+              ? null
+              : index}>
               <ToolGlyph tool="add" />
             </button>
           </span>
 
-          {#if leg.open}
+          {#if adding === index}
+            <input
+              class="new-place"
+              placeholder={t('trip.place')}
+              aria-label={t('trip.addPlace')}
+              disabled={draft.saving}
+              {@attach focus}
+              onkeydown={event => typed(event, (name) => {
+                adding = null
+                draft.insert(index, { name })
+              })}
+            />
+          {/if}
+
+          {#if open === index}
             <div class="details">
               <label class="grow">
                 {t('admin.trips.fields.legLabel')}
-                <input value={leg.label} oninput={(event) => {
-                  leg.label = event.currentTarget.value
-                  changed()
-                }} />
+                <input value={leg.label} disabled={draft.saving} onchange={event => draft.details(index, event.currentTarget.value.trim(), leg.date)} />
               </label>
               <label>
                 {t('admin.trips.fields.legDate')}
-                <input type="date" value={leg.date} oninput={(event) => {
-                  leg.date = event.currentTarget.value
-                  changed()
-                }} />
+                <input type="date" value={leg.date} disabled={draft.saving} onchange={event => draft.details(index, leg.label, event.currentTarget.value)} />
               </label>
             </div>
           {/if}
@@ -315,19 +142,10 @@
   </ol>
 
   <p class="hint">{t('trip.ladderHint')}</p>
-  {#if error}
-    <p class="error" role="alert">{error}</p>
+  {#if draft.error}
+    <p class="error" role="alert">{draft.error}</p>
   {/if}
-
-  <div class="actions">
-    <button type="submit" disabled={!dirty || saving}>
-      {saving
-        ? t('trip.lookingUp')
-        : t('trip.saveWay')}
-    </button>
-    <button type="button" onclick={onclose}>{t('trip.close')}</button>
-  </div>
-</form>
+</div>
 
 <style lang="scss">
   .ladder {
@@ -335,6 +153,8 @@
     gap: 0.75rem;
     margin: 0.75rem 0 0;
     font-size: 0.95rem;
+    // Below the map, which stays pinned at the top while I edit
+    scroll-margin-top: calc(var(--header-height, 3.8rem) + clamp(14rem, 42svh, 26rem) + 1rem);
   }
 
   .all {
@@ -353,6 +173,18 @@
     :global(.mode-glyph) {
       width: 1rem;
       height: 1rem;
+    }
+  }
+
+  .unstored {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    align-items: center;
+
+    button {
+      padding: 0.3rem 0.8rem;
+      font-size: 0.85rem;
     }
   }
 
@@ -460,9 +292,16 @@
 
     .gap:hover .tools,
     .gap:focus-within .tools,
-    .gap:has([aria-expanded='true'], [aria-pressed='true']) .tools {
+    .gap:has([aria-expanded='true']) .tools {
       opacity: 1;
     }
+  }
+
+  .new-place {
+    flex-basis: 100%;
+    max-width: 22rem;
+    padding: 0.3rem 0.5rem;
+    font-size: 0.95rem;
   }
 
   .details {
@@ -500,10 +339,5 @@
 
   .error {
     color: var(--error);
-  }
-
-  .actions {
-    display: flex;
-    gap: 0.5rem;
   }
 </style>
