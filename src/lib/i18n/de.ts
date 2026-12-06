@@ -85,6 +85,8 @@ export const de: Messages = {
     allPhotos: 'Alle {count} Fotos zeigen',
     fewerPhotos: 'Weniger Fotos zeigen',
     checkIns: 'Check-ins',
+    checkInsIntro: 'Orte, von denen aus ich mich gemeldet habe, als ich dort war. Jeder ist ein Stern auf der Karte.',
+    dayTripHint: 'Ein Tag unterwegs von dieser Station aus, abends zurück',
     here: 'Gerade hier',
     wayOut: 'Der Hinweg',
     wayHere: 'Der Weg hierher',
@@ -489,6 +491,7 @@ export const de: Messages = {
     },
     pings: {
       title: 'Check-ins',
+      intro: 'Ein Check-in sagt, wo ich gerade bin: ein Ort und eine Zeit, auf Wunsch mit einer Notiz. Er ist der Stern auf der Karte, zeigt auf der Startseite, wo ich zuletzt war, und Folgende bekommen eine Postkarte dazu.',
       new: 'Einchecken',
       create: 'Einchecken',
       all: 'Alle Check-ins',

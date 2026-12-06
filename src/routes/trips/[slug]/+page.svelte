@@ -817,8 +817,13 @@
                     <p class="hint" role="status">{t('admin.trips.geocodeFailed')}</p>
                   {/if}
                   {#each data.dayTrips[stop.id] ?? [] as dayTrip (dayTrip.id)}
-                    <div class="day-trip">
-                      <h4>{dayTrip.title}{#if dayTrip.date}, <time class="when" datetime={dayTrip.date}>{formatDate(dayTrip.date)}</time>{/if}</h4>
+                    <div class="day-trip" title={t('trip.dayTripHint')}>
+                      <h4>
+                        {#if dayTrip.mode}
+                          <ModeGlyph mode={dayTrip.mode} label={t(`look.modes.${dayTrip.mode}`)} />
+                        {/if}
+                        {dayTrip.title}{#if dayTrip.date}, <time class="when" datetime={dayTrip.date}>{formatDate(dayTrip.date)}</time>{/if}
+                      </h4>
                       {#if dayTrip.note}
                         <p>{dayTrip.note}</p>
                       {/if}
@@ -891,6 +896,7 @@
   {#if data.checkIns.length}
     <section id="check-ins">
       <h2>{t('trip.checkIns')}</h2>
+      <p class="intro">{t('trip.checkInsIntro')}</p>
       <ul class="check-ins plain-list">
         {#each data.checkIns as ping (ping.id)}
           <li>
@@ -1324,6 +1330,12 @@
     margin-inline-start: 0.5rem;
     color: var(--ink-soft);
     font-size: 0.8rem;
+  }
+
+  .intro {
+    margin: -0.5rem 0 1rem;
+    color: var(--ink-soft);
+    font-size: 0.9rem;
   }
 
   .edit-toggle {

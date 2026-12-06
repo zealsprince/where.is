@@ -125,6 +125,7 @@
 
 <main class="page split">
   <h1>{t('admin.pings.title')}</h1>
+  <p class="intro">{t('admin.pings.intro')}</p>
 
   <section>
     <h2>{t('admin.pings.new')}</h2>

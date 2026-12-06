@@ -83,6 +83,8 @@ export const en = {
     allPhotos: 'Show all {count} photos',
     fewerPhotos: 'Show fewer photos',
     checkIns: 'Check-ins',
+    checkInsIntro: 'Places I checked in from while I was there, each one a star on the map.',
+    dayTripHint: 'A day out from this stop and back by evening',
     here: 'Here now',
     wayOut: 'The way out',
     wayHere: 'The way here',
@@ -487,6 +489,7 @@ export const en = {
     },
     pings: {
       title: 'Check-ins',
+      intro: 'A check-in says where I am right now: a place and a time, with a note if I like. It\'s the star on the map, it sets where I was last seen on the home page, and followers get a postcard about it.',
       new: 'Check in',
       create: 'Check in',
       all: 'All check-ins',
