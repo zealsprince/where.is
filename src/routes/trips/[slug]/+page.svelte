@@ -213,13 +213,12 @@
     ? data.photos
     : data.photos.slice(0, columns * ROWS))
 
-  // With every photo on show they're laid out under the entries they belong to, the rest at the end. A photo on
-  // an entry this reader can't see goes with the rest
+  // With every photo on show they're put in runs by the entry they belong to, the rest at the end. A photo on an
+  // entry this reader can't see goes with the rest
   const galleryGroups = $derived.by(() => {
     const groups = data.entries.flatMap(entry => photosOf(entry.id).length
       ? [
           {
-            key: `entry-${entry.id}`,
             title: entry.title ?? formatDate(entry.date),
             photos: photosOf(entry.id),
           },
@@ -236,7 +235,6 @@
       ? [
           ...groups,
           {
-            key: 'loose',
             title: t('trip.otherPhotos'),
             photos: loose,
           },
@@ -244,6 +242,18 @@
       : groups
   })
   const grouped = $derived(galleryGroups.length > 1 && shownPhotos.length === data.photos.length)
+
+  // One run of prints either way, so grouping never breaks the grid. Grouped, the first print of each entry's photos
+  // carries the entry's title
+  const prints = $derived(grouped
+    ? galleryGroups.flatMap(group => group.photos.map((photo, at) => ({
+        photo,
+        index: photo.index,
+        run: at === 0
+          ? group.title
+          : null,
+      })))
+    : shownPhotos.map((photo, index) => ({ photo, index, run: null })))
 
   // How wide a print is in a full row, so a short row can keep that size and sit in the middle
   let track = $state(0)
@@ -941,9 +951,12 @@
     <section class="gallery">
       <h2>{t('trip.photos')}</h2>
 
-      {#snippet print(photo: (typeof data.photos)[number], index: number)}
+      {#snippet print(photo: (typeof data.photos)[number], index: number, run: string | null)}
         {@const size = thumbSize(photo)}
-        <figure title={photo.stopName ?? undefined} class:held={data.owner && photo.visibility}>
+        <figure title={photo.stopName ?? undefined} class:held={data.owner && photo.visibility} class:starts={run !== null}>
+          {#if run !== null}
+            <span class="run" title={run}>{run}</span>
+          {/if}
           <a href={photoUrl(photo.id, 'large')} onclick={event => view(event, index)}>
             <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width={size.width} height={size.height} />
           </a>
@@ -960,27 +973,13 @@
         </figure>
       {/snippet}
 
-      {#if grouped}
-        {#each galleryGroups as group (group.key)}
-          {@const few = group.photos.length < columns}
-          <h3 class="group">{group.title}</h3>
-          <div class="photos" class:short={few} style:--track={few
-            ? `${track}px`
-            : undefined} {@attach countColumns}>
-            {#each group.photos as photo (photo.id)}
-              {@render print(photo, photo.index)}
-            {/each}
-          </div>
+      <div class="photos" class:short class:grouped style:--track={short
+        ? `${track}px`
+        : undefined} {@attach countColumns}>
+        {#each prints as { photo, index, run } (photo.id)}
+          {@render print(photo, index, run)}
         {/each}
-      {:else}
-        <div class="photos" class:short style:--track={short
-          ? `${track}px`
-          : undefined} {@attach countColumns}>
-          {#each shownPhotos as photo, index (photo.id)}
-            {@render print(photo, index)}
-          {/each}
-        </div>
-      {/if}
+      </div>
       {#if data.photos.length > columns * ROWS}
         <button type="button" class="all-photos" aria-expanded={allPhotos} onclick={() => allPhotos = !allPhotos}>
           {allPhotos
@@ -1498,6 +1497,11 @@
     // Each print as tall as its own photo, so a landscape one next to a portrait doesn't sit in a stretched frame
     align-items: start;
 
+    // Room above each row for the title that starts an entry's run
+    &.grouped {
+      row-gap: 2.5rem;
+    }
+
     // Too few to fill a row: each print stays the size it'd be in a full one, and the row sits in the middle
     &.short {
       grid-template-columns: repeat(auto-fit, var(--track));
@@ -1545,6 +1549,31 @@
     padding-bottom: 0.5rem;
   }
 
+  // The first print of an entry's photos: its title in the gap above, and a thin rule down the gap before it
+  figure.starts::before {
+    content: '';
+    position: absolute;
+    top: -1.75rem;
+    bottom: 0;
+    left: -0.7rem;
+    border-left: 1px dashed color-mix(in srgb, var(--sepia) 55%, transparent);
+  }
+
+  .run {
+    position: absolute;
+    bottom: calc(100% + 0.5rem);
+    left: 0;
+    max-width: calc(100% + 1rem);
+    overflow: hidden;
+    color: var(--sepia);
+    font-family: var(--font-type);
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-overflow: ellipsis;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
   // A photo held back from some readers, so I can tell at a glance which ones aren't shown to everyone
   figure.held {
     border-style: dashed;
@@ -1563,15 +1592,6 @@
     right: 0.85rem;
     width: 1.9rem;
     height: 1.9rem;
-  }
-
-  .group {
-    margin: 1.75rem 0 0.75rem;
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.85rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
 
   .all-photos {
