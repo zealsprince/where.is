@@ -1,6 +1,7 @@
 import type { Mode } from '../look.ts'
 import type { DayTripRoute, Pin } from './bounds.ts'
 import type { Rope, ScreenPoint } from './rope.ts'
+import { km } from '../geo.ts'
 import { dayTripPath, groupByTrip } from './bounds.ts'
 
 // A home thread is the dashed leg out from where I lived to a trip's first stop, or back from its last
@@ -87,14 +88,6 @@ export function exactStretch(chain: readonly Pick<TripLeg, 'mode'>[], fallback?:
 // Past this many kilometres between home and where the legs start, a dashed line closes the gap. Closer than that the
 // legs simply begin at home, the way a flight from the airport down the road does
 const GAP_KM = 30
-
-function km(a: Point, b: Point) {
-  const rad = Math.PI / 180
-  const dLat = (b.lat - a.lat) * rad
-  const dLng = (b.lng - a.lng) * rad
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2
-  return 12742 * Math.asin(Math.sqrt(h))
-}
 
 // One thread per leg between consecutive stops of a trip, each day trip as a loop out from its base and back, and a
 // dashed leg from home to the first stop and from the last stop home

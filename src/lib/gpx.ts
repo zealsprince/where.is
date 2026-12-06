@@ -1,4 +1,5 @@
 // A track I recorded, read out of a GPX file: one line per day, the way a watch or an app saves a multi-day hike
+import { km } from './geo.ts'
 import { simplify } from './simplify.ts'
 
 type LngLat = [number, number]
@@ -63,14 +64,8 @@ export function parseGpx(text: string): TrackPoint[][] {
 // Metres along the line, over the curve of the earth
 export function distanceOf(line: readonly { lat: number, lng: number }[]) {
   let total = 0
-  for (let index = 1; index < line.length; index++) {
-    const a = line[index - 1]
-    const b = line[index]
-    const dLat = (b.lat - a.lat) * Math.PI / 180
-    const dLng = (b.lng - a.lng) * Math.PI / 180
-    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2
-    total += 2 * 6_371_000 * Math.asin(Math.sqrt(h))
-  }
+  for (let index = 1; index < line.length; index++)
+    total += km(line[index - 1], line[index]) * 1000
   return total
 }
 
