@@ -156,6 +156,31 @@
       failure = null
   }
 
+  // Gone for good, so it asks first. The stack closes up on the next photo, or shuts once the last one's gone
+  const remove: SubmitFunction = ({ cancel }) => {
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard one delete
+    if (!confirm(t('viewer.confirmDelete'))) {
+      cancel()
+      return
+    }
+
+    return async ({ result, update }) => {
+      await update({ reset: false })
+      if (result.type === 'failure') {
+        failure = String(result.data?.error ?? '')
+        return
+      }
+      if (result.type !== 'success')
+        return
+
+      turned = false
+      if (!photos.length)
+        index = null
+      else if (index !== null && index >= photos.length)
+        index = photos.length - 1
+    }
+  }
+
   function onkeydown(event: KeyboardEvent) {
     // Arrows move the cursor while writing on the back, not the stack
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement)
@@ -387,6 +412,10 @@
                       <span role="alert">{failure}</span>
                     {/if}
                   </p>
+                </form>
+                <form method="POST" action="?/deletePhoto" class="remove" use:enhance={remove}>
+                  <input type="hidden" name="id" value={shot.id} />
+                  <button type="submit">{t('viewer.delete')}</button>
                 </form>
               {:else if shot.caption}
                 <p class="written">{shot.caption}</p>
@@ -661,6 +690,15 @@
       background: var(--paper-light);
       color: var(--ink);
     }
+
+    .remove button[type='submit'] {
+      color: var(--error);
+    }
+  }
+
+  .remove {
+    margin-top: 0.5rem;
+    font-size: 0.8rem;
   }
 
   .turn-back {

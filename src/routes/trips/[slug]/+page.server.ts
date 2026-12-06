@@ -7,7 +7,7 @@ import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
 import { PHOTO_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
-import { addJournalEntryCommand, addStopCommand, setStretchCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
+import { addJournalEntryCommand, addPhotosCommand, addStopCommand, setStretchCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip, stopInTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, photos, stops, trips } from '#lib/server/db/schema.ts'
@@ -15,8 +15,9 @@ import { attempt, fields } from '#lib/server/form.ts'
 import { listHomes, namedHome, placedHome } from '#lib/server/homes.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
-import { assignEntryPhotos, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
+import { assignEntryPhotos, deletePhoto, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { visiblePings } from '#lib/server/pings.ts'
+import { storage } from '#lib/server/storage/index.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
 import { tripVisibleTo } from '#lib/server/visibility.ts'
@@ -319,6 +320,45 @@ export const actions: Actions = {
     if (!updated.ok)
       return updated.failure
     return { scope, saved: true }
+  },
+  // Photos dropped straight onto the page, onto a stop and an entry when the form says which
+  addPhotos: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const t = createT(locals.locale)
+    const form = await request.formData()
+    const files = form.getAll('photos').filter((file): file is File => file instanceof File && file.size > 0)
+    if (!files.length) {
+      return fail(400, {
+        scope: 'newPhotos',
+        error: t('errors.photosRequired'),
+      })
+    }
+
+    const { added, failures } = await addPhotosCommand(db, storage, trip.id, files, {
+      stopId: String(form.get('stopId') ?? ''),
+      entryId: String(form.get('entryId') ?? ''),
+      visibility: String(form.get('visibility') ?? ''),
+    })
+    return {
+      scope: 'newPhotos',
+      added,
+      failures: failures.map(({ name, key }) => ({
+        name,
+        error: t(key),
+      })),
+    }
+  },
+  deletePhoto: async ({ request, params, locals }) => {
+    const trip = ownedTrip(params, locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    if (!photoInTrip(db, id, trip.id) || !await deletePhoto(db, storage, id)) {
+      return fail(404, {
+        scope: `photo-${form.get('id')}`,
+        error: createT(locals.locale)('errors.photoNotFound'),
+      })
+    }
+    return { scope: `photo-${form.get('id')}`, deleted: true }
   },
   follow: ({ params, locals }) => {
     const user = guest(locals)

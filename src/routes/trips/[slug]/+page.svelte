@@ -41,6 +41,10 @@
   let editingEntry = $state<number | null>(null)
   // A new entry starts at the stop I asked from, or at none when I asked from the foot of the list
   let addingEntry = $state<{ stopId: number | null } | null>(null)
+  // The stop whose photo upload is open, and what the last upload at a stop brought back
+  let addingPhotos = $state<number | null>(null)
+  let uploading = $state(false)
+  let uploaded = $state<{ stopId: number, added: number, failures: { name: string, error: string }[] } | null>(null)
   // The legs of one stretch at a time: the way out, the way into a stop, or the way home
   let openStretch = $state<string | null>(null)
   // The one leg I'm dragging about on the map, and how its last drop went
@@ -80,6 +84,22 @@
     await update({ reset: false })
     if (result.type === 'success')
       close()
+  }
+
+  // Stays open while any file came back refused, so I can see which and why
+  const upload = (stopId: number): SubmitFunction => () => {
+    uploading = true
+    return async ({ result, update }) => {
+      await update({ reset: false })
+      uploading = false
+      if (result.type !== 'success')
+        return
+
+      const { added = 0, failures = [] } = (result.data ?? {}) as { added?: number, failures?: { name: string, error: string }[] }
+      uploaded = { stopId, added, failures }
+      if (!failures.length)
+        addingPhotos = null
+    }
   }
 
   const guardDelete = (question: string) => (event: MouseEvent) => {
@@ -658,6 +678,56 @@
     {/if}
   {/snippet}
 
+  {#snippet addPhotos(stopId: number)}
+    {#if addingPhotos === stopId}
+      {@const here = data.entries.filter(entry => entry.stopId === stopId)}
+      <form method="POST" action="?/addPhotos" enctype="multipart/form-data" class="edit adding" use:enhance={upload(stopId)}>
+        <input type="hidden" name="stopId" value={stopId} />
+        <label>
+          {t('trip.photoFiles')}
+          <input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required />
+        </label>
+        {#if here.length}
+          <label>
+            {t('admin.trips.fields.photoEntry')}
+            <select name="entryId">
+              <option value="">{t('admin.trips.noEntry')}</option>
+              {#each here as entry (entry.id)}
+                <option value={entry.id}>{entry.title ?? formatDate(entry.date)}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        {#if failed('newPhotos')}
+          <p class="error">{failed('newPhotos')?.error}</p>
+        {/if}
+        {#if uploaded?.stopId === stopId && uploaded.failures.length}
+          <ul class="error">
+            {#each uploaded.failures as failure, at (at)}
+              <li>{failure.name}: {failure.error}</li>
+            {/each}
+          </ul>
+        {/if}
+        <div class="actions">
+          <button type="submit" disabled={uploading}>{uploading
+            ? t('trip.uploading')
+            : t('trip.upload')}</button>
+          <button type="button" onclick={() => addingPhotos = null}>{t('trip.cancel')}</button>
+        </div>
+      </form>
+    {:else}
+      <button type="button" class="edit-toggle" onclick={() => {
+        addingPhotos = stopId
+        uploaded = null
+      }}>{t('trip.addPhotosHere')}</button>
+      {#if uploaded?.stopId === stopId && uploaded.added}
+        <span class="uploaded" role="status">{t('trip.photosAdded', {
+          count: String(uploaded.added),
+        })}</span>
+      {/if}
+    {/if}
+  {/snippet}
+
   <section>
     <h2>{t('trip.stops')}</h2>
 
@@ -771,6 +841,7 @@
               {@render entryCards(placed.byStop.get(stop.id) ?? [])}
               {#if data.owner}
                 {@render addEntry(stop.id, stop.arriveOn ?? data.trip.startDate, t('trip.addEntryHere'))}
+                {@render addPhotos(stop.id)}
               {/if}
             </li>
           {/each}
@@ -1247,6 +1318,12 @@
   .danger {
     margin-inline-start: auto;
     color: var(--error);
+  }
+
+  .uploaded {
+    margin-inline-start: 0.5rem;
+    color: var(--ink-soft);
+    font-size: 0.8rem;
   }
 
   .edit-toggle {
