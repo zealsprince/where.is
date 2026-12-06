@@ -5,8 +5,8 @@
   import type { PinTarget } from '#lib/map/pins.ts'
   import type { TripHome } from '#lib/map/threads.ts'
   import type { PageProps } from './$types'
-  import { enhance } from '$app/forms'
-  import { goto } from '$app/navigation'
+  import { deserialize, enhance } from '$app/forms'
+  import { goto, invalidateAll } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { onMount, tick } from 'svelte'
@@ -368,6 +368,72 @@
     document.getElementById(card)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
+  // ── A right click on the map, mine alone ──
+
+  const owner = $derived(data.user?.role === 'owner')
+  let menu = $state<{ lat: number, lng: number, x: number, y: number } | null>(null)
+  let menuNote = $state<string | null>(null)
+  let menuBusy = $state(false)
+
+  function openMenu(at: { lat: number, lng: number, x: number, y: number }) {
+    menu = at
+    menuNote = null
+  }
+
+  // Posts to an admin page's form action the way its own form would, and reads back what the action said
+  async function act(path: '/admin/pings' | '/admin/someday', values: Record<string, string>) {
+    const body = new FormData()
+    for (const [name, value] of Object.entries(values))
+      body.set(name, value)
+
+    const response = await fetch(`${resolve(path)}?/create`, {
+      method: 'POST',
+      body,
+      headers: { 'x-sveltekit-action': 'true' },
+    })
+    return deserialize(await response.text())
+  }
+
+  // A check-in during a trip belongs to it, as on the admin page
+  const underway = $derived(trips.find(trip => trip.phase === 'now'))
+
+  // The name of the place comes off the map on the server, the way a check-in from my phone gets one. A check-in
+  // keeps to two decimals, about a kilometre, like the ones the admin page makes
+  async function fromMenu(kind: 'checkIn' | 'someday') {
+    if (!menu)
+      return
+
+    const { lat, lng } = menu
+    menuBusy = true
+    const result = kind === 'checkIn'
+      ? await act('/admin/pings', {
+          place: '',
+          lat: lat.toFixed(2),
+          lng: lng.toFixed(2),
+          visibility: 'guests',
+          tripId: String(underway?.id ?? ''),
+        })
+      : await act('/admin/someday', {
+          name: '',
+          lat: lat.toFixed(4),
+          lng: lng.toFixed(4),
+          visibility: 'public',
+        })
+    menuBusy = false
+
+    if (result.type === 'success') {
+      menuNote = t(kind === 'checkIn'
+        ? 'home.menu.checkedIn'
+        : 'home.menu.added')
+      await invalidateAll()
+    }
+    else {
+      menuNote = result.type === 'failure'
+        ? String(result.data?.error ?? t('home.menu.failed'))
+        : t('home.menu.failed')
+    }
+  }
+
   // ── A guest's own someday ──
 
   // Not a list of their own, only a reminder of which places are theirs: the ones still waiting on me, and the
@@ -388,6 +454,17 @@
 <svelte:head>
   <title>where.is.zealsprince.com</title>
 </svelte:head>
+
+<svelte:window
+  onkeydown={(event) => {
+    if (event.key === 'Escape')
+      menu = null
+  }}
+  onpointerdown={(event) => {
+    if (menu && !(event.target instanceof Element && event.target.closest('.map-menu')))
+      menu = null
+  }}
+/>
 
 <LinkPreview title="where.is.zealsprince.com" description={t('home.tagline')} />
 
@@ -411,10 +488,25 @@
       {emphasis}
       {spot}
       onselect={pick}
+      onpoint={owner
+        ? openMenu
+        : undefined}
       ontrace={(stop) => {
         passing = stop
       }}
     />
+
+    {#if menu}
+      <!-- A small card where I right-clicked, with what I can do at that spot -->
+      <div class="map-menu" role="menu" aria-label={t('home.menu.label')} style:left="{menu.x}px" style:top="{menu.y}px">
+        <p class="spot">{menu.lat.toFixed(4)}, {menu.lng.toFixed(4)}</p>
+        <button type="button" role="menuitem" disabled={menuBusy} onclick={() => fromMenu('checkIn')}>{t('home.menu.checkIn')}</button>
+        <button type="button" role="menuitem" disabled={menuBusy} onclick={() => fromMenu('someday')}>{t('home.menu.someday')}</button>
+        {#if menuNote}
+          <p class="note" role="status">{menuNote}</p>
+        {/if}
+      </div>
+    {/if}
   </div>
 
   {#snippet filterBar()}
@@ -1767,6 +1859,31 @@
 
     p {
       margin: 0;
+    }
+  }
+
+  .map-menu {
+    position: fixed;
+    z-index: 30;
+    display: grid;
+    gap: 0.35rem;
+    min-width: 11rem;
+    padding: 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper-light);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 18%);
+
+    button {
+      text-align: start;
+    }
+
+    .spot,
+    .note {
+      margin: 0;
+      color: var(--ink-soft);
+      font-family: var(--font-type);
+      font-size: 0.75rem;
     }
   }
 

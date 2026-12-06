@@ -22,6 +22,14 @@ export const en = {
       none: 'No trips match those filters.',
     },
     heading: 'Trips',
+    menu: {
+      label: 'At this spot',
+      checkIn: 'Check in here',
+      someday: 'Add to Someday',
+      checkedIn: 'Checked in. Followers will hear about it.',
+      added: 'On the Someday list.',
+      failed: 'That didn\'t go through.',
+    },
     empty: 'No trips yet.',
     tagline: 'Where in the world is Andrew today/soon?',
     phases: {

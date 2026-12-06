@@ -60,6 +60,8 @@
     editing?: StretchShape | null
     /** What I did to the stretch on the map */
     onstretch?: (change: StretchChange) => void
+    /** A right click on the map: where it landed on the earth, and where on the screen to open a menu. Mine alone */
+    onpoint?: (at: { lat: number, lng: number, x: number, y: number }) => void
   }
 
   interface MapPin {
@@ -75,7 +77,7 @@
     color?: string
   }
 
-  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onstretch, ontrace }: Props = $props()
+  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onstretch, ontrace, onpoint }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
   const NOW = '★'
@@ -377,10 +379,27 @@
       instance.on('movestart', started)
       instance.on('move', moved)
       instance.on('moveend', ended)
+
+      // The browser's own menu only gives way when the page has a menu of its own to show
+      const pointed = ({ lngLat, originalEvent }: MapMouseEvent) => {
+        if (!onpoint)
+          return
+
+        originalEvent.preventDefault()
+        onpoint({
+          lat: lngLat.lat,
+          lng: lngLat.lng,
+          x: originalEvent.clientX,
+          y: originalEvent.clientY,
+        })
+      }
+      instance.on('contextmenu', pointed)
+
       unhook = () => {
         instance.off('movestart', started)
         instance.off('move', moved)
         instance.off('moveend', ended)
+        instance.off('contextmenu', pointed)
       }
 
       // The tiles and the threads are painted with colours read once, so a change of theme hands them new ones.

@@ -463,15 +463,21 @@ export function buildTripFromPingsCommand(db: Db, ids: readonly number[], input:
 }
 
 // Left blank, createPing turns the missing coordinates into errors.pingNeedsCoordinates
-export async function createPingCommand(db: Db, input: PingInput, { notify = true, geocode: find = geocode, reverseGeocode: name = reverseGeocode }: NotifyOptions & GeocodeOptions = {}) {
-  // A check-in from my phone is coordinates with no name, so the name comes off the map
-  if (blank(input.place) && !blank(input.lat) && !blank(input.lng)) {
-    const named = await name(Number(input.lat), Number(input.lng))
+// A check-in from my phone, or a place I picked off the map, is coordinates with no name. The name comes off the
+// map, and the country with it when I didn't give one. Null leaves the name as it was
+async function nameFromMap(input: { lat?: Field | number, lng?: Field | number, country?: Field }, name?: typeof reverseGeocode) {
+  if (blank(input.lat) || blank(input.lng))
+    return null
 
-    input.place = named?.place ?? ''
-    if (named && blank(input.country))
-      input.country = named.country ?? ''
-  }
+  const named = await (name ?? reverseGeocode)(Number(input.lat), Number(input.lng))
+  if (named && blank(input.country))
+    input.country = named.country ?? ''
+  return named?.place ?? ''
+}
+
+export async function createPingCommand(db: Db, input: PingInput, { notify = true, geocode: find = geocode, reverseGeocode: name = reverseGeocode }: NotifyOptions & GeocodeOptions = {}) {
+  if (blank(input.place))
+    input.place = await nameFromMap(input, name) ?? input.place
 
   const place = await locate(input, input.place, input.country, find)
   if (place && blank(input.country))
@@ -493,7 +499,10 @@ async function locatePlace(input: Pick<DestinationInput, 'name' | 'country' | 'l
   return place
 }
 
-export async function createDestinationCommand(db: Db, input: DestinationInput, { geocode: find = geocode }: GeocodeOptions = {}) {
+export async function createDestinationCommand(db: Db, input: DestinationInput, { geocode: find = geocode, reverseGeocode: name }: GeocodeOptions = {}) {
+  if (blank(input.name))
+    input.name = await nameFromMap(input, name) ?? input.name
+
   const place = await locatePlace(input, find)
 
   return {

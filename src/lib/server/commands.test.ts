@@ -1175,6 +1175,18 @@ describe('createDestinationCommand', () => {
     await expect(createDestinationCommand(db, { name: 'Helsinki', lat: '60', lng: '' }, { geocode })).rejects.toMatchObject({ key: 'errors.invalidCoordinates' })
     await expect(createDestinationCommand(db, { name: 'Helsinki', lat: '91', lng: '24' }, { geocode })).rejects.toMatchObject({ key: 'errors.invalidCoordinates' })
   })
+
+  it('names a place picked off the map from its coordinates', async () => {
+    const reverseGeocode = async () => ({ place: 'Rovaniemi', country: 'Finland' })
+    const { destination } = await createDestinationCommand(db, { name: '', lat: '66.5', lng: '25.73' }, { reverseGeocode })
+
+    expect(destination).toMatchObject({
+      name: 'Rovaniemi',
+      country: 'Finland',
+      lat: 66.5,
+      lng: 25.73,
+    })
+  })
 })
 
 describe('updateDestinationCommand', () => {

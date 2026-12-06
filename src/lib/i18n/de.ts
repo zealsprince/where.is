@@ -24,6 +24,14 @@ export const de: Messages = {
       none: 'Keine Reise passt zu diesen Filtern.',
     },
     heading: 'Reisen',
+    menu: {
+      label: 'An dieser Stelle',
+      checkIn: 'Hier einchecken',
+      someday: 'Zu Irgendwann hinzufügen',
+      checkedIn: 'Eingecheckt. Folgende bekommen Bescheid.',
+      added: 'Steht auf der Irgendwann-Liste.',
+      failed: 'Das hat nicht geklappt.',
+    },
     empty: 'Noch keine Reisen.',
     tagline: 'Wo in der Welt steckt Andrew heute/bald?',
     phases: {
