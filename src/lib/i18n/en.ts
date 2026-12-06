@@ -307,6 +307,7 @@ export const en = {
       entryCount: 'Entries: {count}',
       photoCount: 'Photos: {count}',
       new: 'New trip',
+      newHint: 'A title and the day you set off are enough to start. Stops, legs, day trips and photos go on afterwards, on the trip itself.',
       create: 'Create trip',
       openTrip: 'Open on the trip page',
       settings: 'Settings',

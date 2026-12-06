@@ -309,6 +309,7 @@ export const de: Messages = {
       entryCount: 'Einträge: {count}',
       photoCount: 'Fotos: {count}',
       new: 'Neue Reise',
+      newHint: 'Ein Titel und der Tag der Abreise reichen für den Anfang. Stationen, Strecken, Tagesausflüge und Fotos kommen danach dazu, direkt bei der Reise.',
       create: 'Reise anlegen',
       openTrip: 'Auf der Reiseseite öffnen',
       settings: 'Einstellungen',

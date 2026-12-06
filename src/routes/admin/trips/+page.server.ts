@@ -32,6 +32,7 @@ export const actions: Actions = {
       'startDate',
       'endDate',
       'visibility',
+      'mode',
       'summary',
     ])
     const created = await attempt(locals.locale, 'newTrip', values, () => createTripCommand(db, values))
