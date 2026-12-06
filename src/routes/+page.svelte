@@ -356,17 +356,13 @@
       : 'last-seen')
   }
 
-  // Someday starts as a short strip of the first few places, and opens up to every one
-  const SOMEDAY_SHOWN = 3
+  // Someday stays folded to its heading until a reader opens it, so it never pushes the trips down
   let allSomeday = $state(false)
-  const shownSomeday = $derived(allSomeday
-    ? data.someday
-    : data.someday.slice(0, SOMEDAY_SHOWN))
 
-  // Lights a card in the list up and brings it into view. A place folded away in the strip opens it up first
+  // Lights a card in the list up and brings it into view. A place in a folded Someday opens it up first
   async function point(card: string) {
     lit = card
-    if (!allSomeday && card.startsWith('place-') && !shownSomeday.some(place => `place-${place.id}` === card))
+    if (card.startsWith('place-'))
       allSomeday = true
     await tick()
     document.getElementById(card)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -768,10 +764,20 @@
           {#if data.someday.length}
             <!-- The anchor brings a reader back here after the follow button posts and the page reloads -->
             <section class="someday" id="someday">
-              <h2>{t('someday.heading')}</h2>
+              <div class="list-head">
+                <h2>{t('someday.heading')}</h2>
+                <button type="button" class="more" aria-expanded={allSomeday} aria-controls="someday-places" onclick={() => allSomeday = !allSomeday}>
+                  {allSomeday
+                    ? t('someday.fewer')
+                    : t('someday.all', {
+                        count: String(data.someday.length),
+                      })}
+                </button>
+              </div>
+              {#if allSomeday}
               <p class="intro">{t('someday.intro')}</p>
-              <ul class="tickets plain-list">
-                {#each shownSomeday as place (place.id)}
+              <ul class="tickets plain-list" id="someday-places">
+                {#each data.someday as place (place.id)}
                   <li class="ticket spot" id="place-{place.id}" class:lit={lit === `place-${place.id}`}>
                     <div class="face">
                       <h3>{place.name}</h3>
@@ -803,14 +809,6 @@
                   </li>
                 {/each}
               </ul>
-              {#if data.someday.length > SOMEDAY_SHOWN}
-                <button type="button" class="more" aria-expanded={allSomeday} onclick={() => allSomeday = !allSomeday}>
-                  {allSomeday
-                    ? t('someday.fewer')
-                    : t('someday.all', {
-                        count: String(data.someday.length),
-                      })}
-                </button>
               {/if}
             </section>
           {/if}
@@ -822,9 +820,7 @@
           {/if}
           <!-- A lone run of past trips is just the trips, the phase headings only earn their place next to each other -->
           <div class="list-head">
-            <h2>{groups.length === 1 && group.phase === 'past'
-              ? t('home.heading')
-              : t(`home.phases.${group.phase}`)}</h2>
+            <h2>{t(`home.phases.${group.phase}`)}</h2>
             {#if group === groups[0]}
               {@render filterBar()}
             {/if}
@@ -1807,9 +1803,7 @@
   }
 
   .more {
-    display: block;
-    margin: 1rem auto 0;
-    padding: 0.4rem 1rem;
+    padding: 0.25rem 0.75rem;
     border: 1.5px dashed var(--line);
     border-radius: var(--radius);
     background: none;

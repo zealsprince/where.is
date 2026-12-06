@@ -27,7 +27,7 @@ export const en = {
     phases: {
       now: 'On the road',
       next: 'Coming up',
-      past: 'Been there',
+      past: 'Past trips',
     },
     until: 'Until {date}',
     index: 'Trips and places',
@@ -168,8 +168,8 @@ export const en = {
   someday: {
     heading: 'Someday',
     intro: 'No dates yet, just places I mean to get to.',
-    all: 'Show all {count} places',
-    fewer: 'Show fewer',
+    all: 'Open the list ({count})',
+    fewer: 'Fold away',
     follow: 'Tell me when',
     following: 'You\'ll hear from me',
     planned: 'It\'s on: {trip}',

@@ -29,7 +29,7 @@ export const de: Messages = {
     phases: {
       now: 'Unterwegs',
       next: 'Demnächst',
-      past: 'Schon gewesen',
+      past: 'Vergangene Reisen',
     },
     until: 'Bis {date}',
     index: 'Reisen und Orte',
@@ -170,8 +170,8 @@ export const de: Messages = {
   someday: {
     heading: 'Irgendwann',
     intro: 'Noch ohne Datum, nur Orte, an die ich mal will.',
-    all: 'Alle {count} Orte zeigen',
-    fewer: 'Weniger zeigen',
+    all: 'Liste öffnen ({count})',
+    fewer: 'Zuklappen',
     follow: 'Sag mir Bescheid',
     following: 'Du hörst von mir',
     planned: 'Steht fest: {trip}',
