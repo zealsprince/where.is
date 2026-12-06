@@ -24,6 +24,7 @@ export const de: Messages = {
       none: 'Keine Reise passt zu diesen Filtern.',
     },
     heading: 'Reisen',
+    similar: 'Reisen, die auch dort waren',
     menu: {
       label: 'An dieser Stelle',
       checkIn: 'Hier einchecken',
@@ -32,6 +33,7 @@ export const de: Messages = {
       added: 'Steht auf der Irgendwann-Liste.',
       failed: 'Das hat nicht geklappt.',
     },
+    alsoAt: 'Auch in {places}',
     empty: 'Noch keine Reisen.',
     tagline: 'Wo in der Welt steckt Andrew heute/bald?',
     phases: {

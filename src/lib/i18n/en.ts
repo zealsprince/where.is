@@ -22,6 +22,7 @@ export const en = {
       none: 'No trips match those filters.',
     },
     heading: 'Trips',
+    similar: 'Trips that went there too',
     menu: {
       label: 'At this spot',
       checkIn: 'Check in here',
@@ -30,6 +31,7 @@ export const en = {
       added: 'On the Someday list.',
       failed: 'That didn\'t go through.',
     },
+    alsoAt: 'Also at {places}',
     empty: 'No trips yet.',
     tagline: 'Where in the world is Andrew today/soon?',
     phases: {

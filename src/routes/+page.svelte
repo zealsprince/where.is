@@ -27,6 +27,7 @@
   import { tripStrengths, withHidden } from '#lib/map/emphasis.ts'
   import { stayDays } from '#lib/map/trace.ts'
   import { countryTally } from '#lib/passport.ts'
+  import { similarTrips } from '#lib/similar.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
@@ -170,6 +171,11 @@
   // Opening a trip keeps the filters, so the way back lands on the same list
   const tripHref = (slug: string) => hrefFor(tripParams(page.url.searchParams, slug))
   const selected = $derived(trips.find(trip => trip.slug === page.url.searchParams.get('trip')) ?? null)
+
+  // Other trips through the picked one's places, under its preview
+  const similar = $derived(selected
+    ? similarTrips(selected, trips)
+    : [])
 
   // Beside the map from 48rem up, under it on anything narrower, where there's nothing to fold
   const wide = new MediaQuery('min-width: 48rem')
@@ -682,6 +688,25 @@
               seed={trip.id}
               trip={trip.slug}
             />
+          {/if}
+
+          {#if similar.length}
+            <section class="similar">
+              <h3>{t('home.similar')}</h3>
+              <ul class="plain-list">
+                {#each similar as { trip: other, shared } (other.id)}
+                  <li>
+                    <a href={tripHref(other.slug)} data-sveltekit-reset="false" style:--trip={other.look.color}>
+                      <span class="pin" aria-hidden="true"></span>{other.title}
+                    </a>
+                    <span class="when">{formatDateRange(other.startDate, other.endDate)}</span>
+                    <span class="shared">{t('home.alsoAt', {
+                      places: shared.join(', '),
+                    })}</span>
+                  </li>
+                {/each}
+              </ul>
+            </section>
           {/if}
         </article>
       {:else}
@@ -1884,6 +1909,46 @@
       color: var(--ink-soft);
       font-family: var(--font-type);
       font-size: 0.75rem;
+    }
+  }
+
+  .similar {
+    margin: 2rem 0 0;
+
+    h3 {
+      margin: 0 0 0.6rem;
+      font-family: var(--font-type);
+      font-size: 0.8rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--sepia);
+    }
+
+    ul {
+      display: grid;
+      gap: 0.7rem;
+    }
+
+    li {
+      display: grid;
+    }
+
+    a {
+      font-size: 1.05rem;
+    }
+
+    .pin {
+      display: inline-block;
+      width: 0.6rem;
+      height: 0.6rem;
+      margin-inline-end: 0.45rem;
+      border-radius: 50%;
+      background: var(--trip);
+    }
+
+    .shared {
+      color: var(--ink-soft);
+      font-size: 0.9rem;
     }
   }
 
