@@ -617,6 +617,38 @@ describe('drawThreads', () => {
     ])
   })
 
+  it('dots a flight and its shadow, and stops dotting after it', () => {
+    const { ctx, strokes } = recorder()
+    drawThreads(ctx as unknown as CanvasRenderingContext2D, [
+      {
+        kind: 'route',
+        rope: rope(),
+        mode: 'flight',
+      },
+      {
+        kind: 'route',
+        rope: rope(),
+      },
+    ], palette, 1)
+
+    expect(strokes).toEqual([
+      {
+        style: 'ink',
+        width: 2,
+        alpha: 0.2,
+        dash: [0.1, 6],
+      },
+      {
+        style: 'red',
+        width: 2,
+        alpha: 1,
+        dash: [0.1, 6],
+      },
+      { style: 'ink', width: 2, alpha: 0.2 },
+      { style: 'red', width: 2, alpha: 1 },
+    ])
+  })
+
   it('draws a ship as one wavy stroke', () => {
     const { ctx, strokes } = recorder()
     drawThreads(ctx as unknown as CanvasRenderingContext2D, [

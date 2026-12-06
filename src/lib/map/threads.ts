@@ -535,6 +535,8 @@ function stretches(steps: readonly Step[]): Step[][] {
 const SLEEPER_GAP = 7
 // How far apart the dots on a trail sit, in screen pixels
 const TRAIL_GAP = 4.5
+// A flight's dots sit further apart than a footpath's, so the two never read the same
+const FLIGHT_DOTS = [0.1, 6]
 const SLEEPER_HALF = 2.6
 const WAVE_LENGTH = 10
 const WAVE_HEIGHT = 1.6
@@ -574,6 +576,14 @@ function strokeRoute(ctx: CanvasRenderingContext2D, points: readonly ScreenPoint
         ctx.strokeStyle = ink
       }
       ctx.lineWidth = width
+      break
+    }
+
+    case 'flight': {
+      ctx.setLineDash(FLIGHT_DOTS)
+      traceVisible(ctx, points, view)
+      ctx.stroke()
+      ctx.setLineDash([])
       break
     }
 
@@ -662,11 +672,15 @@ export function drawThreads(ctx: CanvasRenderingContext2D, ropes: readonly Drawn
     if (kind !== 'route')
       continue
 
+    // A dotted flight casts dots, not a solid line under them
     ctx.strokeStyle = palette.shadow
     ctx.globalAlpha = 0.2 * strength
     ctx.lineWidth = 2
+    if (mode === 'flight')
+      ctx.setLineDash(FLIGHT_DOTS)
     traceVisible(ctx, rope.points, view, 1, 1)
     ctx.stroke()
+    ctx.setLineDash([])
     ctx.strokeStyle = color ?? palette.route
     ctx.globalAlpha = strength
     strokeRoute(ctx, rope.points, mode, palette.paper, view)
