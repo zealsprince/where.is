@@ -21,6 +21,9 @@ import { followDestination, followsEverything, isFollowingDestination, unfollowD
 import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
 import { photoVisibleTo, tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
 import { whereabouts } from '#lib/server/whereabouts.ts'
+import { simplify } from '#lib/simplify.ts'
+
+const HOME_DETAIL = 0.001
 
 const MAX_COUNTRIES = 3
 
@@ -190,7 +193,14 @@ export const load: PageServerLoad = ({ locals }) => {
     // The legs out from home and back start and end there, so only signed-in readers get them
     legs: legsOf(db, visibleTrips.map(trip => trip.id))
       .filter(leg => locals.user || leg.segment === 'arrive')
-      .map(drawableLeg),
+      // The home map never zooms in past 11, where a thousandth of a degree is about a pixel and a half. Every trip's
+      // roads at full detail came to about 20k points
+      .map(leg => drawableLeg(leg.path
+        ? {
+            ...leg,
+            path: simplify(leg.path, HOME_DETAIL),
+          }
+        : leg)),
     someday,
     somedayPins,
     somedayFollow: follow,

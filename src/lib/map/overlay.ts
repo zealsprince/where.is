@@ -2,6 +2,7 @@ import type { Strengths } from './emphasis.ts'
 import type { Rope, ScreenPoint } from './rope.ts'
 import type { DrawnThread, Thread, ThreadKind, ThreadPalette } from './threads.ts'
 import type { TraceStep } from './trace.ts'
+import { pathDetail } from './detail.ts'
 import { strengthOf } from './emphasis.ts'
 import { createRope, distance, follow, isSettled, restingShape, setRestLength, step } from './rope.ts'
 import { DAMPING, drawThreads, ITERATIONS, STEP_DT, SUBSTEPS, threadPhysics } from './threads.ts'
@@ -27,6 +28,8 @@ interface Strand {
   rope?: Rope
   still?: ScreenPoint[]
   physics: ReturnType<typeof threadPhysics>
+  // The exact path in as much detail as the zoom shows
+  detail?: ReturnType<typeof pathDetail>
 }
 
 // Keeps swinging this long after the map stops, so the last frames of a move are never skipped
@@ -59,6 +62,10 @@ function cut(points: readonly ScreenPoint[], length: number): ScreenPoint[] {
 
 const lengthOf = (points: readonly ScreenPoint[]) => points.slice(1).reduce((sum, point, index) => sum + distance(points[index], point), 0)
 // The settling run uses heavy damping: it only needs the resting shape, not the swing on the way there
+// How far north of a path's start to look, in degrees, to learn how many pixels a degree is at this zoom
+const PROBE = 0.01
+const north = ({ lat, lng }: { lat: number, lng: number }) => ({ lat: lat + PROBE, lng })
+
 const SETTLE = { damping: 0.8, iterations: ITERATIONS, dt: STEP_DT }
 
 // How far a rope of a given chord sags at rest, settled once for every 5% step in length and kept
@@ -108,6 +115,7 @@ export function threadOverlay({ target, insert, threads, project, palette: first
     kind: thread.kind,
     thread,
     physics: threadPhysics(0),
+    detail: thread.path && pathDetail(thread.path),
   }))
 
   // Looked up once per palette and not once per frame. In step with strands
@@ -123,6 +131,8 @@ export function threadOverlay({ target, insert, threads, project, palette: first
   let last = 0
   let carry = 0
   let moving = false
+  // A move has anchored and drawn since the last tick, so the tick needn't do either again
+  let painted = false
   let tailUntil = 0
   // How strongly each trip shows. Empty shows them all in full
   let strengths: Strengths = firstStrengths ?? new Map()
@@ -161,8 +171,9 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       // The way I actually went, so it lies where it is at any strength
       if (strand.thread.exact) {
         strand.rope = undefined
-        strand.still = strand.thread.path
-          ? strand.thread.path.map(point => project(point, width, height))
+        strand.still = strand.detail
+          ? strand.detail(PROBE / Math.max(distance(a, project(north(strand.thread.from), width, height)), 1e-6))
+              .map(point => project(point, width, height))
           : [a, b]
         continue
       }
@@ -355,7 +366,8 @@ export function threadOverlay({ target, insert, threads, project, palette: first
     frame = 0
     carry += Math.min(now - (last || now - 1000 / 60), 100) / 1000
     last = now
-    anchor()
+    if (!painted)
+      anchor()
     const steps = Math.min(Math.floor(carry / STEP_DT), SUBSTEPS * 2)
     carry = steps === SUBSTEPS * 2
       ? 0
@@ -373,7 +385,11 @@ export function threadOverlay({ target, insert, threads, project, palette: first
         }
       }
     }
-    draw()
+    // A rope that swung, or a pen that moved, needs the frame painted again even right after a move
+    const swung = steps > 0 && strands.some(strand => strand.rope && active(strand))
+    if (!painted || swung || traced)
+      draw()
+    painted = false
     const busy = moving || traced !== null || now < tailUntil || strands.some(strand => strand.rope && active(strand) && !isSettled(strand.rope, strand.physics.epsilon))
     if (busy) {
       frame = requestAnimationFrame(tick)
@@ -422,6 +438,7 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       }
       anchor()
       draw()
+      painted = true
       wake()
     },
     moving(value: boolean) {
