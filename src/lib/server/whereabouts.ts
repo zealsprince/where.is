@@ -18,6 +18,8 @@ export interface WhereaboutsInput {
   stopsOf: (trip: Listed) => Leg[]
   // The newest check-in this reader may see, already redacted for them
   ping: RedactedPing | null
+  // That check-in was made at home, so outside a trip it leaves home as the answer
+  pingAtHome?: boolean
   signedIn: boolean
   // A trip this reader can't see is underway
   hiddenUnderway: boolean
@@ -45,7 +47,7 @@ export const FRESH_PING_MS = 2 * 24 * 60 * 60 * 1000
 //         doesn't need to know when the flat is occupied or which town it's in, and never while a trip
 //         they can't see is underway, which would make it a lie
 //   next: nothing to say about today, but there's a trip coming
-export function whereabouts({ phases, stopsOf, ping, signedIn, hiddenUnderway, home = null, day, now }: WhereaboutsInput) {
+export function whereabouts({ phases, stopsOf, ping, pingAtHome = false, signedIn, hiddenUnderway, home = null, day, now }: WhereaboutsInput) {
   const [underway] = phases.now
   const [upcoming] = phases.next
 
@@ -55,7 +57,7 @@ export function whereabouts({ phases, stopsOf, ping, signedIn, hiddenUnderway, h
 
   // During a trip every check-in since it started counts, however long ago
   const fresh = ping !== null && now.getTime() - Date.parse(ping.pingedAt) < FRESH_PING_MS
-  const seen = ping !== null && (fresh || (underway !== undefined && ping.pingedAt.slice(0, 10) >= underway.startDate))
+  const seen = ping !== null && (fresh || (underway !== undefined && ping.pingedAt.slice(0, 10) >= underway.startDate)) && (underway !== undefined || !pingAtHome)
     ? ping
     : null
 

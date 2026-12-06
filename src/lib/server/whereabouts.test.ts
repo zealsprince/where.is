@@ -158,6 +158,24 @@ describe('whereabouts', () => {
     expect(where({})).toMatchObject({ state: 'home', next: null })
   })
 
+  it('stays home through a fresh check-in made at home, but keeps one made at home during a trip', () => {
+    const atHome = ping('2026-11-29T09:00:00Z', { place: 'Calgary' })
+
+    expect(where({
+      ping: atHome,
+      pingAtHome: true,
+    })).toMatchObject({ state: 'home', seen: null })
+    expect(where({
+      phases: {
+        now: [caucasus],
+        next: [],
+        past: [],
+      },
+      ping: atHome,
+      pingAtHome: true,
+    })?.seen).toMatchObject({ place: 'Calgary' })
+  })
+
   it('names the home I have on file, to signed-in readers only', () => {
     const home = {
       id: 1,

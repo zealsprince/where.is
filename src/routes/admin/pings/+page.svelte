@@ -147,11 +147,31 @@
   <section>
     <h2>{t('admin.pings.all')}</h2>
     {#if data.pings.length}
+      <!-- The boxes beside each check-in below belong to this form -->
+      <form method="POST" action="?/build" id="build-trip" class="form build">
+        <h3>{t('admin.pings.build')}</h3>
+        <p class="hint">{t('admin.pings.buildHint')}</p>
+        <label>
+          {t('admin.trips.fields.title')}
+          <input name="title" required value={failed('buildTrip')?.title ?? ''} />
+        </label>
+        <label>
+          {t('admin.trips.fields.visibility')}
+          <select name="visibility">
+            {#each visibilities as visibility (visibility)}
+              <option value={visibility} selected={visibility === (failed('buildTrip')?.visibility || 'private')}>{t(`admin.trips.visibility.${visibility}`)}</option>
+            {/each}
+          </select>
+        </label>
+        {@render status('buildTrip')}
+        <button type="submit">{t('admin.pings.buildCreate')}</button>
+      </form>
       <ul class="ledger pings">
         {#each data.pings as ping (ping.id)}
           {@const scope = `ping-${ping.id}`}
           {@const when = wallClock(ping)}
           <li>
+            <input type="checkbox" name="pingIds" value={ping.id} form="build-trip" aria-label={t('admin.pings.pick', { place: ping.place })} />
             <strong>{ping.place}</strong>{#if ping.country}, {ping.country}{/if}
             <Stamp size="small" tone={ping.visibility === 'public'
               ? 'ink'
@@ -191,6 +211,22 @@
     justify-self: stretch;
     padding-block: 0.9rem;
     font-size: 1.1rem;
+  }
+
+  .build {
+    margin: 0 0 1.5rem;
+    padding: 1rem;
+    border: 1px dashed var(--line);
+    border-radius: var(--radius);
+
+    h3 {
+      margin: 0;
+    }
+  }
+
+  .hint {
+    margin: 0;
+    color: var(--ink-soft);
   }
 
   .pings {

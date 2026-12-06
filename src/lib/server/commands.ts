@@ -22,7 +22,7 @@ import { createHome, updateHome } from './homes.ts'
 import { addLeg, legMode, legsOf, lngLats, replaceStretch, SEGMENTS, setLegRoute, trackLine, updateLeg } from './legs.ts'
 import { enqueue, enqueueDestination, enqueuePing, notifyTripPublished } from './notifications.ts'
 import { addPhoto, orderByTakenAt } from './photos.ts'
-import { createPing } from './pings.ts'
+import { attachPings, createPing, pingsById, stopsFromPings } from './pings.ts'
 import { route } from './routing.ts'
 import { addJournalEntry, addStop, choice, createTrip, optional, updateStop, updateTrip, ValidationError } from './trips.ts'
 
@@ -440,6 +440,26 @@ export async function addPhotosCommand(db: Db, storage: Storage, tripId: number,
   if (notify && shown)
     enqueue(db, { kind: 'photos', tripId, count: shown })
   return { added: added.length, failures }
+}
+
+// A trip laid out from check-ins I made along the way: a stop for each place, dated by the check-ins, and each
+// check-in handed to its stop. Made quietly, since a trip built after the fact isn't news until I say so
+export function buildTripFromPingsCommand(db: Db, ids: readonly number[], input: Pick<TripInput, 'title' | 'visibility'>) {
+  const planned = stopsFromPings(pingsById(db, ids))
+  if (!planned.length)
+    throw new ValidationError('errors.pingsRequired')
+
+  // The title is checked here, before any stop is written
+  const trip = createTripCommand(db, {
+    ...input,
+    startDate: planned[0].arriveOn,
+    endDate: planned.at(-1)!.departOn,
+  }, { notify: false })
+
+  for (const { pingIds, ...stop } of planned)
+    attachPings(db, pingIds, trip.id, addStop(db, trip.id, stop).id)
+
+  return trip
 }
 
 // Left blank, createPing turns the missing coordinates into errors.pingNeedsCoordinates

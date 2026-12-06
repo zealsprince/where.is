@@ -16,7 +16,7 @@ import { findDestination, visibleDestinations } from '#lib/server/destinations.t
 import { attempt, fields } from '#lib/server/form.ts'
 import { homeOn, listHomes, placedHome } from '#lib/server/homes.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
-import { latestPing } from '#lib/server/pings.ts'
+import { latestPing, pingAtHome } from '#lib/server/pings.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
 import { photoVisibleTo, tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
@@ -183,6 +183,7 @@ export const load: PageServerLoad = ({ locals }) => {
       phases,
       stopsOf,
       ping: latestPing(db, locals.user),
+      pingAtHome: pingAtHome(db, locals.user, home),
       signedIn: Boolean(locals.user),
       hiddenUnderway,
       home,

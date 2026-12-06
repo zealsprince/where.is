@@ -1,7 +1,8 @@
 import type { Db } from './db/client.ts'
 import type { Ping, Trip, User } from './db/schema.ts'
 import type { Field } from './trips.ts'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { km } from '#lib/geo.ts'
 import { pings, trips } from './db/schema.ts'
 import { coordinate, optional, required, tripStopId, ValidationError, VISIBILITIES } from './trips.ts'
 import { pingVisibleWhere } from './visibility.ts'
@@ -113,8 +114,11 @@ export function deletePing(db: Db, id: number) {
   return db.delete(pings).where(eq(pings.id, id)).returning({ id: pings.id }).all().length > 0
 }
 
-export function visiblePings(db: Db, user: User | null, { limit = 100, tripId }: { limit?: number, tripId?: number } = {}): RedactedPing[] {
-  const rows = db.select({
+// A check-in this close to home is me at home, and says nothing the home line doesn't
+const HOME_KM = 25
+
+function visibleRows(db: Db, user: User | null, { limit = 100, tripId }: { limit?: number, tripId?: number } = {}) {
+  return db.select({
     id: pings.id,
     place: pings.place,
     country: pings.country,
@@ -136,6 +140,10 @@ export function visiblePings(db: Db, user: User | null, { limit = 100, tripId }:
     .orderBy(desc(pings.pingedAt), desc(pings.id))
     .limit(limit)
     .all()
+}
+
+export function visiblePings(db: Db, user: User | null, options: { limit?: number, tripId?: number } = {}): RedactedPing[] {
+  const rows = visibleRows(db, user, options)
 
   // Anyone signed out gets the country and the time, nothing that pins me down. The id is the row's place in this
   // list and not its own, since a gap between two real ids counts the check-ins they weren't shown
@@ -160,6 +168,16 @@ export function latestPing(db: Db, user: User | null) {
   return visiblePings(db, user, { limit: 1 })[0] ?? null
 }
 
+// Whether the newest check-in this reader may see was made at home. Worked out on the real coordinates, which a
+// signed-out reader's copy no longer has, and handed on as a yes or no
+export function pingAtHome(db: Db, user: User | null, home: { lat: number | null, lng: number | null } | null | undefined) {
+  if (home?.lat == null || home.lng == null)
+    return false
+
+  const [row] = visibleRows(db, user, { limit: 1 })
+  return row !== undefined && km(row, { lat: home.lat, lng: home.lng }) <= HOME_KM
+}
+
 export function listPings(db: Db) {
   return db.select({
     ping: pings,
@@ -170,4 +188,65 @@ export function listPings(db: Db) {
     .orderBy(desc(pings.pingedAt), desc(pings.id))
     .all()
     .map(({ ping, tripTitle }) => ({ ...ping, tripTitle }))
+}
+
+// Check-ins in a row this close together are one stop, a wander round town rather than a move
+const SAME_STOP_KM = 15
+
+type Pinged = Pick<Ping, 'id' | 'place' | 'country' | 'lat' | 'lng' | 'pingedAt'>
+
+export interface PingedStop {
+  pingIds: number[]
+  name: string
+  country: string | null
+  lat: number
+  lng: number
+  arriveOn: string
+  departOn: string
+}
+
+// The stops a run of check-ins makes, in the order I made them. Each stop is named where its first check-in was,
+// and runs until the day the next one starts, the last one until its own last check-in
+export function stopsFromPings(list: readonly Pinged[]): PingedStop[] {
+  const sorted = [...list].sort((a, b) => a.pingedAt.localeCompare(b.pingedAt) || a.id - b.id)
+  const found: (PingedStop & { lastDay: string })[] = []
+
+  for (const ping of sorted) {
+    const day = ping.pingedAt.slice(0, 10)
+    const current = found.at(-1)
+
+    if (current && km(current, ping) <= SAME_STOP_KM) {
+      current.pingIds.push(ping.id)
+      current.lastDay = day
+      continue
+    }
+
+    found.push({
+      pingIds: [ping.id],
+      name: ping.place,
+      country: ping.country,
+      lat: ping.lat,
+      lng: ping.lng,
+      arriveOn: day,
+      departOn: day,
+      lastDay: day,
+    })
+  }
+
+  return found.map(({ lastDay, ...stop }, index) => ({
+    ...stop,
+    departOn: found[index + 1]?.arriveOn ?? lastDay,
+  }))
+}
+
+export function pingsById(db: Db, ids: readonly number[]) {
+  return ids.length
+    ? db.select().from(pings).where(inArray(pings.id, [...ids])).orderBy(asc(pings.pingedAt)).all()
+    : []
+}
+
+// Hands check-ins to a stop of a trip, the way the trip I built from them claims them
+export function attachPings(db: Db, ids: readonly number[], tripId: number, stopId: number) {
+  if (ids.length)
+    db.update(pings).set({ tripId, stopId }).where(inArray(pings.id, [...ids])).run()
 }

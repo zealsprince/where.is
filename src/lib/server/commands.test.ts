@@ -15,6 +15,7 @@ import {
   addLegCommand,
   addPhotosCommand,
   addStopCommand,
+  buildTripFromPingsCommand,
   createDestinationCommand,
   createPingCommand,
   createTripCommand,
@@ -30,7 +31,7 @@ import {
 import { addDayTrip } from './daytrips.ts'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
-import { notifications, photos, stops, users } from './db/schema.ts'
+import { notifications, photos, pings, stops, users } from './db/schema.ts'
 import { createDestination } from './destinations.ts'
 import { addLeg, legsOf, setLegRoute } from './legs.ts'
 import { processOutbox } from './notifications.ts'
@@ -1312,5 +1313,47 @@ describe('planDestinationCommand', () => {
 
     expect(sent).toHaveLength(1)
     expect(sent[0].text).toContain('Baltics\n- I\'m going to Helsinki\nhttps://where.example/trips/baltics')
+  })
+})
+
+describe('buildTripFromPingsCommand', () => {
+  it('lays a quiet trip out from the check-ins and hands each one to its stop', async () => {
+    const make = async (place: string, lat: string, lng: string, pingedAt: string) =>
+      (await createPingCommand(db, {
+        place,
+        country: 'Poland',
+        lat,
+        lng,
+        pingedAt,
+      }, { notify: false })).ping
+    const first = await make('Kraków', '50.06', '19.94', '2026-05-01T09:00:00Z')
+    const second = await make('Warsaw', '52.23', '21.01', '2026-05-04T10:00:00Z')
+
+    const trip = buildTripFromPingsCommand(db, [second.id, first.id], { title: 'Poland by check-in', visibility: 'private' })
+
+    expect(trip).toMatchObject({
+      title: 'Poland by check-in',
+      startDate: '2026-05-01',
+      endDate: '2026-05-04',
+      visibility: 'private',
+    })
+    const made = db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position)).all()
+    expect(made.map(({ name, arriveOn, departOn }) => ({ name, arriveOn, departOn }))).toEqual([
+      { name: 'Kraków', arriveOn: '2026-05-01', departOn: '2026-05-04' },
+      { name: 'Warsaw', arriveOn: '2026-05-04', departOn: '2026-05-04' },
+    ])
+    expect(db.select({ id: pings.id, tripId: pings.tripId, stopId: pings.stopId }).from(pings).orderBy(asc(pings.id)).all()).toEqual([
+      { id: first.id, tripId: trip.id, stopId: made[0].id },
+      { id: second.id, tripId: trip.id, stopId: made[1].id },
+    ])
+    expect(outbox()).toEqual([])
+  })
+
+  it('needs at least one check-in and a title', async () => {
+    expect(() => buildTripFromPingsCommand(db, [], { title: 'Nothing' })).toThrow(ValidationError)
+
+    const { ping } = await createPingCommand(db, { place: 'Porto', lat: '41.15', lng: '-8.61' }, { notify: false })
+    expect(() => buildTripFromPingsCommand(db, [ping.id], { title: '' })).toThrow(ValidationError)
+    expect(db.select().from(stops).all()).toEqual([])
   })
 })

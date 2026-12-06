@@ -1,10 +1,11 @@
 import type { Actions, PageServerLoad } from './$types'
-import { fail } from '@sveltejs/kit'
+import { resolve } from '$app/paths'
+import { fail, redirect } from '@sveltejs/kit'
 import { desc } from 'drizzle-orm'
 import { localInput } from '#lib/datetime.ts'
 import { createT } from '#lib/i18n/index.ts'
 import { today, tripPhase } from '#lib/itinerary.ts'
-import { createPingCommand } from '#lib/server/commands.ts'
+import { buildTripFromPingsCommand, createPingCommand } from '#lib/server/commands.ts'
 import { db } from '#lib/server/db/index.ts'
 import { stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
@@ -66,6 +67,18 @@ export const actions: Actions = {
           scope,
           error: createT(locals.locale)('errors.pingNotFound'),
         })
+  },
+  // The ticked check-ins become a trip, and I land on it to name its stops properly and add the rest
+  build: async ({ request, locals }) => {
+    const form = await request.formData()
+    const ids = form.getAll('pingIds').map(Number).filter(Number.isInteger)
+    const values = fields(form, ['title', 'visibility'])
+    const built = await attempt(locals.locale, 'buildTrip', values, () => buildTripFromPingsCommand(db, ids, values))
+    if (!built.ok)
+      return built.failure
+    redirect(303, resolve('/admin/trips/[id]', {
+      id: String(built.result.id),
+    }))
   },
   delete: async ({ request, locals }) => {
     const form = await request.formData()

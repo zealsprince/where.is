@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
 import { pings, trips, users } from './db/schema.ts'
-import { createPing, deletePing, latestPing, updatePing, visiblePings } from './pings.ts'
+import { createPing, deletePing, latestPing, pingAtHome, stopsFromPings, updatePing, visiblePings } from './pings.ts'
 import { addStop, createTrip, ValidationError } from './trips.ts'
 
 let db: ReturnType<typeof createDb>
@@ -210,5 +210,68 @@ describe('visiblePings', () => {
     ])
     expect(visiblePings(db, guest, { tripId: hidden.id })).toEqual([])
     expect(visiblePings(db, owner, { tripId: hidden.id }).map(row => row.place)).toEqual(['Hideout'])
+  })
+})
+
+describe('stopsFromPings', () => {
+  const at = (id: number, place: string, lat: number, lng: number, pingedAt: string) => ({
+    id,
+    place,
+    country: 'Poland',
+    lat,
+    lng,
+    pingedAt,
+  })
+
+  it('folds check-ins in one town into a stop that lasts until the next place starts', () => {
+    expect(stopsFromPings([
+      at(3, 'Warsaw', 52.23, 21.01, '2026-05-04T10:00:00Z'),
+      at(1, 'Kraków', 50.06, 19.94, '2026-05-01T09:00:00Z'),
+      at(2, 'Kraków old town', 50.07, 19.95, '2026-05-02T18:00:00Z'),
+      at(4, 'Warsaw', 52.24, 21.0, '2026-05-06T08:00:00Z'),
+    ])).toEqual([
+      {
+        pingIds: [1, 2],
+        name: 'Kraków',
+        country: 'Poland',
+        lat: 50.06,
+        lng: 19.94,
+        arriveOn: '2026-05-01',
+        departOn: '2026-05-04',
+      },
+      {
+        pingIds: [3, 4],
+        name: 'Warsaw',
+        country: 'Poland',
+        lat: 52.23,
+        lng: 21.01,
+        arriveOn: '2026-05-04',
+        departOn: '2026-05-06',
+      },
+    ])
+  })
+
+  it('makes a new stop when I come back to a place after going somewhere else', () => {
+    expect(stopsFromPings([
+      at(1, 'Kraków', 50.06, 19.94, '2026-05-01T09:00:00Z'),
+      at(2, 'Zakopane', 49.3, 19.95, '2026-05-02T09:00:00Z'),
+      at(3, 'Kraków', 50.06, 19.94, '2026-05-03T09:00:00Z'),
+    ]).map(stop => stop.name)).toEqual(['Kraków', 'Zakopane', 'Kraków'])
+  })
+})
+
+describe('pingAtHome', () => {
+  it('is true when the newest check-in this reader sees is near home, and false without a home', () => {
+    createPing(db, { ...lisbon, pingedAt: '2026-05-01T09:00:00Z' })
+    createPing(db, {
+      place: 'Calgary',
+      lat: '51.05',
+      lng: '-114.07',
+      pingedAt: '2026-05-02T09:00:00Z',
+    })
+
+    expect(pingAtHome(db, owner, { lat: 51.04, lng: -114.06 })).toBe(true)
+    expect(pingAtHome(db, owner, { lat: 38.72, lng: -9.14 })).toBe(false)
+    expect(pingAtHome(db, owner, null)).toBe(false)
   })
 })
