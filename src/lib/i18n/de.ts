@@ -170,6 +170,8 @@ export const de: Messages = {
   someday: {
     heading: 'Irgendwann',
     intro: 'Noch ohne Datum, nur Orte, an die ich mal will.',
+    all: 'Alle {count} Orte zeigen',
+    fewer: 'Weniger zeigen',
     follow: 'Sag mir Bescheid',
     following: 'Du hörst von mir',
     planned: 'Steht fest: {trip}',

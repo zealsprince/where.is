@@ -356,9 +356,18 @@
       : 'last-seen')
   }
 
-  // Lights a card in the list up and brings it into view
+  // Someday starts as a short strip of the first few places, and opens up to every one
+  const SOMEDAY_SHOWN = 3
+  let allSomeday = $state(false)
+  const shownSomeday = $derived(allSomeday
+    ? data.someday
+    : data.someday.slice(0, SOMEDAY_SHOWN))
+
+  // Lights a card in the list up and brings it into view. A place folded away in the strip opens it up first
   async function point(card: string) {
     lit = card
+    if (!allSomeday && card.startsWith('place-') && !shownSomeday.some(place => `place-${place.id}` === card))
+      allSomeday = true
     await tick()
     document.getElementById(card)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
@@ -754,7 +763,63 @@
           </section>
         {/if}
 
+        <!-- Someday sits between what's coming up and what's been, where a reader looking ahead still finds it -->
+        {#snippet somedayList()}
+          {#if data.someday.length}
+            <!-- The anchor brings a reader back here after the follow button posts and the page reloads -->
+            <section class="someday" id="someday">
+              <h2>{t('someday.heading')}</h2>
+              <p class="intro">{t('someday.intro')}</p>
+              <ul class="tickets plain-list">
+                {#each shownSomeday as place (place.id)}
+                  <li class="ticket spot" id="place-{place.id}" class:lit={lit === `place-${place.id}`}>
+                    <div class="face">
+                      <h3>{place.name}</h3>
+                      {#if place.country}
+                        <p class="country">{place.country}<Flag country={place.country} /></p>
+                      {/if}
+                      {#if place.note}
+                        <p class="about">{place.note}</p>
+                      {/if}
+                      {#if place.planned}
+                        {#if place.trip}
+                          <p class="action"><a href={tripHref(place.trip.slug)} data-sveltekit-reset="false">{t('someday.planned', { trip: place.trip.title })}</a></p>
+                        {/if}
+                      {:else if data.somedayFollow === 'reader'}
+                        <form method="POST" action={place.following
+                          ? '?/unfollow#someday'
+                          : '?/follow#someday'} class="action" use:enhance>
+                          <input type="hidden" name="destinationId" value={place.id} />
+                          <button type="submit" aria-pressed={place.following}>{place.following
+                            ? t('someday.following')
+                            : t('someday.follow')}</button>
+                        </form>
+                      {:else if data.somedayFollow === 'everything'}
+                        <p class="action"><a href={resolve('/me')}>{t('someday.everything')}</a></p>
+                      {:else if data.somedayFollow === 'anonymous'}
+                        <p class="action"><a href={resolve('/login')}>{t('someday.signIn')}</a></p>
+                      {/if}
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+              {#if data.someday.length > SOMEDAY_SHOWN}
+                <button type="button" class="more" aria-expanded={allSomeday} onclick={() => allSomeday = !allSomeday}>
+                  {allSomeday
+                    ? t('someday.fewer')
+                    : t('someday.all', {
+                        count: String(data.someday.length),
+                      })}
+                </button>
+              {/if}
+            </section>
+          {/if}
+        {/snippet}
+
         {#each groups as group (group.phase)}
+          {#if group.phase === 'past'}
+            {@render somedayList()}
+          {/if}
           <!-- A lone run of past trips is just the trips, the phase headings only earn their place next to each other -->
           <div class="list-head">
             <h2>{groups.length === 1 && group.phase === 'past'
@@ -809,46 +874,8 @@
             ? t('home.filters.none')
             : t('home.empty')}</p>
         {/each}
-
-        {#if data.someday.length}
-          <!-- The anchor brings a reader back here after the follow button posts and the page reloads -->
-          <section class="someday" id="someday">
-            <h2>{t('someday.heading')}</h2>
-            <p class="intro">{t('someday.intro')}</p>
-            <ul class="tickets plain-list">
-              {#each data.someday as place (place.id)}
-                <li class="ticket spot" id="place-{place.id}" class:lit={lit === `place-${place.id}`}>
-                  <div class="face">
-                    <h3>{place.name}</h3>
-                    {#if place.country}
-                      <p class="country">{place.country}<Flag country={place.country} /></p>
-                    {/if}
-                    {#if place.note}
-                      <p class="about">{place.note}</p>
-                    {/if}
-                    {#if place.planned}
-                      {#if place.trip}
-                        <p class="action"><a href={tripHref(place.trip.slug)} data-sveltekit-reset="false">{t('someday.planned', { trip: place.trip.title })}</a></p>
-                      {/if}
-                    {:else if data.somedayFollow === 'reader'}
-                      <form method="POST" action={place.following
-                        ? '?/unfollow#someday'
-                        : '?/follow#someday'} class="action" use:enhance>
-                        <input type="hidden" name="destinationId" value={place.id} />
-                        <button type="submit" aria-pressed={place.following}>{place.following
-                          ? t('someday.following')
-                          : t('someday.follow')}</button>
-                      </form>
-                    {:else if data.somedayFollow === 'everything'}
-                      <p class="action"><a href={resolve('/me')}>{t('someday.everything')}</a></p>
-                    {:else if data.somedayFollow === 'anonymous'}
-                      <p class="action"><a href={resolve('/login')}>{t('someday.signIn')}</a></p>
-                    {/if}
-                  </div>
-                </li>
-              {/each}
-            </ul>
-          </section>
+        {#if !groups.some(group => group.phase === 'past')}
+          {@render somedayList()}
         {/if}
 
         <section class="carried">
@@ -1765,6 +1792,25 @@
     display: grid;
     gap: 1rem;
     margin: 0;
+  }
+
+  .more {
+    display: block;
+    margin: 1rem auto 0;
+    padding: 0.4rem 1rem;
+    border: 1.5px dashed var(--line);
+    border-radius: var(--radius);
+    background: none;
+    color: var(--ink-soft);
+    font-family: var(--font-type);
+    font-size: 0.9rem;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--paper-light);
+      color: var(--ink);
+    }
   }
 
   // A perforated edge like the postage stamps, around the dashed ring of the someday pin

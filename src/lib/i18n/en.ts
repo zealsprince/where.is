@@ -168,6 +168,8 @@ export const en = {
   someday: {
     heading: 'Someday',
     intro: 'No dates yet, just places I mean to get to.',
+    all: 'Show all {count} places',
+    fewer: 'Show fewer',
     follow: 'Tell me when',
     following: 'You\'ll hear from me',
     planned: 'It\'s on: {trip}',
