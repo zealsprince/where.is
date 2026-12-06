@@ -6,7 +6,7 @@
   import type { SendStretch, Stretch, StretchEnd } from '#lib/stretch.svelte.ts'
   import type { PageProps } from './$types'
   import { deserialize, enhance } from '$app/forms'
-  import { invalidateAll } from '$app/navigation'
+  import { afterNavigate, invalidateAll } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { untrack } from 'svelte'
   import Flag from '#lib/components/Flag.svelte'
@@ -164,6 +164,14 @@
       ? 'check-ins'
       : `stop-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
+
+  // Arriving on a stop's link, from the home page's preview of the trip, picks that stop as if from the list
+  afterNavigate(({ to }) => {
+    const id = Number(to?.url.hash.match(/^#stop-(\d+)$/)?.[1])
+    const stop = id && data.stops.find(stop => stop.id === id)
+    if (stop)
+      locate(stop)
+  })
 
   // The other way round: a stop picked in the list lights up and the map goes to it
   function locate(stop: { id: number, lat: number | null, lng: number | null }) {

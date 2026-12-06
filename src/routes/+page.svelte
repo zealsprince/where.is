@@ -570,7 +570,7 @@
                 <li class:passing={stop.id === passing}>
                   <span class="pin-number" class:base={stop.base} aria-hidden="true">{stopNumbers(trip.stops).get(stop.id) ?? ''}</span>
                   <div>
-                    <h3>{stop.name}{#if stop.country && stop.country !== onlyCountry}, {stop.country}<Flag country={stop.country} />{/if}</h3>
+                    <h3><a href="{resolve('/trips/[slug]', { slug: trip.slug })}#stop-{stop.id}">{stop.name}</a>{#if stop.country && stop.country !== onlyCountry}, {stop.country}<Flag country={stop.country} />{/if}</h3>
                     {#if stop.id === trip.hereId}
                       <p class="here">{t('trip.here')}</p>
                     {/if}
@@ -1755,6 +1755,18 @@
     h3 {
       margin: 0;
       font-size: 1.1rem;
+
+      // Each place leads to its own part of the trip page
+      a {
+        color: inherit;
+        text-decoration: none;
+
+        &:hover,
+        &:focus-visible {
+          text-decoration: underline;
+          text-decoration-color: var(--stamp);
+        }
+      }
     }
 
     p {
