@@ -6,6 +6,7 @@ import { pathDetail } from './detail.ts'
 import { strengthOf } from './emphasis.ts'
 import { createRope, distance, follow, isSettled, restingShape, setRestLength, step } from './rope.ts'
 import { DAMPING, drawThreads, ITERATIONS, STEP_DT, SUBSTEPS, threadPhysics } from './threads.ts'
+import { twinsOf } from './twins.ts'
 
 export interface OverlayOptions {
   // The element whose size the canvas covers
@@ -117,6 +118,9 @@ export function threadOverlay({ target, insert, threads, project, palette: first
     physics: threadPhysics(0),
     detail: thread.path && pathDetail(thread.path),
   }))
+
+  // Legs that run along the very same line, there and back or on two trips, share a group. In step with strands
+  const twins = twinsOf(threads)
 
   // Looked up once per palette and not once per frame. In step with strands
   let palette = firstPalette
@@ -299,10 +303,27 @@ export function threadOverlay({ target, insert, threads, project, palette: first
     const trace = tracing()
     const ghosts: DrawnThread[] = []
     const ropes: DrawnThread[] = []
+
+    // Of each group of legs along one line only one is stroked, the one shown strongest, so a faded trip's copy
+    // never lies over the trip in focus. A trip playing out draws all of its own
+    const playing = (strand: Strand) => trace !== null && strand.thread.tripId === trace.trip
+    const stroked = new Map<number, number>()
+    for (const [index, strand] of strands.entries()) {
+      if (!active(strand) || playing(strand))
+        continue
+
+      const group = twins[index]
+      const best = stroked.get(group)
+      if (best === undefined || strengthOf(strengths, strand.thread.tripId) >= strengthOf(strengths, strands[best].thread.tripId))
+        stroked.set(group, index)
+    }
+
     for (const [index, strand] of strands.entries()) {
       const { kind, rope, still, thread } = strand
       const whole = rope ?? (still && { points: still })
       if (!whole || !active(strand))
+        continue
+      if (!playing(strand) && stroked.get(twins[index]) !== index)
         continue
 
       const drawn = {
