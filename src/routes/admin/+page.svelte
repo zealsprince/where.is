@@ -5,7 +5,7 @@
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data }: PageProps = $props()
-  const { t, formatRelative } = useI18n()
+  const { t } = useI18n()
 
   // One pigeonhole per corner of the admin: how much is in it, and one line about what's on top
   const holes = $derived([
@@ -18,17 +18,6 @@
         : data.trips.next
           ? t('admin.home.next', { title: data.trips.next })
           : t('admin.home.nothingPlanned'),
-    },
-    {
-      path: '/admin/pings',
-      label: t('admin.pings.title'),
-      figure: data.pings.total,
-      line: data.pings.latest
-        ? t('admin.home.lastPing', {
-            place: data.pings.latest.place,
-            when: formatRelative(data.pings.latest.pingedAt, data.now),
-          })
-        : t('admin.home.noPings'),
     },
     {
       path: '/admin/someday',
@@ -88,7 +77,6 @@
   <header>
     <h1>{t('admin.title')}</h1>
     <p class="actions">
-      <a class="action" href={resolve('/admin/pings')}>{t('admin.pings.new')}</a>
       <a class="action" href={resolve('/admin/trips')}>{t('admin.trips.new')}</a>
     </p>
   </header>

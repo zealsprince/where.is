@@ -55,7 +55,7 @@ describe('migrations', () => {
     const user = db.insert(users).values({ email: 'guest@example.com' }).returning().get()
     const row = db.insert(notifications).values({
       userId: user.id,
-      kind: 'ping',
+      kind: 'destination',
       tripId: null,
       refId: 1,
     }).returning().get()

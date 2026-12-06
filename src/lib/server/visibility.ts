@@ -1,6 +1,6 @@
 import type { Photo, Trip, User } from './db/schema.ts'
-import { and, inArray, isNull, or } from 'drizzle-orm'
-import { destinations, photos, pings, trips } from './db/schema.ts'
+import { inArray, isNull, or } from 'drizzle-orm'
+import { destinations, photos, trips } from './db/schema.ts'
 
 export type Viewer = Pick<User, 'role'> | null
 
@@ -29,19 +29,4 @@ export function photoVisibleTo(user: Viewer) {
   return held.length
     ? or(open, inArray(photos.visibility, held))
     : open
-}
-
-// A ping shows only when the viewer may see both the ping and its trip, if it has one
-export function pingVisibleTo(user: Viewer, ping: { visibility: Trip['visibility'], tripVisibility: Trip['visibility'] | null }) {
-  const visible = visibleVisibilities(user)
-  return visible.includes(ping.visibility) && (ping.tripVisibility === null || visible.includes(ping.tripVisibility))
-}
-
-// The same rule in SQL, for a query that left joins trips onto pings
-export function pingVisibleWhere(user: Viewer) {
-  const visible = visibleVisibilities(user)
-  return and(
-    inArray(pings.visibility, visible),
-    or(isNull(pings.tripId), inArray(trips.visibility, visible)),
-  )
 }

@@ -4,7 +4,7 @@ import type { PageServerLoad } from './$types'
 import { and, count, desc, eq, gt, gte, isNotNull, isNull, lt, or } from 'drizzle-orm'
 import { today, tripPhase } from '#lib/itinerary.ts'
 import { db } from '#lib/server/db/index.ts'
-import { apiKeys, destinations, invites, notifications, pings, stops, trips, users } from '#lib/server/db/schema.ts'
+import { apiKeys, destinations, invites, notifications, stops, trips, users } from '#lib/server/db/schema.ts'
 import { MAX_ATTEMPTS } from '#lib/server/notifications.ts'
 
 export const load: PageServerLoad = () => {
@@ -36,10 +36,6 @@ export const load: PageServerLoad = () => {
       total: allTrips.length,
       underway: phased.find(trip => trip.phase === 'now')?.title ?? null,
       next: phased.findLast(trip => trip.phase === 'next')?.title ?? null,
-    },
-    pings: {
-      total: total(pings),
-      latest: db.select({ place: pings.place, pingedAt: pings.pingedAt }).from(pings).orderBy(desc(pings.pingedAt)).limit(1).get() ?? null,
     },
     someday: {
       total: total(destinations),

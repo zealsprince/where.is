@@ -3,7 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { db } from '#lib/server/db/index.ts'
 import { runMigrations } from '#lib/server/db/migrate.ts'
-import { destinations, notifications, pings, stops as stopRows, trips, users } from '#lib/server/db/schema.ts'
+import { destinations, notifications, stops as stopRows, trips, users } from '#lib/server/db/schema.ts'
 import { geocode } from '#lib/server/geocode.ts'
 import { route } from '#lib/server/routing.ts'
 import { follow, followDestination } from '#lib/server/subscriptions.ts'
@@ -57,7 +57,6 @@ beforeAll(() => {
 
 beforeEach(() => {
   db.delete(notifications).run()
-  db.delete(pings).run()
   db.delete(trips).run()
   db.delete(destinations).run()
   vi.mocked(geocode).mockClear()

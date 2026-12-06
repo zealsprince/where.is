@@ -120,17 +120,6 @@ const PHOTO_FIELDS = [
 ]
 const DAY_TRIP_FIELDS = ['title', 'date', 'note']
 const PIN_FIELDS = ['name', 'lat', 'lng', 'note']
-const PING_FIELDS = [
-  'place',
-  'country',
-  'lat',
-  'lng',
-  'note',
-  'visibility',
-  'pingedAt',
-  'tripId',
-  'stopId',
-]
 const DESTINATION_FIELDS = [
   'name',
   'country',
@@ -293,18 +282,6 @@ const COMMANDS: Record<string, Command> = {
   'pin move': move('pin', 'pins'),
   'pin delete': remove('pin', 'pins'),
 
-  'pings': get('pings', '/pings'),
-  'ping add': {
-    usage: 'ping add [flags]',
-    method: 'POST',
-    args: [],
-    path: () => '/pings',
-    fields: PING_FIELDS,
-    notify: true,
-  },
-  'ping patch': update('ping', 'pings', PING_FIELDS),
-  'ping delete': remove('ping', 'pings'),
-
   'someday': get('someday', '/someday'),
   'someday add': {
     usage: 'someday add [flags]',
@@ -347,12 +324,11 @@ Flags are the API fields in kebab-case:
   photo    --caption --stop-id --entry-id --visibility
   daytrip  --title --date --note
   pin      --name --lat --lng --note
-  ping     --place --country --lat --lng --note --visibility --pinged-at --trip-id --stop-id
   someday  --name --country --lat --lng --note --visibility
   plan     --trip <slug> for a trip that's already there, or --title --start-date --end-date --visibility
            for a new one with a single stop at the place. The title defaults to the place's name.
 
-  --quiet          Don't tell followers. Works on trip put, trip patch, entry add, photo add, ping add
+  --quiet          Don't tell followers. Works on trip put, trip patch, entry add, photo add
                    and someday plan.
   --json <object>  Merges a raw JSON body into any add, put or patch. Flags win over it.
 

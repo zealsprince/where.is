@@ -6,7 +6,6 @@ import type { Leg, Photo, Stop } from './db/schema.ts'
 import type { DestinationInput } from './destinations.ts'
 import type { HomeInput } from './homes.ts'
 import type { PhotoInput } from './photos.ts'
-import type { PingInput } from './pings.ts'
 import type { Storage } from './storage/client.ts'
 import type { Field, JournalInput, StopInput, TripInput } from './trips.ts'
 import { Buffer } from 'node:buffer'
@@ -19,9 +18,8 @@ import { createDestination, findDestination, planDestination, updateDestination 
 import { geocode, reverseGeocode } from './geocode.ts'
 import { createHome, updateHome } from './homes.ts'
 import { legMode, legsOf, lngLats, replaceStretch, SEGMENTS, setLegRoute, trackLine } from './legs.ts'
-import { enqueue, enqueueDestination, enqueuePing, notifyTripPublished } from './notifications.ts'
+import { enqueue, enqueueDestination, notifyTripPublished } from './notifications.ts'
 import { addPhoto, orderByTakenAt } from './photos.ts'
-import { attachPings, createPing, pingsById, stopsFromPings } from './pings.ts'
 import { route } from './routing.ts'
 import { addJournalEntry, addStop, choice, createTrip, optional, updateStop, updateTrip, ValidationError } from './trips.ts'
 
@@ -389,29 +387,8 @@ export async function addPhotosCommand(db: Db, storage: Storage, tripId: number,
   return { added: added.length, failures }
 }
 
-// A trip laid out from check-ins I made along the way: a stop for each place, dated by the check-ins, and each
-// check-in handed to its stop. Made quietly, since a trip built after the fact isn't news until I say so
-export function buildTripFromPingsCommand(db: Db, ids: readonly number[], input: Pick<TripInput, 'title' | 'visibility'>) {
-  const planned = stopsFromPings(pingsById(db, ids))
-  if (!planned.length)
-    throw new ValidationError('errors.pingsRequired')
-
-  // The title is checked here, before any stop is written
-  const trip = createTripCommand(db, {
-    ...input,
-    startDate: planned[0].arriveOn,
-    endDate: planned.at(-1)!.departOn,
-  }, { notify: false })
-
-  for (const { pingIds, ...stop } of planned)
-    attachPings(db, pingIds, trip.id, addStop(db, trip.id, stop).id)
-
-  return trip
-}
-
-// Left blank, createPing turns the missing coordinates into errors.pingNeedsCoordinates
-// A check-in from my phone, or a place I picked off the map, is coordinates with no name. The name comes off the
-// map, and the country with it when I didn't give one. Null leaves the name as it was
+// A place I picked off the map is coordinates with no name. The name comes off the map, and the country with it
+// when I didn't give one. Null leaves the name as it was
 async function nameFromMap(input: { lat?: Field | number, lng?: Field | number, country?: Field }, name?: typeof reverseGeocode) {
   if (blank(input.lat) || blank(input.lng))
     return null
@@ -422,19 +399,42 @@ async function nameFromMap(input: { lat?: Field | number, lng?: Field | number, 
   return named?.place ?? ''
 }
 
-export async function createPingCommand(db: Db, input: PingInput, { notify = true, geocode: find = geocode, reverseGeocode: name = reverseGeocode }: NotifyOptions & GeocodeOptions = {}) {
-  if (blank(input.place))
-    input.place = await nameFromMap(input, name) ?? input.place
+interface Spot {
+  lat: number
+  lng: number
+  // The day it happens, as the site reckons today
+  day: string
+}
 
-  const place = await locate(input, input.place, input.country, find)
-  if (place && blank(input.country))
-    input.country = place.country ?? ''
+// A stop where I clicked on the map, arriving that day and named from where it lies. Without a name off the map it
+// goes by its coordinates, so it's never blank
+async function stopAt({ lat, lng, day }: Spot, name?: typeof reverseGeocode) {
+  const stop: StopInput = {
+    name: '',
+    country: '',
+    lat: lat.toFixed(4),
+    lng: lng.toFixed(4),
+    arriveOn: day,
+  }
+  stop.name = await nameFromMap(stop, name) || `${lat.toFixed(2)}, ${lng.toFixed(2)}`
+  return stop
+}
 
-  const ping = createPing(db, input)
+// A trip begun from a spot on the map: titled after the place, starting that day, private and quiet until I've
+// filled it in
+export async function startTripHereCommand(db: Db, spot: Spot, { reverseGeocode: name }: GeocodeOptions = {}) {
+  const stop = await stopAt(spot, name)
+  const trip = createTripCommand(db, {
+    title: String(stop.name),
+    startDate: spot.day,
+    visibility: 'private',
+  }, { notify: false })
+  addStop(db, trip.id, stop)
+  return trip
+}
 
-  if (notify)
-    enqueuePing(db, ping)
-  return { ping, geocodeFailed: place === null }
+export async function addStopHereCommand(db: Db, tripId: number, spot: Spot, { reverseGeocode: name }: GeocodeOptions = {}) {
+  return addStop(db, tripId, await stopAt(spot, name))
 }
 
 // Without coordinates a destination or a home is saved anyway, like a stop, and geocodeFailed says so

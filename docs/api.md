@@ -30,11 +30,11 @@ Path ids are positive integers. Anything else is a 404.
 
 ## Notifications
 
-Creating a trip, a journal entry, photos or a ping tells followers, and so does a PUT or PATCH that takes a private trip visible. Planning a Someday place tells the people following it. Send `"notify": false` in the body, or a `notify=false` field in a multipart upload, to stay quiet, which is what a backfill of old trips wants.
+Creating a trip, a journal entry or photos tells followers, and so does a PUT or PATCH that takes a private trip visible. Planning a Someday place tells the people following it. Send `"notify": false` in the body, or a `notify=false` field in a multipart upload, to stay quiet, which is what a backfill of old trips wants.
 
 ## Geocoding
 
-Creating a stop, pin or ping without `lat` and `lng` looks the place up by name, and the response carries `geocodeFailed`. A stop the lookup can't find is saved without coordinates and comes back with `geocodeFailed: true`. A pin or ping it can't find is refused with a 400. A ping created with `lat` and `lng` and no `place` goes the other way and takes the name of the town at those coordinates, along with its country, and is refused with a 400 when the map has no name for them. A Someday place works like a stop on a create, and both are looked up again on a PATCH that clears their coordinates.
+Creating a stop or pin without `lat` and `lng` looks the place up by name, and the response carries `geocodeFailed`. A stop the lookup can't find is saved without coordinates and comes back with `geocodeFailed: true`. A pin it can't find is refused with a 400. A Someday place works like a stop on a create, and both are looked up again on a PATCH that clears their coordinates.
 
 ## Responses
 
@@ -56,7 +56,7 @@ Errors are JSON:
 - `GET /api/trips/[slug]`: the trip with `stops` in order (each with its `dayTrips` and their `pins`), `entries` and `photos`.
 - `PUT /api/trips/[slug]`: `title`, `startDate`, `endDate`, `summary`, `visibility`, `ink`, `stamp`, `mode`, `slug`, `notify`. Updates the trip with that slug, or creates it under that slug with a 201, so a script can run it again safely. A `slug` in the body is used in place of the path slug, so on an existing trip it renames it. The slug has to be lowercase letters, digits and single hyphens already.
 - `PATCH /api/trips/[slug]`: the same fields as the PUT, `notify` included.
-- `DELETE /api/trips/[slug]`: the trip with everything in it, photo files and the pings tied to it included.
+- `DELETE /api/trips/[slug]`: the trip with everything in it, photo files included.
 
 ### Stops
 
@@ -101,13 +101,6 @@ A photo's `visibility` holds it back further than its trip: `guests` shows it to
 - `PATCH /api/pins/[id]`: the same fields.
 - `DELETE /api/pins/[id]`
 - `POST /api/pins/[id]/move`: `direction`.
-
-### Pings
-
-- `GET /api/pings`: every ping, newest first, with its `tripTitle`.
-- `POST /api/pings`: `place`, `country`, `lat`, `lng`, `note`, `visibility`, `pingedAt`, `tripId`, `stopId`, `notify`. `pingedAt` is `YYYY-MM-DDTHH:MM` or a full ISO timestamp and defaults to now. Without a zone it's read in the server's time zone. `stopId` needs a `tripId` and has to be one of its stops. Answers with `geocodeFailed`.
-- `PATCH /api/pings/[id]`: the same fields except `notify`.
-- `DELETE /api/pings/[id]`
 
 ### Someday
 

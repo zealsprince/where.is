@@ -201,7 +201,7 @@
         focus,
       }))
 
-  // The check-in keeps its colour whatever is in focus, it's where I am and not part of any one trip's line
+  // The gold pin keeps its colour whatever is in focus, it's home and not part of any one trip's line
   const pinStrength = (pin: MapPin, of: Strengths) => pin.kind === 'now'
     ? 1
     : strengthOf(of, pin.target.tripId)

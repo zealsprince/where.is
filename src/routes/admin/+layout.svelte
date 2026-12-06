@@ -9,7 +9,6 @@
 
   const sections = [
     { path: '/admin/trips', label: 'admin.trips.title' },
-    { path: '/admin/pings', label: 'admin.pings.title' },
     { path: '/admin/someday', label: 'admin.someday.title' },
     { path: '/admin/homes', label: 'admin.homes.title' },
     { path: '/admin/guests', label: 'admin.guests.title' },

@@ -246,7 +246,7 @@
     {@render coordinates(['lat', 'lng'], [values.lat, values.lng], required)}
   </div>
   {#if !required}
-    <small>{t('admin.pings.coordinatesHint')}</small>
+    <small>{t('admin.someday.coordinatesHint')}</small>
   {/if}
   <label>
     {t('admin.trips.fields.note')}

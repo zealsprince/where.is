@@ -138,24 +138,6 @@ export const photos = sqliteTable('photos', {
   index('photos_trip_position_idx').on(table.tripId, table.position),
 ])
 
-export const pings = sqliteTable('pings', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),
-  stopId: integer().references(() => stops.id, { onDelete: 'set null' }),
-  place: text().notNull(),
-  country: text(),
-  lat: real().notNull(),
-  lng: real().notNull(),
-  note: text(),
-  visibility: text({
-    enum: ['public', 'guests', 'private'],
-  }).notNull().default('guests'),
-  pingedAt: text().notNull().default(now),
-  createdAt: text().notNull().default(now),
-}, table => [
-  index('pings_pinged_at_idx').on(table.pingedAt),
-])
-
 export const destinations = sqliteTable('destinations', {
   id: integer().primaryKey({ autoIncrement: true }),
   name: text().notNull(),
@@ -297,11 +279,10 @@ export const notifications = sqliteTable('notifications', {
       'trip',
       'journal',
       'photos',
-      'ping',
       'destination',
     ],
   }).notNull(),
-  // Null for a ping without a trip. A destination row carries the planned trip here and the destination in refId
+  // A destination row carries the planned trip here, null while it has none, and the destination in refId
   tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),
   refId: integer(),
   count: integer().notNull().default(1),
@@ -325,7 +306,6 @@ export type DayTripPin = typeof dayTripPins.$inferSelect
 export type JournalEntry = typeof journalEntries.$inferSelect
 export type NewJournalEntry = typeof journalEntries.$inferInsert
 export type Photo = typeof photos.$inferSelect
-export type Ping = typeof pings.$inferSelect
 export type Destination = typeof destinations.$inferSelect
 export type Home = typeof homes.$inferSelect
 export type User = typeof users.$inferSelect

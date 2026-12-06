@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { SubmitFunction } from '$app/forms'
   import type { Attachment } from 'svelte/attachments'
-  import type { Marker, Pin } from '#lib/map/bounds.ts'
+  import type { Pin } from '#lib/map/bounds.ts'
   import type { PinTarget } from '#lib/map/pins.ts'
   import type { SendStretch, Stretch, StretchEnd } from '#lib/stretch.svelte.ts'
   import type { PageProps } from './$types'
@@ -32,7 +32,7 @@
   import { StretchDraft } from '#lib/stretch.svelte.ts'
 
   const { data, form }: PageProps = $props()
-  const { t, formatDate, formatDateRange, formatRelative } = useI18n()
+  const { t, formatDate, formatDateRange } = useI18n()
 
   // Editing in place, mine alone: the header, or one stop or entry at a time
   let editingTrip = $state(false)
@@ -154,15 +154,13 @@
   let mapWrap = $state<HTMLDivElement>()
   let tall = $state(false)
 
-  // A stop's pin and its day trip pins lead to that stop in the list, the check-in star to the check-ins
+  // A stop's pin and its day trip pins lead to that stop in the list
   function jump({ kind, id }: PinTarget) {
-    lit = kind === 'now'
-      ? undefined
-      : id
+    if (kind === 'now')
+      return
 
-    document.getElementById(kind === 'now'
-      ? 'check-ins'
-      : `stop-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    lit = id
+    document.getElementById(`stop-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
   // Arriving on a stop's link, from the home page's preview of the trip, picks that stop as if from the list
@@ -413,13 +411,6 @@
         alt: data.photos[0].caption,
       }
     : undefined)
-
-  const markers = $derived(data.checkIns.flatMap(({ place, lat, lng }): Marker[] =>
-    place !== null && lat !== null && lng !== null
-      ? [
-          { lat, lng, label: place },
-        ]
-      : []))
 </script>
 
 <svelte:head>
@@ -514,11 +505,11 @@
     <p class="follow"><a href={resolve('/login')}>{t('follow.signIn')}</a></p>
   {/if}
 
-  {#if pins.length || markers.length || routes.length}
+  {#if pins.length || routes.length}
     <!-- Out of the page's measure to nearly the window's width, and as tall as I ask for -->
     <!-- While I edit a stretch the map stays pinned above the list, so I can work in both at once -->
     <div class="map-wrap" class:tall class:editing={draft !== null} bind:this={mapWrap}>
-      <TripMap class="trip-map" stops={pins} {markers} dayTrips={routes} legs={data.legs} homes={data.home
+      <TripMap class="trip-map" stops={pins} dayTrips={routes} legs={data.legs} homes={data.home
         ? [data.home]
         : []} homeFor={data.trip.id} {spot} onselect={jump} editing={draft?.shape ?? null} onstretch={change => draft?.apply(change)} />
       {#if draft}
@@ -945,35 +936,6 @@
       </div>
     {/if}
   </section>
-
-  {#if data.checkIns.length}
-    <section id="check-ins">
-      <h2>{t('trip.checkIns')}</h2>
-      <p class="intro">{t('trip.checkInsIntro')}</p>
-      <ul class="check-ins plain-list">
-        {#each data.checkIns as ping (ping.id)}
-          <li>
-            <span class="pin-number large now" aria-hidden="true">★</span>
-            <div>
-              <strong>
-                {#if ping.redacted}
-                  {ping.country
-                    ? t('home.somewhereIn', { country: ping.country })
-                    : t('home.somewhere')}<Flag country={ping.country} />
-                {:else}
-                  {ping.place}{#if ping.country && ping.country !== onlyCountry}, {ping.country}<Flag country={ping.country} />{/if}
-                {/if}
-              </strong>,
-              <time class="when" datetime={ping.pingedAt}>{formatRelative(ping.pingedAt, data.now)}</time>
-              {#if ping.note}
-                <p>{ping.note}</p>
-              {/if}
-            </div>
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
 
   {#if data.photos.length}
     <section class="gallery">
@@ -1404,12 +1366,6 @@
     font-size: 0.8rem;
   }
 
-  .intro {
-    margin: -0.5rem 0 1rem;
-    color: var(--ink-soft);
-    font-size: 0.9rem;
-  }
-
   .edit-toggle {
     padding: 0.15rem 0.5rem;
     border: 1px dashed var(--line);
@@ -1509,27 +1465,6 @@
       display: flex;
       gap: 0.3rem;
       align-items: center;
-    }
-  }
-
-  .check-ins {
-    display: grid;
-    gap: 0.75rem;
-
-    li {
-      display: grid;
-      grid-template-columns: 2rem minmax(0, 1fr);
-      gap: 0.75rem;
-      align-items: baseline;
-    }
-
-    strong {
-      font-family: var(--font-type);
-      font-weight: 400;
-    }
-
-    p {
-      margin: 0.1rem 0 0;
     }
   }
 

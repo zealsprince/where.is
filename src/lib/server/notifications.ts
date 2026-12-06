@@ -1,14 +1,14 @@
 import type { Db } from './db/client.ts'
-import type { Destination, Notification, Ping, Trip, User } from './db/schema.ts'
+import type { Destination, Notification, Trip, User } from './db/schema.ts'
 import type { Email } from './email.ts'
 import type { LetterSection } from './letter.ts'
 import { ORIGIN } from '$app/env/private'
 import { and, asc, eq, inArray, isNull, lt, ne, or } from 'drizzle-orm'
 import { createT, DEFAULT_LOCALE, formatDate } from '#lib/i18n/index.ts'
-import { destinations, journalEntries, notifications, pings, subscriptions, trips, users } from './db/schema.ts'
+import { destinations, journalEntries, notifications, subscriptions, trips, users } from './db/schema.ts'
 import { letterEmail, sendEmail } from './email.ts'
 import { destinationFollowerIds, unsubscribeToken } from './subscriptions.ts'
-import { pingVisibleTo, visibleVisibilities } from './visibility.ts'
+import { visibleVisibilities } from './visibility.ts'
 
 export const DEBOUNCE_MS = 5 * 60 * 1000
 export const MAX_ATTEMPTS = 6
@@ -25,30 +25,23 @@ export interface EnqueueInput {
 
 const everything = and(isNull(subscriptions.tripId), isNull(subscriptions.destinationId))
 
-// Without a trip only the everything-followers are asked, and a ping has to pass its own visibility too
-export function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId: number | null, pingVisibility?: Trip['visibility']): User[] {
-  const trip = tripId === null
-    ? null
-    : db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId)).get()
-  if (trip === undefined)
+export function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId: number): User[] {
+  const trip = db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId)).get()
+  if (!trip)
     return []
 
   const followers = db.selectDistinct({ user: users })
     .from(subscriptions)
     .innerJoin(users, eq(users.id, subscriptions.userId))
     .where(and(
-      tripId === null
-        ? everything
-        : or(eq(subscriptions.tripId, tripId), everything),
+      or(eq(subscriptions.tripId, tripId), everything),
       ne(users.role, 'owner'),
     ))
     .orderBy(asc(users.id))
     .all()
     .map(row => row.user)
 
-  return followers.filter(user => pingVisibility
-    ? pingVisibleTo(user, { visibility: pingVisibility, tripVisibility: trip?.visibility ?? null })
-    : trip && visibleVisibilities(user).includes(trip.visibility))
+  return followers.filter(user => visibleVisibilities(user).includes(trip.visibility))
 }
 
 // Unsent rows that still get retried, the ones that gave up stay unsent for admin to see
@@ -114,21 +107,6 @@ export function enqueue(db: Db, { kind, tripId, refId = null, count = 1 }: Enque
   })
 }
 
-export function enqueuePing(db: Db, ping: Pick<Ping, 'id' | 'tripId' | 'visibility'>) {
-  return db.transaction((tx) => {
-    const recipients = recipientsFor(tx, ping.tripId, ping.visibility)
-    for (const user of recipients) {
-      tx.insert(notifications).values({
-        userId: user.id,
-        kind: 'ping',
-        tripId: ping.tripId,
-        refId: ping.id,
-      }).run()
-    }
-    return recipients.length
-  })
-}
-
 export function enqueueDestination(db: Db, { id, tripId }: Pick<Destination, 'id' | 'tripId'>) {
   if (tripId === null)
     return 0
@@ -155,10 +133,8 @@ export function notifyTripPublished(db: Db, trip: Pick<Trip, 'id' | 'visibility'
 
 interface Item {
   row: Notification
-  // Null for a ping without a trip
-  trip: Pick<Trip, 'id' | 'slug' | 'title' | 'visibility'> | null
+  trip: Pick<Trip, 'id' | 'slug' | 'title' | 'visibility'>
   entry: { title: string | null, date: string } | null
-  ping: Pick<Ping, 'place' | 'note'> | null
   destination: Pick<Destination, 'name'> | null
 }
 
@@ -167,35 +143,27 @@ const KIND_ORDER: Record<Notification['kind'], number> = {
   trip: 1,
   journal: 2,
   photos: 3,
-  ping: 4,
 }
 
 function digest(user: User, items: Item[], unsubscribeUrl: string): Email {
   const locale = user.locale ?? DEFAULT_LOCALE
   const t = createT(locale)
-  const byTrip = new Map<number | null, Item[]>()
+  const byTrip = new Map<number, Item[]>()
   for (const item of items) {
-    const key = item.trip?.id ?? null
+    const key = item.trip.id
     byTrip.set(key, [
       ...byTrip.get(key) ?? [],
       item,
     ])
   }
 
-  // Check-ins without a trip go last
   const sections = [
     ...byTrip.values(),
-  ].toSorted((a, b) => Number(!a[0].trip) - Number(!b[0].trip)).map((group): LetterSection => {
+  ].map((group): LetterSection => {
     const { trip } = group[0]
     const lines = group
       .toSorted((a, b) => KIND_ORDER[a.row.kind] - KIND_ORDER[b.row.kind] || a.row.id - b.row.id)
-      .map(({ row, entry, ping, destination }) => {
-        if (row.kind === 'ping') {
-          return {
-            text: t('email.digest.ping', { place: ping!.place }),
-            detail: ping!.note,
-          }
-        }
+      .map(({ row, entry, destination }) => {
         if (row.kind === 'destination') {
           return {
             text: t('email.digest.destination', { name: destination!.name }),
@@ -203,7 +171,7 @@ function digest(user: User, items: Item[], unsubscribeUrl: string): Email {
         }
         if (row.kind === 'trip') {
           return {
-            text: t('email.digest.trip', { title: trip!.title }),
+            text: t('email.digest.trip', { title: trip.title }),
           }
         }
         if (row.kind === 'journal') {
@@ -220,13 +188,11 @@ function digest(user: User, items: Item[], unsubscribeUrl: string): Email {
       })
 
     return {
-      title: trip?.title ?? t('email.digest.checkIns'),
+      title: trip.title,
       lines,
       link: {
         label: t('email.digest.open'),
-        url: trip
-          ? `${ORIGIN}/trips/${trip.slug}`
-          : `${ORIGIN}/`,
+        url: `${ORIGIN}/trips/${trip.slug}`,
       },
     }
   })
@@ -267,20 +233,6 @@ function itemsFor(db: Db, user: User, rows: Notification[]) {
         .all()
         .map(entry => [entry.id, entry])
     : [])
-  const pingIds = refIds(rows, 'ping')
-  const pingsById = new Map(pingIds.length
-    ? db.select({
-        id: pings.id,
-        tripId: pings.tripId,
-        place: pings.place,
-        note: pings.note,
-        visibility: pings.visibility,
-      })
-        .from(pings)
-        .where(inArray(pings.id, pingIds))
-        .all()
-        .map(ping => [ping.id, ping])
-    : [])
   const destinationIds = refIds(rows, 'destination')
   const destinationsById = new Map(destinationIds.length
     ? db.select({ id: destinations.id, name: destinations.name })
@@ -290,12 +242,8 @@ function itemsFor(db: Db, user: User, rows: Notification[]) {
         .map(destination => [destination.id, destination])
     : [])
 
-  // A ping can have moved to another trip since, so its current trip is the one that counts
   const tripIds = new Set<number>()
-  for (const { tripId } of [
-    ...rows,
-    ...pingsById.values(),
-  ]) {
+  for (const { tripId } of rows) {
     if (tripId !== null)
       tripIds.add(tripId)
   }
@@ -316,27 +264,6 @@ function itemsFor(db: Db, user: User, rows: Notification[]) {
   const items: Item[] = []
   const stale: number[] = []
   for (const row of rows) {
-    if (row.kind === 'ping') {
-      const ping = pingsById.get(row.refId ?? -1)
-      const trip = ping?.tripId
-        ? tripsById.get(ping.tripId) ?? null
-        : null
-      // The ping got deleted or hidden since
-      if (!ping || !pingVisibleTo(user, { visibility: ping.visibility, tripVisibility: trip?.visibility ?? null })) {
-        stale.push(row.id)
-      }
-      else {
-        items.push({
-          row,
-          trip,
-          entry: null,
-          ping,
-          destination: null,
-        })
-      }
-      continue
-    }
-
     const trip = row.tripId === null
       ? undefined
       : tripsById.get(row.tripId)
@@ -355,7 +282,6 @@ function itemsFor(db: Db, user: User, rows: Notification[]) {
         row,
         trip,
         entry,
-        ping: null,
         destination,
       })
     }

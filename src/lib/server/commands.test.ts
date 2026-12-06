@@ -14,14 +14,14 @@ import {
   addJournalEntryCommand,
   addPhotosCommand,
   addStopCommand,
-  buildTripFromPingsCommand,
+  addStopHereCommand,
   createDestinationCommand,
-  createPingCommand,
   createTripCommand,
   deleteDayTripPinCommand,
   planDestinationCommand,
   routeLeg,
   setStretchCommand,
+  startTripHereCommand,
   updateDayTripCommand,
   updateDestinationCommand,
   updateStopCommand,
@@ -30,7 +30,7 @@ import {
 import { addDayTrip } from './daytrips.ts'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
-import { notifications, photos, pings, stops, users } from './db/schema.ts'
+import { notifications, photos, stops, users } from './db/schema.ts'
 import { createDestination } from './destinations.ts'
 import { addLeg, legsOf, setLegRoute, updateLeg } from './legs.ts'
 import { processOutbox } from './notifications.ts'
@@ -1028,58 +1028,6 @@ describe('addPhotosCommand', () => {
   })
 })
 
-describe('createPingCommand', () => {
-  it('geocodes the place and queues the ping for followers', async () => {
-    const { queries, geocode } = geocoder(porto)
-    const { ping, geocodeFailed } = await createPingCommand(db, { place: 'Porto', lat: '', lng: '' }, { geocode })
-
-    expect(queries).toEqual(['Porto'])
-    expect(ping).toMatchObject({ lat: 41.15, lng: -8.61, country: 'Portugal' })
-    expect(geocodeFailed).toBe(false)
-    expect(outbox()).toEqual([
-      { kind: 'ping', refId: ping.id, count: 1 },
-    ])
-  })
-
-  it('stays quiet when notify is off', async () => {
-    await createPingCommand(db, { place: 'Porto', lat: '41.15', lng: '-8.61' }, { notify: false })
-    expect(outbox()).toEqual([])
-  })
-
-  it('names a check-in that comes as bare coordinates', async () => {
-    const asked: [number, number][] = []
-    const reverseGeocode = async (lat: number, lng: number) => {
-      asked.push([lat, lng])
-      return { place: 'Porto', country: 'Portugal' }
-    }
-
-    const { ping, geocodeFailed } = await createPingCommand(db, { place: '', lat: '41.15', lng: '-8.61' }, { notify: false, reverseGeocode })
-
-    expect(asked).toEqual([
-      [41.15, -8.61],
-    ])
-    expect(ping).toMatchObject({
-      place: 'Porto',
-      country: 'Portugal',
-      lat: 41.15,
-      lng: -8.61,
-    })
-    expect(geocodeFailed).toBe(false)
-  })
-
-  it('leaves a name I gave alone and refuses coordinates the map has no name for', async () => {
-    const reverseGeocode = vi.fn(async () => null)
-
-    const { ping } = await createPingCommand(db, { place: 'The bridge', lat: '41.15', lng: '-8.61' }, { notify: false, reverseGeocode })
-    expect(ping.place).toBe('The bridge')
-    expect(reverseGeocode).not.toHaveBeenCalled()
-
-    await expect(createPingCommand(db, { place: '', lat: '41.15', lng: '-8.61' }, { notify: false, reverseGeocode }))
-      .rejects
-      .toMatchObject({ key: 'errors.placeRequired' })
-  })
-})
-
 describe('createDestinationCommand', () => {
   it('fills the coordinates and country from the geocoder', async () => {
     const { queries, geocode } = geocoder({ lat: 60.17, lng: 24.94, country: 'Finland' })
@@ -1265,44 +1213,33 @@ describe('planDestinationCommand', () => {
   })
 })
 
-describe('buildTripFromPingsCommand', () => {
-  it('lays a quiet trip out from the check-ins and hands each one to its stop', async () => {
-    const make = async (place: string, lat: string, lng: string, pingedAt: string) =>
-      (await createPingCommand(db, {
-        place,
-        country: 'Poland',
-        lat,
-        lng,
-        pingedAt,
-      }, { notify: false })).ping
-    const first = await make('Kraków', '50.06', '19.94', '2026-05-01T09:00:00Z')
-    const second = await make('Warsaw', '52.23', '21.01', '2026-05-04T10:00:00Z')
+describe('startTripHereCommand and addStopHereCommand', () => {
+  const reverseGeocode = async () => ({ place: 'Zlín', country: 'Czechia' })
+  const spot = { lat: 49.2265, lng: 17.6707, day: '2026-12-06' }
 
-    const trip = buildTripFromPingsCommand(db, [second.id, first.id], { title: 'Poland by check-in', visibility: 'private' })
+  it('starts a quiet private trip named after the place, with its first stop there that day', async () => {
+    const trip = await startTripHereCommand(db, spot, { reverseGeocode })
 
-    expect(trip).toMatchObject({
-      title: 'Poland by check-in',
-      startDate: '2026-05-01',
-      endDate: '2026-05-04',
-      visibility: 'private',
-    })
-    const made = db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position)).all()
-    expect(made.map(({ name, arriveOn, departOn }) => ({ name, arriveOn, departOn }))).toEqual([
-      { name: 'Kraków', arriveOn: '2026-05-01', departOn: '2026-05-04' },
-      { name: 'Warsaw', arriveOn: '2026-05-04', departOn: '2026-05-04' },
-    ])
-    expect(db.select({ id: pings.id, tripId: pings.tripId, stopId: pings.stopId }).from(pings).orderBy(asc(pings.id)).all()).toEqual([
-      { id: first.id, tripId: trip.id, stopId: made[0].id },
-      { id: second.id, tripId: trip.id, stopId: made[1].id },
+    expect(trip).toMatchObject({ title: 'Zlín', startDate: '2026-12-06', visibility: 'private' })
+    expect(db.select().from(stops).where(eq(stops.tripId, trip.id)).all()).toMatchObject([
+      {
+        name: 'Zlín',
+        country: 'Czechia',
+        lat: 49.2265,
+        lng: 17.6707,
+        arriveOn: '2026-12-06',
+      },
     ])
     expect(outbox()).toEqual([])
   })
 
-  it('needs at least one check-in and a title', async () => {
-    expect(() => buildTripFromPingsCommand(db, [], { title: 'Nothing' })).toThrow(ValidationError)
+  it('adds a stop to a trip, and goes by the coordinates when the map has no name', async () => {
+    const trip = await startTripHereCommand(db, spot, { reverseGeocode })
+    const stop = await addStopHereCommand(db, trip.id, { lat: 0.5, lng: -30.25, day: '2026-12-07' }, {
+      reverseGeocode: async () => null,
+    })
 
-    const { ping } = await createPingCommand(db, { place: 'Porto', lat: '41.15', lng: '-8.61' }, { notify: false })
-    expect(() => buildTripFromPingsCommand(db, [ping.id], { title: '' })).toThrow(ValidationError)
-    expect(db.select().from(stops).all()).toEqual([])
+    expect(stop).toMatchObject({ name: '0.50, -30.25', arriveOn: '2026-12-07' })
+    expect(db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position)).all().map(row => row.name)).toEqual(['Zlín', '0.50, -30.25'])
   })
 })

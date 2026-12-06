@@ -1,9 +1,6 @@
-import type { RedactedPing } from './pings.ts'
 import type { WhereaboutsInput } from './whereabouts.ts'
 import { describe, expect, it } from 'vitest'
 import { whereabouts } from './whereabouts.ts'
-
-const now = new Date('2026-11-29T18:00:00Z')
 
 const caucasus = {
   id: 2,
@@ -34,31 +31,13 @@ const legs = [
   },
 ]
 
-function ping(pingedAt: string, values: Partial<RedactedPing> = {}): RedactedPing {
-  return {
-    id: 1,
-    place: 'Kutaisi',
-    country: 'Georgia',
-    lat: 42.27,
-    lng: 42.7,
-    note: null,
-    pingedAt,
-    tripSlug: null,
-    tripTitle: null,
-    redacted: false,
-    ...values,
-  }
-}
-
 function where(input: Partial<WhereaboutsInput>) {
   return whereabouts({
     phases: { now: [], next: [], past: [] },
     stopsOf: () => [],
-    ping: null,
     signedIn: true,
     hiddenUnderway: false,
     day: '2026-11-29',
-    now,
     ...input,
   })
 }
@@ -78,7 +57,6 @@ describe('whereabouts', () => {
       state: 'trip',
       place: { name: 'Kutaisi', country: 'Georgia' },
       trip: { slug: 'caucasus', until: '2026-12-05' },
-      seen: null,
       next: null,
     })
   })
@@ -97,83 +75,19 @@ describe('whereabouts', () => {
     })
   })
 
-  it('keeps every check-in since the trip began, and drops an older one that has gone stale', () => {
-    const phases = {
-      now: [caucasus],
-      next: [],
-      past: [],
-    }
-
-    expect(where({
-      phases,
-      ping: ping('2026-11-21T09:00:00Z'),
-    })?.seen).toMatchObject({ place: 'Kutaisi' })
-    expect(where({
-      phases,
-      ping: ping('2026-11-10T09:00:00Z'),
-    })?.seen).toBeNull()
-    // The airport the evening before still counts, it's fresh
-    expect(where({
-      phases: {
-        now: [
-          { ...caucasus, startDate: '2026-11-29' },
-        ],
-        next: [],
-        past: [],
-      },
-      ping: ping('2026-11-28T20:00:00Z'),
-    })?.seen).not.toBeNull()
-  })
-
-  it('goes by a fresh check-in when no trip is underway', () => {
+  it('says I am home when no trip is underway', () => {
     expect(where({
       phases: {
         now: [],
         next: [lapland],
         past: [caucasus],
       },
-      ping: ping('2026-11-28T19:00:00Z'),
-    })).toMatchObject({
-      state: 'seen',
-      place: { name: 'Kutaisi', country: 'Georgia' },
-      seen: { lat: 42.27 },
-      next: { slug: 'lapland', startDate: '2026-12-20' },
-    })
-  })
-
-  it('says I am home once the last check-in is two days old', () => {
-    expect(where({
-      phases: {
-        now: [],
-        next: [lapland],
-        past: [caucasus],
-      },
-      ping: ping('2026-11-27T17:00:00Z'),
     })).toMatchObject({
       state: 'home',
       place: null,
-      seen: null,
       next: { slug: 'lapland' },
     })
     expect(where({})).toMatchObject({ state: 'home', next: null })
-  })
-
-  it('stays home through a fresh check-in made at home, but keeps one made at home during a trip', () => {
-    const atHome = ping('2026-11-29T09:00:00Z', { place: 'Calgary' })
-
-    expect(where({
-      ping: atHome,
-      pingAtHome: true,
-    })).toMatchObject({ state: 'home', seen: null })
-    expect(where({
-      phases: {
-        now: [caucasus],
-        next: [],
-        past: [],
-      },
-      ping: atHome,
-      pingAtHome: true,
-    })?.seen).toMatchObject({ place: 'Calgary' })
   })
 
   it('names the home I have on file, to signed-in readers only', () => {
@@ -232,19 +146,5 @@ describe('whereabouts', () => {
         past: [],
       },
     })).toMatchObject({ state: 'next' })
-  })
-
-  it('passes a redacted check-in through as a country only', () => {
-    const redacted = ping('2026-11-29T10:00:00Z', {
-      place: null,
-      lat: null,
-      lng: null,
-      redacted: true,
-    })
-
-    expect(where({ signedIn: false, ping: redacted })).toMatchObject({
-      state: 'seen',
-      place: { name: null, country: 'Georgia' },
-    })
   })
 })

@@ -16,7 +16,6 @@ import { listHomes, namedHome, placedHome } from '#lib/server/homes.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
 import { assignEntryPhotos, deletePhoto, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
-import { visiblePings } from '#lib/server/pings.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
@@ -83,7 +82,6 @@ export const load: PageServerLoad = ({ params, locals }) => {
     })),
     owner,
     photos: photosForTrip(db, trip.id, locals.user),
-    checkIns: visiblePings(db, locals.user, { tripId: trip.id }),
     now: now.toISOString(),
     follow: followFor(locals.user, trip.id),
     legs: legs

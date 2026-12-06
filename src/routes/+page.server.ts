@@ -9,6 +9,7 @@ import { createT } from '#lib/i18n/index.ts'
 import { byPhase, currentStop, PHASES, today, tripPhase } from '#lib/itinerary.ts'
 import { dayTripRoutes } from '#lib/map/bounds.ts'
 import { PILE } from '#lib/photos.ts'
+import { addStopHereCommand, startTripHereCommand } from '#lib/server/commands.ts'
 import { dayTripsWhere } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { photos, stops, trips } from '#lib/server/db/schema.ts'
@@ -16,7 +17,6 @@ import { findDestination, visibleDestinations } from '#lib/server/destinations.t
 import { attempt, fields } from '#lib/server/form.ts'
 import { homeOn, listHomes, placedHome } from '#lib/server/homes.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
-import { latestPing, pingAtHome } from '#lib/server/pings.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
 import { photoVisibleTo, tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
@@ -178,17 +178,13 @@ export const load: PageServerLoad = ({ locals }) => {
         ? currentStop(trip.stops, day)?.id ?? null
         : null,
     }))),
-    // Carries the check-in too, when it still says something about where I am
     whereabouts: whereabouts({
       phases,
       stopsOf,
-      ping: latestPing(db, locals.user),
-      pingAtHome: pingAtHome(db, locals.user, home),
       signedIn: Boolean(locals.user),
       hiddenUnderway,
       home,
       day,
-      now,
     }),
     dayTrips,
     // The legs out from home and back start and end there, so only signed-in readers get them
@@ -233,7 +229,44 @@ async function visibleDestination(request: Request, user: User, locale: Locale) 
   return destination
 }
 
+// Where I right-clicked on the map. Mine alone, whatever anyone else posts
+async function ownSpot(request: Request, locals: App.Locals) {
+  if (locals.user?.role !== 'owner')
+    error(403, createT(locals.locale)('errors.forbidden'))
+
+  const form = await request.formData()
+  const [lat, lng] = [
+    Number(form.get('lat')),
+    Number(form.get('lng')),
+  ]
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)
+    error(400, createT(locals.locale)('errors.invalidCoordinates'))
+
+  return {
+    form,
+    spot: {
+      lat,
+      lng,
+      day: today(new Date()),
+    },
+  }
+}
+
 export const actions: Actions = {
+  startTrip: async ({ request, locals }) => {
+    const { spot } = await ownSpot(request, locals)
+    const trip = await startTripHereCommand(db, spot)
+    return { tripId: trip.id }
+  },
+  addStop: async ({ request, locals }) => {
+    const { form, spot } = await ownSpot(request, locals)
+    const trip = db.select({ id: trips.id, title: trips.title }).from(trips).where(eq(trips.id, Number(form.get('tripId')))).get()
+    if (!trip)
+      error(404, createT(locals.locale)('errors.tripNotFound'))
+
+    const stop = await addStopHereCommand(db, trip.id, spot)
+    return { stop: stop.name, trip: trip.title }
+  },
   follow: async ({ request, locals }) => {
     const user = guest(locals)
     const destination = await visibleDestination(request, user, locals.locale)

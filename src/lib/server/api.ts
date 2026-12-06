@@ -2,13 +2,12 @@ import type { DayTripInput, PinInput } from './daytrips.ts'
 import type { DestinationInput } from './destinations.ts'
 import type { LegInput } from './legs.ts'
 import type { PhotoInput } from './photos.ts'
-import type { PingInput } from './pings.ts'
 import type { Field, JournalInput, StopInput, TripInput } from './trips.ts'
 import { json } from '@sveltejs/kit'
 import { eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { db } from './db/index.ts'
-import { dayTripPins, dayTrips, destinations, journalEntries, legs, photos, pings, stops, trips } from './db/schema.ts'
+import { dayTripPins, dayTrips, destinations, journalEntries, legs, photos, stops, trips } from './db/schema.ts'
 import { ValidationError } from './trips.ts'
 
 export type Value = string | number | boolean | null
@@ -61,17 +60,6 @@ export const PHOTO_FIELDS = [
 ] as const satisfies readonly (keyof PhotoInput)[]
 export const DAY_TRIP_FIELDS = ['title', 'date', 'note', 'mode'] as const satisfies readonly (keyof DayTripInput)[]
 export const PIN_FIELDS = ['name', 'lat', 'lng', 'note'] as const satisfies readonly (keyof PinInput)[]
-export const PING_FIELDS = [
-  'place',
-  'country',
-  'lat',
-  'lng',
-  'note',
-  'visibility',
-  'pingedAt',
-  'tripId',
-  'stopId',
-] as const satisfies readonly (keyof PingInput)[]
 export const DESTINATION_FIELDS = [
   'name',
   'country',
@@ -238,5 +226,4 @@ export const entryById = (id: number) => found(db.select().from(journalEntries).
 export const photoById = (id: number) => found(db.select().from(photos).where(eq(photos.id, id)).get())
 export const dayTripById = (id: number) => found(db.select().from(dayTrips).where(eq(dayTrips.id, id)).get())
 export const pinById = (id: number) => found(db.select().from(dayTripPins).where(eq(dayTripPins.id, id)).get())
-export const pingById = (id: number) => found(db.select().from(pings).where(eq(pings.id, id)).get())
 export const destinationById = (id: number) => found(db.select().from(destinations).where(eq(destinations.id, id)).get())

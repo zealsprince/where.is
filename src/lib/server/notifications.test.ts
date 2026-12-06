@@ -4,9 +4,8 @@ import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
-import { notifications, pings, trips, users } from './db/schema.ts'
-import { DEBOUNCE_MS, enqueue, enqueuePing, MAX_ATTEMPTS, notifyTripPublished, processOutbox, recipientsFor } from './notifications.ts'
-import { createPing } from './pings.ts'
+import { notifications, trips, users } from './db/schema.ts'
+import { DEBOUNCE_MS, enqueue, MAX_ATTEMPTS, notifyTripPublished, processOutbox, recipientsFor } from './notifications.ts'
 import { follow } from './subscriptions.ts'
 import { addJournalEntry } from './trips.ts'
 
@@ -195,84 +194,6 @@ describe('processOutbox', () => {
   it('drops items the user can\'t see any more', async () => {
     addEntry()
     db.update(trips).set({ visibility: 'private' }).where(eq(trips.id, portugal.id)).run()
-    const { sent, send } = recorder()
-    expect(await processOutbox(db, send, { force: true })).toEqual({ sent: 0, failed: 0 })
-    expect(sent).toEqual([])
-    expect(outbox()).toEqual([])
-  })
-})
-
-describe('pings', () => {
-  let portugal: ReturnType<typeof trip>
-
-  beforeEach(() => {
-    portugal = trip('portugal')
-    follow(db, user('everything@example.com').id, null)
-    follow(db, user('trip@example.com').id, portugal.id)
-    follow(db, user('owner@example.com', { role: 'owner' }).id, null)
-  })
-
-  function ping(values: { place?: string, note?: string, visibility?: string, tripId?: number } = {}) {
-    return createPing(db, {
-      place: 'Lisbon',
-      lat: '38.72',
-      lng: '-9.14',
-      ...values,
-      tripId: values.tripId === undefined
-        ? undefined
-        : String(values.tripId),
-    })
-  }
-
-  const recipients = () => outbox().map(row => db.select().from(users).where(eq(users.id, row.userId)).get()!.email)
-
-  it('sends a ping without a trip to everything-followers only', () => {
-    expect(enqueuePing(db, ping())).toBe(1)
-    expect(recipients()).toEqual(['everything@example.com'])
-    expect(outbox()[0]).toMatchObject({ kind: 'ping', tripId: null })
-  })
-
-  it('also sends a trip\'s ping to the trip\'s followers', () => {
-    expect(enqueuePing(db, ping({ tripId: portugal.id }))).toBe(2)
-    expect(recipients()).toEqual(['everything@example.com', 'trip@example.com'])
-  })
-
-  it('sends a private ping to nobody', () => {
-    expect(enqueuePing(db, ping({ visibility: 'private' }))).toBe(0)
-    expect(recipientsFor(db, null, 'private')).toEqual([])
-    expect(outbox()).toEqual([])
-  })
-
-  it('leaves out followers who can\'t see the ping\'s trip', () => {
-    const hidden = trip('hidden', 'private')
-    expect(enqueuePing(db, ping({ tripId: hidden.id, visibility: 'public' }))).toBe(0)
-  })
-
-  it('lists check-ins in the digest, with tripless ones under their own heading', async () => {
-    enqueuePing(db, ping({ tripId: portugal.id, note: 'Pastéis in Belém' }))
-    enqueuePing(db, ping({ place: 'Berlin' }))
-    const { sent, send } = recorder()
-    expect(await processOutbox(db, send, { force: true })).toEqual({ sent: 2, failed: 0 })
-
-    const everything = sent.find(email => email.to === 'everything@example.com')!
-    expect(everything.text).toContain('Trip portugal\n- Checked in at Lisbon\n  Pastéis in Belém\nhttps://where.example/trips/portugal\n\nCheck-ins\n- Checked in at Berlin\nhttps://where.example/')
-    expect(sent.find(email => email.to === 'trip@example.com')!.text).not.toContain('Berlin')
-  })
-
-  it('writes check-ins in German', async () => {
-    db.update(users).set({ locale: 'de' }).run()
-    enqueuePing(db, ping())
-    const { sent, send } = recorder()
-    await processOutbox(db, send, { force: true })
-    expect(sent[0].text).toContain('Check-ins\n- Eingecheckt in Lisbon')
-  })
-
-  it('drops a ping that got hidden or deleted before sending', async () => {
-    const hidden = ping({ visibility: 'guests' })
-    enqueuePing(db, hidden)
-    enqueuePing(db, ping({ place: 'Gone' }))
-    db.update(pings).set({ visibility: 'private' }).where(eq(pings.id, hidden.id)).run()
-    db.delete(pings).where(eq(pings.place, 'Gone')).run()
     const { sent, send } = recorder()
     expect(await processOutbox(db, send, { force: true })).toEqual({ sent: 0, failed: 0 })
     expect(sent).toEqual([])

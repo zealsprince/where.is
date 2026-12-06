@@ -140,14 +140,8 @@
 
   const HOME = '⌂'
 
-  // The gold pin is where I am: the check-in while it still says so, home when I'm there and it's on file
+  // The gold pin is home, when I'm there and it's on file
   const markers = $derived.by((): Marker[] => {
-    if (where?.seen && where.seen.lat !== null && where.seen.lng !== null) {
-      return [
-        { lat: where.seen.lat, lng: where.seen.lng, label: where.seen.place ?? '' },
-      ]
-    }
-
     if (where?.home && where.home.lat !== null && where.home.lng !== null) {
       return [
         {
@@ -386,13 +380,13 @@
     menuNote = null
   }
 
-  // Posts to an admin page's form action the way its own form would, and reads back what the action said
-  async function act(path: '/admin/pings' | '/admin/someday', values: Record<string, string>) {
+  // A form action, posted the way its own form would post it, and what it said back
+  async function act(action: string, values: Record<string, string>) {
     const body = new FormData()
     for (const [name, value] of Object.entries(values))
       body.set(name, value)
 
-    const response = await fetch(`${resolve(path)}?/create`, {
+    const response = await fetch(action, {
       method: 'POST',
       body,
       headers: { 'x-sveltekit-action': 'true' },
@@ -403,34 +397,37 @@
   // A check-in during a trip belongs to it, as on the admin page
   const underway = $derived(trips.find(trip => trip.phase === 'now'))
 
-  // The name of the place comes off the map on the server, the way a check-in from my phone gets one. A check-in
-  // keeps to two decimals, about a kilometre, like the ones the admin page makes
-  async function fromMenu(kind: 'checkIn' | 'someday') {
+  // Each names its place off the map on the server. A new trip opens in admin to be filled in, the other two stay here
+  async function fromMenu(kind: 'startTrip' | 'addStop' | 'someday') {
     if (!menu)
       return
 
-    const { lat, lng } = menu
+    const spot = {
+      lat: menu.lat.toFixed(4),
+      lng: menu.lng.toFixed(4),
+    }
     menuBusy = true
-    const result = kind === 'checkIn'
-      ? await act('/admin/pings', {
-          place: '',
-          lat: lat.toFixed(2),
-          lng: lng.toFixed(2),
-          visibility: 'guests',
+    const result = kind === 'someday'
+      ? await act(`${resolve('/admin/someday')}?/create`, { ...spot, name: '', visibility: 'public' })
+      : await act(`?/${kind}`, {
+          ...spot,
           tripId: String(underway?.id ?? ''),
-        })
-      : await act('/admin/someday', {
-          name: '',
-          lat: lat.toFixed(4),
-          lng: lng.toFixed(4),
-          visibility: 'public',
         })
     menuBusy = false
 
-    if (result.type === 'success') {
-      menuNote = t(kind === 'checkIn'
-        ? 'home.menu.checkedIn'
-        : 'home.menu.added')
+    if (result.type === 'success' && kind === 'startTrip') {
+      menu = null
+      await goto(resolve('/admin/trips/[id]', {
+        id: String(result.data?.tripId),
+      }))
+    }
+    else if (result.type === 'success') {
+      menuNote = kind === 'addStop'
+        ? t('home.menu.stopAdded', {
+            place: String(result.data?.stop ?? ''),
+            trip: String(result.data?.trip ?? ''),
+          })
+        : t('home.menu.added')
       await invalidateAll()
     }
     else {
@@ -506,7 +503,10 @@
       <!-- A small card where I right-clicked, with what I can do at that spot -->
       <div class="map-menu" role="menu" aria-label={t('home.menu.label')} style:left="{menu.x}px" style:top="{menu.y}px">
         <p class="spot">{menu.lat.toFixed(4)}, {menu.lng.toFixed(4)}</p>
-        <button type="button" role="menuitem" disabled={menuBusy} onclick={() => fromMenu('checkIn')}>{t('home.menu.checkIn')}</button>
+        <button type="button" role="menuitem" disabled={menuBusy} onclick={() => fromMenu('startTrip')}>{t('home.menu.startTrip')}</button>
+        {#if underway}
+          <button type="button" role="menuitem" disabled={menuBusy} onclick={() => fromMenu('addStop')}>{t('home.menu.addStop', { trip: underway.title })}</button>
+        {/if}
         <button type="button" role="menuitem" disabled={menuBusy} onclick={() => fromMenu('someday')}>{t('home.menu.someday')}</button>
         {#if menuNote}
           <p class="note" role="status">{menuNote}</p>
@@ -785,13 +785,11 @@
           <section class="now" id="last-seen" class:lit={lit === 'last-seen'}>
             <p class="label">{t(where.state === 'trip'
               ? 'home.phases.now'
-              : where.state === 'seen'
-                ? 'home.lastSeen'
-                : where.state === 'home'
-                  ? where.home
-                    ? 'home.atHome'
-                    : 'home.rightNow'
-                  : 'home.phases.next')}</p>
+              : where.state === 'home'
+                ? where.home
+                  ? 'home.atHome'
+                  : 'home.rightNow'
+                : 'home.phases.next')}</p>
 
             {#if where.home}
               {@const home = where.home}
@@ -809,18 +807,12 @@
               <p class="place">{where.trip.title}</p>
             {:else if where.place}
               <p class="place">
-                {#if where.place.name}
-                  {where.place.name}{#if where.place.country}, {where.place.country}{/if}
-                {:else}
-                  {where.place.country
-                    ? t('home.somewhereIn', { country: where.place.country })
-                    : t('home.somewhere')}
-                {/if}
+                {where.place.name}{#if where.place.country}, {where.place.country}{/if}
                 <Flag country={where.place.country} />
               </p>
             {/if}
 
-            {#if where.trip || where.seen || where.next}
+            {#if where.trip || where.next}
               <ul class="leads plain-list">
                 {#if where.trip}
                   <li>
@@ -831,32 +823,6 @@
                         date: formatDate(where.trip.until),
                       })}</time>
                     </a>
-                  </li>
-                {/if}
-
-                {#if where.seen}
-                  {@const seen = where.seen}
-                  {@const text = seen.place && where.state === 'trip'
-                    ? t('home.seenIn', { place: seen.place })
-                    : t('home.lastSeen')}
-                  <li>
-                    <!-- Showing it on the map takes scripts and coordinates. Without either the row still says when -->
-                    {#if hydrated && seen.lat !== null && seen.lng !== null}
-                      <button type="button" class="lead" title={t('home.showOnMap')} onclick={() => look(seen)}>
-                        <span class="pin star" aria-hidden="true">★</span>
-                        <span class="what">{text}</span>
-                        <time class="when" datetime={seen.pingedAt}>{formatRelative(seen.pingedAt, data.now)}</time>
-                      </button>
-                    {:else}
-                      <p class="lead still">
-                        <span class="pin star" aria-hidden="true">★</span>
-                        <span class="what">{text}</span>
-                        <time class="when" datetime={seen.pingedAt}>{formatRelative(seen.pingedAt, data.now)}</time>
-                      </p>
-                    {/if}
-                    {#if seen.note}
-                      <p class="said">{seen.note}</p>
-                    {/if}
                   </li>
                 {/if}
 
@@ -1473,7 +1439,7 @@
       rotate: 45deg;
     }
 
-    &:hover:not(.still),
+    &:hover,
     &:focus-visible {
       background: var(--paper-light);
       color: var(--ink);
@@ -1500,30 +1466,6 @@
     .what:last-child {
       grid-column: 2 / 4;
     }
-  }
-
-  // Nothing to press, so no arrow
-  .still::after {
-    visibility: hidden;
-  }
-
-  // The check-in's own pin, gold like the one on the map. Two classes, so it outranks the trip pin's colours
-  .pin.star {
-    display: grid;
-    place-items: center;
-    width: 1.1rem;
-    height: 1.1rem;
-    background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--gold) 70%, #fff), var(--gold) 55%);
-    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gold) 60%, #000);
-    color: var(--ink);
-    font-size: 0.6rem;
-    line-height: 1;
-  }
-
-  .said {
-    margin: -0.3rem 0 0.6rem 2.2rem;
-    color: var(--ink-soft);
-    font-size: 0.95rem;
   }
 
   // What a pin on the map pointed at
