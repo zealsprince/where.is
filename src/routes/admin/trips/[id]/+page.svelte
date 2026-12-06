@@ -219,7 +219,7 @@
   </div>
 {/snippet}
 
-{#snippet dayTripFields(values: { title?: string | null, date?: string | null, note?: string | null })}
+{#snippet dayTripFields(values: { title?: string | null, date?: string | null, note?: string | null, mode?: string | null })}
   <div class="row">
     <label class="grow">
       {t('admin.trips.fields.title')}
@@ -229,6 +229,7 @@
       {t('admin.trips.fields.dayTripDate')}
       <input name="date" type="date" value={values.date ?? ''} />
     </label>
+    {@render modeSelect(values.mode)}
   </div>
   <label>
     {t('admin.trips.fields.note')}
@@ -367,6 +368,9 @@
         <li>
           <div class="item">
             <span class="what">
+              {#if dayTrip.mode}
+                <ModeGlyph mode={dayTrip.mode} label={t(`look.modes.${dayTrip.mode}`)} />
+              {/if}
               <strong>{dayTrip.title}</strong>{#if dayTrip.date}, <time datetime={dayTrip.date}>{formatDate(dayTrip.date)}</time>{/if}
             </span>
             {@render tools(scope, '?/moveDayTrip', dayTrip.id, index, dayTrips.length)}

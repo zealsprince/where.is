@@ -21,8 +21,13 @@ export interface Thread {
   exact?: boolean
   // The way along the roads from from to to, ends included. An exact leg draws through it instead of straight
   path?: readonly Point[]
-  // Where in its trip it falls: 0 the way out to the first stop, n the way into the nth, one past the last the way home
+  // Where in its trip it falls: 0 the way out to the first stop, n the way into the nth, one past the last the way home.
+  // A day trip takes its base's step and draws while the pen rests there
   step?: number
+  // A day trip's turn during that rest. Day trips on the same day share one and draw together
+  slot?: number
+  // Which day trip a piece belongs to, so the pieces of one loop draw one after another
+  loop?: number
 }
 
 export interface DrawnThread {
@@ -95,7 +100,7 @@ function km(a: Point, b: Point) {
 // dashed leg from home to the first stop and from the last stop home
 export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRoute[], homes: readonly TripHome[] = [], legs: readonly TripLeg[] = []): Thread[] {
   const threads: Thread[] = []
-  const add = (kind: ThreadKind, path: readonly Waypoint[], trip: Pick<Thread, 'tripId' | 'color' | 'path' | 'step'> = {}) => {
+  const add = (kind: ThreadKind, path: readonly Waypoint[], trip: Pick<Thread, 'tripId' | 'color' | 'path' | 'step' | 'slot' | 'loop'> = {}) => {
     for (let index = 1; index < path.length; index++) {
       const from = path[index - 1]
       const to = path[index]
@@ -189,14 +194,88 @@ export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRo
     }
   }
 
-  // A day trip stays sepia and only borrows the trip of its base, so it fades along with it
+  // A day trip wears the ink of its base's trip and fades along with it
   const bases = new Map(stops.map(stop => [stop.id, stop]))
-  for (const dayTrip of dayTrips) {
+  const stepOf = new Map(groups.flatMap(group => group.map((stop, index) => [stop.id, index] as const)))
+  const slots = dayTripSlots(dayTrips)
+  for (const [index, dayTrip] of dayTrips.entries()) {
     const base = bases.get(dayTrip.stopId)
-    add('daytrip', dayTripPath(base, dayTrip.pins).map(([lng, lat]) => ({ lat, lng })), { tripId: base?.tripId })
+    const { mode } = dayTrip
+    const trip = {
+      tripId: base?.tripId,
+      color: base?.color,
+      step: stepOf.get(dayTrip.stopId),
+      slot: slots[index],
+      loop: index,
+    }
+
+    // A loop routed along the roads starts and ends at its base, so it's one thread through its whole path
+    if (base && dayTrip.path && overGround(mode)) {
+      threads.push({
+        kind: 'daytrip',
+        from: { lat: base.lat, lng: base.lng },
+        to: { lat: base.lat, lng: base.lng },
+        ...trip,
+        mode,
+        exact: true,
+        path: dayTrip.path.map(([lng, lat]) => ({ lat, lng })),
+      })
+      continue
+    }
+
+    add('daytrip', dayTripPath(base, dayTrip.pins).map(([lng, lat]) => ({
+      lat,
+      lng,
+      mode,
+      exact: overGround(mode),
+    })), trip)
   }
 
   return threads
+}
+
+// Each day trip's turn while the pen rests at its base: in date order, with the day trips of one day sharing a turn.
+// One without a date gets a turn of its own, after the dated ones
+export function dayTripSlots(dayTrips: readonly Pick<DayTripRoute, 'stopId' | 'date'>[]): number[] {
+  const slots: number[] = Array.from<number>({ length: dayTrips.length }).fill(0)
+  const byStop = Map.groupBy(dayTrips.map((dayTrip, index) => ({ dayTrip, index })), ({ dayTrip }) => dayTrip.stopId)
+  for (const list of byStop.values()) {
+    const ordered = list.toSorted((a, b) => byDate(a.dayTrip.date, b.dayTrip.date))
+    let slot = -1
+    let day: string | undefined
+    for (const { dayTrip, index } of ordered) {
+      if (slot < 0 || !dayTrip.date || dayTrip.date !== day)
+        slot++
+      day = dayTrip.date
+      slots[index] = slot
+    }
+  }
+
+  return slots
+}
+
+// ISO dates sort as text. One without a date goes last
+function byDate(a: string | undefined, b: string | undefined) {
+  if (a === b)
+    return 0
+  if (!a || !b) {
+    return a
+      ? -1
+      : 1
+  }
+  return a < b
+    ? -1
+    : 1
+}
+
+// How many turns the day trips at each base take
+export function dayTripTurns(dayTrips: readonly Pick<DayTripRoute, 'stopId' | 'date'>[]): Map<number, number> {
+  const turns = new Map<number, number>()
+  for (const [index, slot] of dayTripSlots(dayTrips).entries()) {
+    const stopId = dayTrips[index].stopId
+    turns.set(stopId, Math.max(turns.get(stopId) ?? 0, slot + 1))
+  }
+  return turns
 }
 
 // Three steps a frame keep the string stiff enough to hang under real gravity
@@ -547,14 +626,15 @@ export function drawThreads(ctx: CanvasRenderingContext2D, ropes: readonly Drawn
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
 
-  ctx.strokeStyle = palette.daytrip
-  ctx.lineWidth = 1.2
-  for (const { kind, rope, strength = 1 } of ropes) {
-    if (kind === 'daytrip') {
-      ctx.globalAlpha = 0.75 * strength
-      traceVisible(ctx, rope.points, view)
-      ctx.stroke()
-    }
+  // Day trips in their trip's ink and their own mode, thinner and fainter than the trip, so it still reads first
+  for (const { kind, rope, color, mode, strength = 1 } of ropes) {
+    if (kind !== 'daytrip')
+      continue
+
+    ctx.strokeStyle = color ?? palette.daytrip
+    ctx.lineWidth = 1.2
+    ctx.globalAlpha = 0.75 * strength
+    strokeRoute(ctx, rope.points, mode, palette.paper, view)
   }
 
   // Home legs go under the trips themselves, dashed and thinner, so a trip reads before the way there

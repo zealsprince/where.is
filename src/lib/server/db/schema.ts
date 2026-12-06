@@ -84,6 +84,10 @@ export const dayTrips = sqliteTable('day_trips', {
   title: text().notNull(),
   date: text(),
   note: text(),
+  mode: text({ enum: MODES }),
+  // The loop out from the base through the pins and back along the roads or trails, [lng, lat] each and simplified.
+  // Empty when it isn't routed, which then draws straight from pin to pin
+  path: text({ mode: 'json' }).$type<[number, number][]>(),
   createdAt: text().notNull().default(now),
 }, table => [
   index('day_trips_stop_position_idx').on(table.stopId, table.position),

@@ -20,6 +20,8 @@ const HOME_TRAVEL = 1300
 const PER_DAY = 450
 const MIN_DWELL = 300
 const MAX_DWELL = 2600
+// Each turn of day trips out from a stop gets at least this long to draw, even past the longest rest
+const PER_TURN = 650
 // A long trip is sped up to fit, so it never plays for longer than this
 const LONGEST = 16000
 
@@ -36,14 +38,15 @@ export function stayDays(stops: readonly Stay[], tripEnd: string | null = null):
   })
 }
 
-// The way out into the first stop, the way into every one after it, then the way home
-export function tracePlan(stops: readonly { id: number, days: number }[]): TraceStep[] {
+// The way out into the first stop, the way into every one after it, then the way home. turns is how many rounds of
+// day trips go out from a stop, which the rest there has to fit
+export function tracePlan(stops: readonly { id: number, days: number, turns?: number }[]): TraceStep[] {
   const steps: TraceStep[] = [
     ...stops.map((stop, index) => ({
       travel: index === 0
         ? HOME_TRAVEL
         : TRAVEL,
-      dwell: Math.min(MAX_DWELL, Math.max(MIN_DWELL, stop.days * PER_DAY)),
+      dwell: Math.max(Math.min(MAX_DWELL, Math.max(MIN_DWELL, stop.days * PER_DAY)), (stop.turns ?? 0) * PER_TURN),
       stop: stop.id,
     })),
     { travel: HOME_TRAVEL, dwell: 0, stop: null },

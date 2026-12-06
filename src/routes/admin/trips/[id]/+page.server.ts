@@ -6,23 +6,23 @@ import { asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { DAY_TRIP_FIELDS, LEG_FIELDS, PHOTO_FIELDS, PIN_FIELDS } from '#lib/server/api.ts'
 import {
+  addDayTripCommand,
   addDayTripPinCommand,
   addPhotosCommand,
+  deleteDayTripPinCommand,
+  moveDayTripPinCommand,
+  updateDayTripCommand,
+  updateDayTripPinCommand,
   updateTripCommand,
 } from '#lib/server/commands.ts'
 import {
-  addDayTrip,
   dayTripBase,
   dayTripInTrip,
   dayTripsForTrip,
   deleteDayTrip,
-  deleteDayTripPin,
   moveDayTrip,
-  moveDayTripPin,
   pinInTrip,
   stopInTrip,
-  updateDayTrip,
-  updateDayTripPin,
 } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
@@ -224,7 +224,7 @@ export const actions: Actions = {
     if (!stopInTrip(db, stopId, id))
       return notFound(locals.locale, scope, 'errors.stopNotFound')
     const values = fields(form, DAY_TRIP_FIELDS)
-    const added = await attempt(locals.locale, scope, values, () => addDayTrip(db, stopId, values))
+    const added = await attempt(locals.locale, scope, values, () => addDayTripCommand(db, stopId, values))
     return added.ok
       ? { scope, saved: true }
       : added.failure
@@ -237,7 +237,7 @@ export const actions: Actions = {
     if (!dayTripInTrip(db, dayTripId, id))
       return notFound(locals.locale, scope, 'errors.dayTripNotFound')
     const values = fields(form, DAY_TRIP_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updateDayTrip(db, dayTripId, values))
+    const updated = await attempt(locals.locale, scope, values, () => updateDayTripCommand(db, dayTripId, values))
     return updated.ok
       ? { scope, saved: true }
       : updated.failure
@@ -282,7 +282,7 @@ export const actions: Actions = {
     if (!pinInTrip(db, pinId, id))
       return notFound(locals.locale, scope, 'errors.pinNotFound')
     const values = fields(form, PIN_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updateDayTripPin(db, pinId, values))
+    const updated = await attempt(locals.locale, scope, values, () => updateDayTripPinCommand(db, pinId, values))
     return updated.ok
       ? { scope, saved: true }
       : updated.failure
@@ -295,7 +295,7 @@ export const actions: Actions = {
       return notFound(locals.locale, `pin-${form.get('id')}`, 'errors.pinNotFound')
     const direction = form.get('direction')
     if (direction === 'up' || direction === 'down')
-      moveDayTripPin(db, pinId, direction)
+      await moveDayTripPinCommand(db, pinId, direction)
   },
   deletePin: async ({ request, params, locals }) => {
     const id = tripId(params, locals.locale)
@@ -303,6 +303,6 @@ export const actions: Actions = {
     const pinId = Number(form.get('id'))
     if (!pinInTrip(db, pinId, id))
       return notFound(locals.locale, `pin-${form.get('id')}`, 'errors.pinNotFound')
-    deleteDayTripPin(db, pinId)
+    await deleteDayTripPinCommand(db, pinId)
   },
 }

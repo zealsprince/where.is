@@ -33,6 +33,8 @@ interface Strand {
 const TAIL = 250
 // How strongly a playing trip's way ahead of the pen still shows
 const GHOST = 0.3
+// How much of a rest the day trips from that stop take to draw out, so the pen sits a moment before it moves on
+const LOOPING = 0.85
 
 // The first stretch of a line, so much of its length along
 function cut(points: readonly ScreenPoint[], length: number): ScreenPoint[] {
@@ -190,7 +192,9 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       return null
 
     const { trip, steps } = traced
-    const mine = strands.filter(strand => strand.kind !== 'daytrip' && strand.thread.tripId === trip && active(strand))
+    const mine = strands.filter(strand => strand.thread.tripId === trip && active(strand))
+    const ways = mine.filter(strand => strand.kind !== 'daytrip')
+    const loops = mine.filter(strand => strand.kind === 'daytrip')
     const shapeOf = (strand: Strand) => strand.rope?.points ?? strand.still ?? []
     const drawn = new Map<Strand, ScreenPoint[]>()
 
@@ -200,10 +204,32 @@ export function threadOverlay({ target, insert, threads, project, palette: first
         drawn.set(strand, shapeOf(strand))
     }
 
+    // The day trips from a stop, drawn out while the pen rests there: a turn each, the pieces of one loop in order.
+    // Returns where the pen is while one is still going
+    const unwind = (resting: readonly Strand[], share: number) => {
+      const turns = Math.max(...resting.map(strand => strand.thread.slot ?? 0)) + 1
+      let pen: ScreenPoint | undefined
+      for (const pieces of Map.groupBy(resting, strand => strand.thread.loop ?? -1).values()) {
+        const local = Math.min(1, Math.max(0, share * turns - (pieces[0].thread.slot ?? 0)))
+        const eased = (1 - Math.cos(Math.PI * local)) / 2
+        const shapes = pieces.map(shapeOf)
+        let left = shapes.reduce((sum, points) => sum + lengthOf(points), 0) * eased
+        for (const [at, strand] of pieces.entries()) {
+          const points = cut(shapes[at], left)
+          drawn.set(strand, points)
+          left -= lengthOf(shapes[at])
+          if (local > 0 && local < 1 && points.length > 1)
+            pen = points.at(-1)
+        }
+      }
+      return pen
+    }
+
     let clock = performance.now() - traced.since
     let pen: ScreenPoint | undefined
     for (const [index, step] of steps.entries()) {
-      const going = mine.filter(strand => strand.thread.step === index)
+      const going = ways.filter(strand => strand.thread.step === index)
+      const resting = loops.filter(strand => strand.thread.step === index)
       const shapes = going.map(shapeOf)
       // Nothing to draw, as on the way out of a trip with no home on file, takes no time
       const travel = going.length
@@ -226,8 +252,12 @@ export function threadOverlay({ target, insert, threads, project, palette: first
             pen = points.at(-1)
         }
 
+        // The day trips go out once the pen is in, and are all back a little before it sets off again
+        if (clock >= travel && resting.length && step.dwell > 0)
+          pen = unwind(resting, Math.min(1, (clock - travel) / (step.dwell * LOOPING))) ?? pen
+
         // Resting at a stop with nothing drawn yet: the pen waits where the next stretch sets off
-        const next = mine.find(strand => (strand.thread.step ?? -1) > index)
+        const next = ways.find(strand => (strand.thread.step ?? -1) > index)
         pen ??= next && shapeOf(next)[0]
         return {
           trip,
@@ -242,6 +272,8 @@ export function threadOverlay({ target, insert, threads, project, palette: first
         drawn.set(strand, shapes[at])
         pen = shapes[at].at(-1) ?? pen
       }
+      for (const strand of resting)
+        drawn.set(strand, shapeOf(strand))
     }
 
     reach(null)
@@ -275,7 +307,7 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       }
 
       // While a trip plays out, the whole of it stays on the map, faded, with the part drawn so far over it
-      const traced = trace && thread.tripId === trace.trip && kind !== 'daytrip'
+      const traced = trace && thread.tripId === trace.trip
         ? trace.drawn.get(strand) ?? []
         : null
       if (traced) {

@@ -1,6 +1,6 @@
 import type { MessageKey } from '#lib/i18n/index.ts'
 import type { Ladder, Station } from '#lib/stations.ts'
-import type { PinInput } from './daytrips.ts'
+import type { DayTripInput, PinInput } from './daytrips.ts'
 import type { Db } from './db/client.ts'
 import type { Leg, Photo, Stop } from './db/schema.ts'
 import type { DestinationInput } from './destinations.ts'
@@ -14,7 +14,7 @@ import { Buffer } from 'node:buffer'
 import { asc, eq } from 'drizzle-orm'
 import { MODES, profileOf } from '#lib/look.ts'
 import { ladderChain, MAX_STATIONS } from '#lib/stations.ts'
-import { addDayTripPin, dayTripBase } from './daytrips.ts'
+import { addDayTrip, addDayTripPin, dayTripBase, dayTripCourse, dayTripIdsAt, dayTripOfPin, deleteDayTripPin, moveDayTripPin, setDayTripPath, updateDayTrip, updateDayTripPin } from './daytrips.ts'
 import { legs, stops, trips } from './db/schema.ts'
 import { createDestination, findDestination, planDestination, updateDestination } from './destinations.ts'
 import { geocode, reverseGeocode } from './geocode.ts'
@@ -97,26 +97,93 @@ export async function addStopCommand(db: Db, tripId: number, input: StopInput, {
 }
 
 // Same lookup as adding one, so clearing a stop's coordinates looks it up again by name
-export async function updateStopCommand(db: Db, id: number, input: StopInput, { geocode: find = geocode }: GeocodeOptions = {}) {
+export async function updateStopCommand(db: Db, id: number, input: StopInput, { geocode: find = geocode, ...options }: GeocodeOptions & RoutingOptions = {}) {
   const place = await locate(input, input.name, input.country, find)
   if (place && blank(input.country))
     input.country = place.country ?? ''
 
+  const before = db.select({ lat: stops.lat, lng: stops.lng }).from(stops).where(eq(stops.id, id)).get()
+  const stop = updateStop(db, id, input)
+
+  // A day trip's loop starts and ends at its base, so a base that moved takes its loops with it
+  if (stop && before && (before.lat !== stop.lat || before.lng !== stop.lng)) {
+    for (const dayTripId of dayTripIdsAt(db, id))
+      await routeDayTrip(db, dayTripId, options)
+  }
+
   return {
-    stop: updateStop(db, id, input),
+    stop,
     geocodeFailed: place === null,
   }
 }
 
+// A day trip by road follows the roads, and one on foot the trails, out from its base through the pins in order and
+// back. Anything else, or a way the service can't find, has no path and draws straight from pin to pin
+export async function routeDayTrip(db: Db, dayTripId: number, { route: find = route }: RoutingOptions = {}) {
+  const course = dayTripCourse(db, dayTripId)
+  if (!course)
+    return undefined
+
+  const profile = profileOf(course.mode)
+  const { lat, lng } = course.base
+  const placed = lat !== null && lng !== null
+  const home: [number, number] = [lng ?? 0, lat ?? 0]
+  const path = profile && placed && course.pins.length
+    ? await find([
+        home,
+        ...course.pins.map(({ lat, lng }): [number, number] => [lng, lat]),
+        home,
+      ], { profile })
+    : null
+
+  return setDayTripPath(db, dayTripId, path)
+}
+
+export async function addDayTripCommand(db: Db, stopId: number, input: DayTripInput, options: RoutingOptions = {}) {
+  const dayTrip = addDayTrip(db, stopId, input)
+  return dayTrip && await routeDayTrip(db, dayTrip.id, options)
+}
+
+export async function updateDayTripCommand(db: Db, id: number, input: DayTripInput, options: RoutingOptions = {}) {
+  const dayTrip = updateDayTrip(db, id, input)
+  return dayTrip && await routeDayTrip(db, id, options)
+}
+
 // Pins get looked up next to their base stop. Left blank, addDayTripPin turns the missing coordinates into errors.pinNeedsCoordinates
-export async function addDayTripPinCommand(db: Db, dayTripId: number, input: PinInput, { geocode: find = geocode }: GeocodeOptions = {}) {
+export async function addDayTripPinCommand(db: Db, dayTripId: number, input: PinInput, { geocode: find = geocode, ...options }: GeocodeOptions & RoutingOptions = {}) {
   const base = dayTripBase(db, dayTripId)
   const place = await locate(input, input.name, base?.country, find)
+  const pin = addDayTripPin(db, dayTripId, input)
+  if (pin)
+    await routeDayTrip(db, dayTripId, options)
 
   return {
-    pin: addDayTripPin(db, dayTripId, input),
+    pin,
     geocodeFailed: place === null,
   }
+}
+
+export async function updateDayTripPinCommand(db: Db, id: number, input: PinInput, options: RoutingOptions = {}) {
+  const pin = updateDayTripPin(db, id, input)
+  if (pin)
+    await routeDayTrip(db, pin.dayTripId, options)
+  return pin
+}
+
+export async function deleteDayTripPinCommand(db: Db, id: number, options: RoutingOptions = {}) {
+  const dayTripId = dayTripOfPin(db, id)
+  const deleted = deleteDayTripPin(db, id)
+  if (deleted && dayTripId)
+    await routeDayTrip(db, dayTripId, options)
+  return deleted
+}
+
+export async function moveDayTripPinCommand(db: Db, id: number, direction: 'up' | 'down', options: RoutingOptions = {}) {
+  const moved = moveDayTripPin(db, id, direction)
+  const dayTripId = moved && dayTripOfPin(db, id)
+  if (dayTripId)
+    await routeDayTrip(db, dayTripId, options)
+  return moved
 }
 
 // A leg's ends are looked up by name like a stop, but a leg can't be drawn without both, so an end the map can't find is

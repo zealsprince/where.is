@@ -9,6 +9,7 @@ import { asc, eq } from 'drizzle-orm'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  addDayTripCommand,
   addDayTripPinCommand,
   addJournalEntryCommand,
   addLegCommand,
@@ -17,8 +18,10 @@ import {
   createDestinationCommand,
   createPingCommand,
   createTripCommand,
+  deleteDayTripPinCommand,
   planDestinationCommand,
   setStretchCommand,
+  updateDayTripCommand,
   updateDestinationCommand,
   updateLegCommand,
   updateStopCommand,
@@ -220,6 +223,78 @@ describe('addDayTripPinCommand', () => {
     expect(queries).toEqual(['Pena Palace, Portugal'])
     expect(pin).toMatchObject({ lat: 38.79, lng: -9.39 })
     expect(geocodeFailed).toBe(false)
+  })
+})
+
+describe('routing a day trip', () => {
+  let lisbon: number
+
+  beforeEach(() => {
+    const tripId = createTrip(db, { title: 'Portugal', startDate: '2026-05-01' }).id
+    lisbon = addStop(db, tripId, { name: 'Lisbon', lat: '38.7', lng: '-9.1' }).id
+  })
+
+  const pin = (name: string, lat: string, lng: string) => ({ name, lat, lng })
+
+  it('follows the roads out from the base through the pins and back', async () => {
+    const roads = router([
+      [-9.1, 38.7],
+      [-9.39, 38.79],
+      [-9.1, 38.7],
+    ])
+    const dayTrip = await addDayTripCommand(db, lisbon, { title: 'Sintra', mode: 'road' }, roads)
+    expect(roads.calls).toEqual([])
+
+    await addDayTripPinCommand(db, dayTrip!.id, pin('Sintra', '38.79', '-9.39'), roads)
+    expect(roads.calls).toEqual([
+      [
+        [-9.1, 38.7],
+        [-9.39, 38.79],
+        [-9.1, 38.7],
+      ],
+    ])
+    expect(roads.profiles).toEqual(['driving-car'])
+  })
+
+  it('drops the path for a ship and when the last pin goes', async () => {
+    const roads = router([
+      [-9.1, 38.7],
+      [-9.39, 38.79],
+    ])
+    const dayTrip = await addDayTripCommand(db, lisbon, { title: 'Sintra', mode: 'road' }, roads)
+    const { pin: sintra } = await addDayTripPinCommand(db, dayTrip!.id, pin('Sintra', '38.79', '-9.39'), roads)
+
+    const sail = await updateDayTripCommand(db, dayTrip!.id, { title: 'Sintra', mode: 'ship' }, roads)
+    expect(sail?.mode).toBe('ship')
+    expect(sail?.path).toBeNull()
+
+    const drive = await updateDayTripCommand(db, dayTrip!.id, { title: 'Sintra', mode: 'road' }, roads)
+    expect(drive?.path).toHaveLength(2)
+
+    await deleteDayTripPinCommand(db, sintra!.id, roads)
+    expect(roads.calls).toHaveLength(2)
+  })
+
+  it('keeps its mode when an edit leaves the mode out', async () => {
+    const dayTrip = await addDayTripCommand(db, lisbon, { title: 'Sintra', mode: 'train' }, router(null))
+    const renamed = await updateDayTripCommand(db, dayTrip!.id, { title: 'Sintra and Cascais' }, router(null))
+
+    expect(renamed?.mode).toBe('train')
+  })
+
+  it('goes again when its base moves', async () => {
+    const roads = router([
+      [-9.1, 38.7],
+      [-9.39, 38.79],
+    ])
+    const dayTrip = await addDayTripCommand(db, lisbon, { title: 'Sintra', mode: 'road' }, roads)
+    await addDayTripPinCommand(db, dayTrip!.id, pin('Sintra', '38.79', '-9.39'), roads)
+
+    await updateStopCommand(db, lisbon, { name: 'Lisbon', lat: '38.71', lng: '-9.14' }, roads)
+    expect(roads.calls.at(-1)?.[0]).toEqual([-9.14, 38.71])
+
+    await updateStopCommand(db, lisbon, { name: 'Lisboa', lat: '38.71', lng: '-9.14' }, roads)
+    expect(roads.calls).toHaveLength(2)
   })
 })
 

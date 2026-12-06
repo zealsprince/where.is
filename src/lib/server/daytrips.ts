@@ -3,14 +3,16 @@ import type { Db } from './db/client.ts'
 import type { DayTrip, DayTripPin } from './db/schema.ts'
 import type { Field } from './trips.ts'
 import { and, asc, eq, max } from 'drizzle-orm'
+import { MODES } from '#lib/look.ts'
 import { dayTripLabels } from '#lib/map/labels.ts'
 import { dayTripPins, dayTrips, stops, trips } from './db/schema.ts'
-import { coordinate, date, optional, required, touch, ValidationError } from './trips.ts'
+import { choice, coordinate, date, optional, required, touch, ValidationError } from './trips.ts'
 
 export interface DayTripInput {
   title: Field
   date?: Field
   note?: Field
+  mode?: Field
 }
 
 export interface PinInput {
@@ -26,11 +28,17 @@ export type DayTripWithPins = DayTrip & { pins: LabelledPin[] }
 
 type Direction = 'up' | 'down'
 
+// A mode left out of an edit stays as it was, so a form or a call that doesn't know about it can't clear it
 function dayTripValues(input: DayTripInput) {
   return {
     title: required(input.title, 'errors.titleRequired'),
     date: date(input.date),
     note: optional(input.note),
+    ...input.mode === undefined
+      ? {}
+      : {
+          mode: choice(input.mode, MODES, 'errors.invalidMode'),
+        },
   }
 }
 
@@ -52,7 +60,13 @@ function pinValues(input: PinInput) {
 
 // The base stop and its trip, for ownership checks, touching the trip and geocoding next to the base
 export function dayTripBase(db: Pick<Db, 'select'>, dayTripId: number) {
-  return db.select({ tripId: stops.tripId, stopId: stops.id, country: stops.country })
+  return db.select({
+    tripId: stops.tripId,
+    stopId: stops.id,
+    country: stops.country,
+    lat: stops.lat,
+    lng: stops.lng,
+  })
     .from(dayTrips)
     .innerJoin(stops, eq(stops.id, dayTrips.stopId))
     .where(eq(dayTrips.id, dayTripId))
@@ -199,6 +213,37 @@ export function moveDayTripPin(db: Db, id: number, direction: Direction) {
     touch(tx, tripId)
     return true
   })
+}
+
+// What routing a day trip needs: how it went, where it set out from, and its pins in order
+export function dayTripCourse(db: Pick<Db, 'select'>, dayTripId: number) {
+  const dayTrip = db.select({ mode: dayTrips.mode }).from(dayTrips).where(eq(dayTrips.id, dayTripId)).get()
+  const base = dayTripBase(db, dayTripId)
+  if (!dayTrip || !base)
+    return undefined
+
+  const pins = db.select({ lat: dayTripPins.lat, lng: dayTripPins.lng })
+    .from(dayTripPins)
+    .where(eq(dayTripPins.dayTripId, dayTripId))
+    .orderBy(asc(dayTripPins.position))
+    .all()
+  return { mode: dayTrip.mode, base, pins }
+}
+
+export function setDayTripPath(db: Db, id: number, path: [number, number][] | null) {
+  return db.update(dayTrips)
+    .set({ path })
+    .where(eq(dayTrips.id, id))
+    .returning()
+    .get()
+}
+
+export function dayTripIdsAt(db: Pick<Db, 'select'>, stopId: number) {
+  return db.select({ id: dayTrips.id }).from(dayTrips).where(eq(dayTrips.stopId, stopId)).all().map(row => row.id)
+}
+
+export function dayTripOfPin(db: Pick<Db, 'select'>, pinId: number) {
+  return db.select({ dayTripId: dayTripPins.dayTripId }).from(dayTripPins).where(eq(dayTripPins.id, pinId)).get()?.dayTripId
 }
 
 // Day trips of every stop matching the condition, keyed by stop id, in two queries however many stops there are

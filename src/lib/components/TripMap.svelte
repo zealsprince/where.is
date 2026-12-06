@@ -24,7 +24,7 @@
   import { threadPalette } from '#lib/map/palette.ts'
   import { tiltFor } from '#lib/map/pins.ts'
   import { headRect, placeLabels, sketchProjection } from '#lib/map/sketch.ts'
-  import { buildThreads, overGround } from '#lib/map/threads.ts'
+  import { buildThreads, dayTripTurns, overGround } from '#lib/map/threads.ts'
   import { tracePlan } from '#lib/map/trace.ts'
   import { watchTheme } from '#lib/theme.ts'
 
@@ -696,7 +696,12 @@
     const group = untrack(() => stops)
       .filter(pin => pin.tripId === trip)
       .sort((a, b) => a.position - b.position)
-    const steps = tracePlan(group.map(pin => ({ id: pin.id, days: pin.days ?? 1 })))
+    const turns = dayTripTurns(untrack(() => dayTrips))
+    const steps = tracePlan(group.map(pin => ({
+      id: pin.id,
+      days: pin.days ?? 1,
+      turns: turns.get(pin.id),
+    })))
     built.trace(trip, steps, step => ontrace?.(step === null
       ? null
       : steps[step].stop))

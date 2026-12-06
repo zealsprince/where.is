@@ -1,7 +1,7 @@
 import type { Rope } from './rope.ts'
 import { describe, expect, it } from 'vitest'
 import { createRope, restingShape } from './rope.ts'
-import { buildThreads, drawThreads, exactStretch, STEP_DT, threadPhysics } from './threads.ts'
+import { buildThreads, dayTripSlots, dayTripTurns, drawThreads, exactStretch, STEP_DT, threadPhysics } from './threads.ts'
 
 function stop(id: number, position: number, lat: number, lng: number, tripId = 1) {
   return {
@@ -313,25 +313,110 @@ describe('buildThreads', () => {
         ],
       },
     ])
+    const turn = { tripId: 1, step: 0, slot: 0, loop: 0 }
     expect(threads).toEqual([
       {
         kind: 'daytrip',
-        tripId: 1,
+        ...turn,
         from: { lat: 38.7, lng: -9.1 },
         to: { lat: 38.8, lng: -9.4 },
       },
       {
         kind: 'daytrip',
-        tripId: 1,
+        ...turn,
         from: { lat: 38.8, lng: -9.4 },
         to: { lat: 38.78, lng: -9.5 },
       },
       {
         kind: 'daytrip',
-        tripId: 1,
+        ...turn,
         from: { lat: 38.78, lng: -9.5 },
         to: { lat: 38.7, lng: -9.1 },
       },
+    ])
+  })
+
+  it('wears the trip\'s ink and rests on its base\'s step', () => {
+    const threads = buildThreads([
+      {
+        ...stop(1, 1, 50.06, 19.94),
+        color: '#3f6b4a',
+      },
+      {
+        ...stop(2, 1, 52.23, 21.01),
+        color: '#3f6b4a',
+      },
+    ], [
+      {
+        stopId: 2,
+        pins: [
+          { lat: 52.34, lng: 14.55, label: '2a' },
+        ],
+      },
+    ])
+
+    expect(threads.filter(thread => thread.kind === 'daytrip')).toMatchObject([
+      { color: '#3f6b4a', step: 1 },
+      { color: '#3f6b4a', step: 1 },
+    ])
+  })
+
+  it('draws a routed day trip as one loop along its path, in its mode', () => {
+    const threads = buildThreads([
+      stop(1, 1, 49.24, -124.8),
+    ], [
+      {
+        stopId: 1,
+        mode: 'road',
+        pins: [
+          { lat: 49.15, lng: -125.9, label: '1a' },
+        ],
+        path: [
+          [-124.8, 49.24],
+          [-125.3, 49.2],
+          [-125.9, 49.15],
+          [-124.8, 49.24],
+        ],
+      },
+    ])
+
+    expect(threads).toEqual([
+      {
+        kind: 'daytrip',
+        tripId: 1,
+        step: 0,
+        slot: 0,
+        loop: 0,
+        mode: 'road',
+        exact: true,
+        from: { lat: 49.24, lng: -124.8 },
+        to: { lat: 49.24, lng: -124.8 },
+        path: [
+          { lat: 49.24, lng: -124.8 },
+          { lat: 49.2, lng: -125.3 },
+          { lat: 49.15, lng: -125.9 },
+          { lat: 49.24, lng: -124.8 },
+        ],
+      },
+    ])
+  })
+
+  it('lays a train day trip straight between its stations', () => {
+    const threads = buildThreads([
+      stop(1, 1, 52.23, 21.01),
+    ], [
+      {
+        stopId: 1,
+        mode: 'train',
+        pins: [
+          { lat: 52.34, lng: 14.55, label: '1a' },
+        ],
+      },
+    ])
+
+    expect(threads).toMatchObject([
+      { kind: 'daytrip', mode: 'train', exact: true },
+      { kind: 'daytrip', mode: 'train', exact: true },
     ])
   })
 
@@ -348,6 +433,8 @@ describe('buildThreads', () => {
     expect(threads).toEqual([
       {
         kind: 'daytrip',
+        slot: 0,
+        loop: 0,
         from: { lat: 1, lng: 1 },
         to: { lat: 2, lng: 2 },
       },
@@ -359,6 +446,29 @@ describe('buildThreads', () => {
       stop(1, 1, 40, -8),
       stop(2, 2, 40, -8),
     ], [])).toEqual([])
+  })
+})
+
+describe('dayTripSlots', () => {
+  it('takes the day trips from a base in date order, sharing a turn on the same day', () => {
+    expect(dayTripSlots([
+      { stopId: 1, date: '2025-09-12' },
+      { stopId: 1, date: '2025-09-11' },
+      { stopId: 1, date: '2025-09-12' },
+      { stopId: 2, date: '2025-09-14' },
+      { stopId: 1 },
+    ])).toEqual([1, 0, 1, 0, 2])
+  })
+
+  it('counts the turns at each base', () => {
+    expect(dayTripTurns([
+      { stopId: 1, date: '2025-09-11' },
+      { stopId: 1, date: '2025-09-12' },
+      { stopId: 2 },
+    ])).toEqual(new Map([
+      [1, 2],
+      [2, 1],
+    ]))
   })
 })
 
