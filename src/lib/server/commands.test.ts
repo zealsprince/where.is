@@ -12,7 +12,6 @@ import {
   addDayTripCommand,
   addDayTripPinCommand,
   addJournalEntryCommand,
-  addLegCommand,
   addPhotosCommand,
   addStopCommand,
   buildTripFromPingsCommand,
@@ -21,10 +20,10 @@ import {
   createTripCommand,
   deleteDayTripPinCommand,
   planDestinationCommand,
+  routeLeg,
   setStretchCommand,
   updateDayTripCommand,
   updateDestinationCommand,
-  updateLegCommand,
   updateStopCommand,
   updateTripCommand,
 } from './commands.ts'
@@ -33,7 +32,7 @@ import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
 import { notifications, photos, pings, stops, users } from './db/schema.ts'
 import { createDestination } from './destinations.ts'
-import { addLeg, legsOf, setLegRoute } from './legs.ts'
+import { addLeg, legsOf, setLegRoute, updateLeg } from './legs.ts'
 import { processOutbox } from './notifications.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { follow, followDestination } from './subscriptions.ts'
@@ -325,7 +324,7 @@ const STATIONS = {
   'Copenhagen H': { lat: 55.67, lng: 12.56 },
 }
 
-describe('addLegCommand and updateLegCommand', () => {
+describe('routeLeg', () => {
   let tripId: number
 
   beforeEach(() => {
@@ -343,31 +342,6 @@ describe('addLegCommand and updateLegCommand', () => {
     ...extra,
   })
 
-  it('looks up both ends by name, a second apart', async () => {
-    const lookup = atlas(STATIONS)
-    const leg = await addLegCommand(db, tripId, ends({ mode: 'train' }), lookup)
-
-    expect(lookup.queries).toEqual(['Bremen Hbf', 'Hamburg Hbf'])
-    expect(lookup.pauses).toEqual([1000])
-    expect(leg).toMatchObject({ fromLat: 53.08, toLng: 10.01, mode: 'train' })
-  })
-
-  it('keeps coordinates it was given and names an end it can\'t find', async () => {
-    const lookup = atlas(STATIONS)
-    const leg = await addLegCommand(db, tripId, ends({ fromLat: '53', fromLng: '8.8' }), lookup)
-
-    expect(lookup.queries).toEqual(['Hamburg Hbf'])
-    expect(lookup.pauses).toEqual([])
-    expect(leg).toMatchObject({ fromLat: 53, fromLng: 8.8 })
-
-    const error = await updateLegCommand(db, leg.id, ends({ toName: 'Atlantis' }), lookup).catch(caught => caught)
-    expect(error).toBeInstanceOf(ValidationError)
-    expect(error).toMatchObject({
-      key: 'errors.legPlaceNotFound',
-      params: { name: 'Atlantis' },
-    })
-  })
-
   const placed = ends({
     fromLat: '53.08',
     fromLng: '8.81',
@@ -381,7 +355,7 @@ describe('addLegCommand and updateLegCommand', () => {
       [9.5, 53.3],
       [10.01, 53.55],
     ])
-    const drive = await addLegCommand(db, tripId, { ...placed, mode: 'road' }, roads)
+    const drive = await routeLeg(db, addLeg(db, tripId, { ...placed, mode: 'road' }), roads)
 
     expect(roads.calls).toEqual([
       [
@@ -395,7 +369,7 @@ describe('addLegCommand and updateLegCommand', () => {
       [10.01, 53.55],
     ])
 
-    const sail = await updateLegCommand(db, drive.id, { ...placed, mode: 'ship' }, roads)
+    const sail = await routeLeg(db, updateLeg(db, drive.id, { ...placed, mode: 'ship' })!, roads)
     expect(roads.calls).toHaveLength(1)
     expect(sail?.path).toBeNull()
   })
@@ -405,7 +379,7 @@ describe('addLegCommand and updateLegCommand', () => {
       [8.81, 53.08],
       [10.01, 53.55],
     ])
-    const ride = await addLegCommand(db, tripId, { ...placed, mode: 'train' }, tracks)
+    const ride = await routeLeg(db, addLeg(db, tripId, { ...placed, mode: 'train' }), tracks)
 
     expect(tracks.profiles).toEqual(['rail'])
     expect(ride.path).toHaveLength(2)
@@ -416,54 +390,17 @@ describe('addLegCommand and updateLegCommand', () => {
       [8.81, 53.08],
       [10.01, 53.55],
     ])
-    await addLegCommand(db, tripId, { ...placed, mode: 'road' }, trails)
-    const walk = await addLegCommand(db, tripId, { ...placed, mode: 'hike' }, trails)
+    await routeLeg(db, addLeg(db, tripId, { ...placed, mode: 'road' }), trails)
+    const walk = await routeLeg(db, addLeg(db, tripId, { ...placed, mode: 'hike' }), trails)
 
     expect(trails.profiles).toEqual(['driving-car', 'foot-hiking'])
     expect(walk.path).toHaveLength(2)
   })
 
   it('goes back to a straight line when the roads can\'t be found', async () => {
-    const leg = await addLegCommand(db, tripId, { ...placed, mode: 'road' }, router(null))
+    const leg = await routeLeg(db, addLeg(db, tripId, { ...placed, mode: 'road' }), router(null))
 
     expect(leg.path).toBeNull()
-  })
-
-  it('keeps the points a leg is bent through until the form moves an end', async () => {
-    const roads = router([
-      [8.81, 53.08],
-      [10.01, 53.55],
-    ])
-    const leg = await addLegCommand(db, tripId, {
-      ...placed,
-      fromLat: '53.1',
-      fromLng: '8.8',
-      mode: 'road',
-    }, roads)
-    setLegRoute(db, leg.id, {
-      via: [
-        [9.2, 53.4],
-      ],
-      path: null,
-    })
-
-    const kept = await updateLegCommand(db, leg.id, {
-      ...placed,
-      fromLat: '53.1',
-      fromLng: '8.8',
-      mode: 'road',
-      label: 'A1',
-    }, roads)
-    expect(kept?.via).toEqual([
-      [9.2, 53.4],
-    ])
-
-    const moved = await updateLegCommand(db, leg.id, { ...placed, mode: 'road' }, roads)
-    expect(moved?.via).toBeNull()
-    expect(roads.calls.at(-1)).toEqual([
-      [8.81, 53.08],
-      [10.01, 53.55],
-    ])
   })
 })
 
@@ -744,7 +681,7 @@ describe('setStretchCommand', () => {
       walked.ascent,
     ]).toEqual(['road', day1, true, 640])
 
-    const named = await updateLegCommand(db, walked.id, {
+    const named = await routeLeg(db, updateLeg(db, walked.id, {
       segment: 'arrive',
       stopId: copenhagen,
       fromName: walked.fromName,
@@ -755,7 +692,7 @@ describe('setStretchCommand', () => {
       toLng: walked.toLng,
       mode: 'hike',
       label: 'Day one',
-    }, { route: trails.route })
+    })!, { route: trails.route })
     expect(trails.calls).toEqual([])
     expect(named?.path).toEqual(day1)
   })

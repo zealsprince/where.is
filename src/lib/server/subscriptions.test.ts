@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
 import { destinations, notifications, subscriptions, trips, users } from './db/schema.ts'
-import { follow, followDestination, followedTripIds, followsEverything, isFollowing, unfollow, unsubscribeAll, unsubscriber, unsubscribeToken } from './subscriptions.ts'
+import { follow, followDestination, followsEverything, isFollowing, unfollow, unsubscribeAll, unsubscriber, unsubscribeToken } from './subscriptions.ts'
 
 let db: ReturnType<typeof createDb>
 let userId: number
@@ -41,11 +41,11 @@ describe('subscriptions', () => {
     follow(db, userId, tripIds[1])
     expect(rows()).toHaveLength(2)
     expect(followsEverything(db, userId)).toBe(true)
-    expect(followedTripIds(db, userId)).toEqual([tripIds[1]])
+    expect(isFollowing(db, userId, tripIds[1])).toBe(true)
 
     unfollow(db, userId, null)
     expect(followsEverything(db, userId)).toBe(false)
-    expect(followedTripIds(db, userId)).toEqual([tripIds[1]])
+    expect(isFollowing(db, userId, tripIds[1])).toBe(true)
   })
 
   it('goes away with the trip', () => {

@@ -38,17 +38,6 @@ export function createRope(a: ScreenPoint, b: ScreenPoint, { segments = 14, slac
   }
 }
 
-export function restLength(rope: Rope) {
-  return rope.segment * (rope.points.length - 1)
-}
-
-export function ropeLength(rope: Rope) {
-  let total = 0
-  for (let index = 1; index < rope.points.length; index++)
-    total += distance(rope.points[index - 1], rope.points[index])
-  return total
-}
-
 export function setRestLength(rope: Rope, length: number) {
   const segment = length / (rope.points.length - 1)
   if (Math.abs(segment - rope.segment) > 1e-6) {

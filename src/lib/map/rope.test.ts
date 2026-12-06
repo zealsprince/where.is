@@ -1,5 +1,15 @@
+import type { Rope } from './rope.ts'
 import { describe, expect, it } from 'vitest'
-import { createRope, follow, isSettled, restingShape, restLength, ropeLength, setAnchors, setRestLength, step } from './rope.ts'
+import { createRope, distance, follow, isSettled, restingShape, setAnchors, setRestLength, step } from './rope.ts'
+
+const restLength = (rope: Rope) => rope.segment * (rope.points.length - 1)
+
+function ropeLength(rope: Rope) {
+  let total = 0
+  for (let index = 1; index < rope.points.length; index++)
+    total += distance(rope.points[index - 1], rope.points[index])
+  return total
+}
 
 const a = { x: 0, y: 0 }
 const b = { x: 300, y: 0 }

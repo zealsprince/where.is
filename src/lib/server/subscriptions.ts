@@ -1,5 +1,5 @@
 import type { Db } from './db/client.ts'
-import { and, eq, isNotNull, isNull } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { generateToken } from './auth/tokens.ts'
 import { notifications, subscriptions, users } from './db/schema.ts'
 
@@ -32,14 +32,6 @@ export function follow(db: Db, userId: number, tripId: number | null) {
 
 export function unfollow(db: Db, userId: number, tripId: number | null) {
   db.delete(subscriptions).where(matches(userId, tripId)).run()
-}
-
-export function followedTripIds(db: Db, userId: number) {
-  return db.select({ tripId: subscriptions.tripId })
-    .from(subscriptions)
-    .where(and(eq(subscriptions.userId, userId), isNotNull(subscriptions.tripId)))
-    .all()
-    .map(row => row.tripId!)
 }
 
 export function followsEverything(db: Db, userId: number) {

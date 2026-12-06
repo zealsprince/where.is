@@ -5,7 +5,6 @@ import type { Db } from './db/client.ts'
 import type { Leg, Photo, Stop } from './db/schema.ts'
 import type { DestinationInput } from './destinations.ts'
 import type { HomeInput } from './homes.ts'
-import type { LegInput } from './legs.ts'
 import type { PhotoInput } from './photos.ts'
 import type { PingInput } from './pings.ts'
 import type { Storage } from './storage/client.ts'
@@ -15,11 +14,11 @@ import { asc, eq } from 'drizzle-orm'
 import { MODES, profileOf } from '#lib/look.ts'
 import { ladderChain, MAX_STATIONS } from '#lib/stations.ts'
 import { addDayTrip, addDayTripPin, dayTripBase, dayTripCourse, dayTripIdsAt, dayTripOfPin, deleteDayTripPin, moveDayTripPin, setDayTripPath, updateDayTrip, updateDayTripPin } from './daytrips.ts'
-import { legs, stops, trips } from './db/schema.ts'
+import { stops, trips } from './db/schema.ts'
 import { createDestination, findDestination, planDestination, updateDestination } from './destinations.ts'
 import { geocode, reverseGeocode } from './geocode.ts'
 import { createHome, updateHome } from './homes.ts'
-import { addLeg, legMode, legsOf, lngLats, replaceStretch, SEGMENTS, setLegRoute, trackLine, updateLeg } from './legs.ts'
+import { legMode, legsOf, lngLats, replaceStretch, SEGMENTS, setLegRoute, trackLine } from './legs.ts'
 import { enqueue, enqueueDestination, enqueuePing, notifyTripPublished } from './notifications.ts'
 import { addPhoto, orderByTakenAt } from './photos.ts'
 import { attachPings, createPing, pingsById, stopsFromPings } from './pings.ts'
@@ -186,28 +185,6 @@ export async function moveDayTripPinCommand(db: Db, id: number, direction: 'up' 
   return moved
 }
 
-// A leg's ends are looked up by name like a stop, but a leg can't be drawn without both, so an end the map can't find is
-// an error that names it
-async function placeLegEnds(input: LegInput, { geocode: find = geocode, pause = wait }: GeocodeOptions) {
-  let asked = false
-  for (const end of ['from', 'to'] as const) {
-    const at = { lat: input[`${end}Lat`], lng: input[`${end}Lng`] }
-    if (asked && blank(at.lat) && blank(at.lng))
-      await pause(1000)
-
-    const place = await locate(at, input[`${end}Name`], undefined, find)
-    if (place === null) {
-      throw new ValidationError('errors.legPlaceNotFound', {
-        name: String(input[`${end}Name`]).trim(),
-      })
-    }
-
-    asked ||= place !== undefined
-    input[`${end}Lat`] = at.lat
-    input[`${end}Lng`] = at.lng
-  }
-}
-
 export interface RoutingOptions {
   route?: typeof route
 }
@@ -229,36 +206,6 @@ export async function routeLeg(db: Db, leg: Leg, { route: find = route }: Routin
     : null
 
   return setLegRoute(db, leg.id, { path }) ?? leg
-}
-
-export async function addLegCommand(db: Db, tripId: number, input: LegInput, options: GeocodeOptions & RoutingOptions = {}) {
-  await placeLegEnds(input, options)
-  return routeLeg(db, addLeg(db, tripId, input), options)
-}
-
-export async function updateLegCommand(db: Db, id: number, input: LegInput, options: GeocodeOptions & RoutingOptions = {}) {
-  await placeLegEnds(input, options)
-  const before = db.select().from(legs).where(eq(legs.id, id)).get()
-  const leg = updateLeg(db, id, input)
-  if (!leg)
-    return undefined
-
-  // Points I dragged the old route through would pull a route to new ends through places I never went
-  const moved = before !== undefined && [
-    before.fromLat,
-    before.fromLng,
-    before.toLat,
-    before.toLng,
-  ].join() !== [
-    leg.fromLat,
-    leg.fromLng,
-    leg.toLat,
-    leg.toLng,
-  ].join()
-  const placed = moved
-    ? setLegRoute(db, leg.id, { via: null, path: leg.path }) ?? leg
-    : leg
-  return routeLeg(db, placed, options)
 }
 
 export interface StretchInput extends Ladder {
