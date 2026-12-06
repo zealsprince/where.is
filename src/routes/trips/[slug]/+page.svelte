@@ -203,6 +203,10 @@
 
   // ── Gallery ──
 
+  // Each entry's photos, in the trip's order, with where they sit in the viewer's list
+  const byEntry = $derived(photosByEntry(data.photos))
+  const photosOf = (entryId: number) => byEntry.get(entryId) ?? []
+
   // Two full rows to start with. How many fit across is read off the grid itself, since that depends on the window
   const ROWS = 2
   let columns = $state(6)
@@ -210,6 +214,38 @@
   const shownPhotos = $derived(allPhotos
     ? data.photos
     : data.photos.slice(0, columns * ROWS))
+
+  // With every photo on show they're laid out under the entries they belong to, the rest at the end. A photo on
+  // an entry this reader can't see goes with the rest
+  const galleryGroups = $derived.by(() => {
+    const groups = data.entries.flatMap(entry => photosOf(entry.id).length
+      ? [
+          {
+            key: `entry-${entry.id}`,
+            title: entry.title ?? formatDate(entry.date),
+            photos: photosOf(entry.id),
+          },
+        ]
+      : [])
+    const shown = new Set(data.entries.map(entry => entry.id))
+    const loose = data.photos.flatMap((photo, index) => photo.entryId === null || !shown.has(photo.entryId)
+      ? [
+          { ...photo, index },
+        ]
+      : [])
+
+    return loose.length
+      ? [
+          ...groups,
+          {
+            key: 'loose',
+            title: t('trip.otherPhotos'),
+            photos: loose,
+          },
+        ]
+      : groups
+  })
+  const grouped = $derived(galleryGroups.length > 1 && shownPhotos.length === data.photos.length)
 
   // How wide a print is in a full row, so a short row can keep that size and sit in the middle
   let track = $state(0)
@@ -340,19 +376,28 @@
   })
 
   let viewing: number | null = $state(null)
+  // The entry whose photos the viewer was opened on, so it runs through those and not the whole trip. Null is all
+  let viewingEntry = $state<number | null>(null)
 
-  // Each entry's photos, in the trip's order, with where they sit in the viewer's list
-  const byEntry = $derived(photosByEntry(data.photos))
-  const photosOf = (entryId: number) => byEntry.get(entryId) ?? []
+  const viewerPhotos = $derived(viewingEntry === null
+    ? data.photos
+    : photosOf(viewingEntry))
 
   // Without scripts the thumbnail is a plain link to the large file. A click with a modifier is someone asking for a new tab, so that stays a link too
-  function view(event: MouseEvent, index: number) {
+  function view(event: MouseEvent, index: number, entryId: number | null = null) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
       return
 
     event.preventDefault()
+    viewingEntry = entryId
     viewing = index
   }
+
+  // Shut, the viewer forgets the entry it was on
+  $effect(() => {
+    if (viewing === null)
+      viewingEntry = null
+  })
 
   // What a pasted link shows: my summary, or failing that the dates and the route
   const blurb = $derived(data.trip.summary ?? [
@@ -655,7 +700,7 @@
                 <Prints
                   photos={pictures}
                   seed={entry.id}
-                  onopen={(event, index) => view(event, pictures[index].index)}
+                  onopen={(event, index) => view(event, index, entry.id)}
                 />
               {/if}
               <Stamp tone="sepia" size="small" tilt={4} postmark={mark.postmark} edge={mark.edge}>
@@ -933,28 +978,47 @@
   {#if data.photos.length}
     <section class="gallery">
       <h2>{t('trip.photos')}</h2>
-      <div class="photos" class:short style:--track={short
-        ? `${track}px`
-        : undefined} {@attach countColumns}>
-        {#each shownPhotos as photo, index (photo.id)}
-          {@const size = thumbSize(photo)}
-          <figure title={photo.stopName ?? undefined} class:held={data.owner && photo.visibility}>
-            <a href={photoUrl(photo.id, 'large')} onclick={event => view(event, index)}>
-              <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width={size.width} height={size.height} />
-            </a>
-            {#if photo.caption}
-              <figcaption>{photo.caption}</figcaption>
-            {/if}
-            {#if data.owner}
-              <!-- A disc in the corner for who sees it, opening onto the three choices. Saves as soon as one's picked -->
-              <form method="POST" action="?/photoVisibility" class="seen" use:enhance={() => async ({ update }) => update({ reset: false })}>
-                <input type="hidden" name="id" value={photo.id} />
-                <VisibilityMenu value={photo.visibility ?? null} />
-              </form>
-            {/if}
-          </figure>
+
+      {#snippet print(photo: (typeof data.photos)[number], index: number)}
+        {@const size = thumbSize(photo)}
+        <figure title={photo.stopName ?? undefined} class:held={data.owner && photo.visibility}>
+          <a href={photoUrl(photo.id, 'large')} onclick={event => view(event, index)}>
+            <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width={size.width} height={size.height} />
+          </a>
+          {#if photo.caption}
+            <figcaption>{photo.caption}</figcaption>
+          {/if}
+          {#if data.owner}
+            <!-- A disc in the corner for who sees it, opening onto the three choices. Saves as soon as one's picked -->
+            <form method="POST" action="?/photoVisibility" class="seen" use:enhance={() => async ({ update }) => update({ reset: false })}>
+              <input type="hidden" name="id" value={photo.id} />
+              <VisibilityMenu value={photo.visibility ?? null} />
+            </form>
+          {/if}
+        </figure>
+      {/snippet}
+
+      {#if grouped}
+        {#each galleryGroups as group (group.key)}
+          {@const few = group.photos.length < columns}
+          <h3 class="group">{group.title}</h3>
+          <div class="photos" class:short={few} style:--track={few
+            ? `${track}px`
+            : undefined} {@attach countColumns}>
+            {#each group.photos as photo (photo.id)}
+              {@render print(photo, photo.index)}
+            {/each}
+          </div>
         {/each}
-      </div>
+      {:else}
+        <div class="photos" class:short style:--track={short
+          ? `${track}px`
+          : undefined} {@attach countColumns}>
+          {#each shownPhotos as photo, index (photo.id)}
+            {@render print(photo, index)}
+          {/each}
+        </div>
+      {/if}
       {#if data.photos.length > columns * ROWS}
         <button type="button" class="all-photos" aria-expanded={allPhotos} onclick={() => allPhotos = !allPhotos}>
           {allPhotos
@@ -966,7 +1030,7 @@
       {/if}
     </section>
 
-    <PhotoViewer photos={data.photos} bind:index={viewing} owner={data.owner} stops={data.stops} entries={data.entries} />
+    <PhotoViewer photos={viewerPhotos} bind:index={viewing} owner={data.owner} stops={data.stops} entries={data.entries} />
   {/if}
 </main>
 
@@ -1564,6 +1628,15 @@
     right: 0.85rem;
     width: 1.9rem;
     height: 1.9rem;
+  }
+
+  .group {
+    margin: 1.75rem 0 0.75rem;
+    color: var(--sepia);
+    font-family: var(--font-type);
+    font-size: 0.85rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
   }
 
   .all-photos {

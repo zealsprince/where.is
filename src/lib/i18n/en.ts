@@ -92,6 +92,7 @@ export const en = {
     photos: 'Photos',
     allPhotos: 'Show all {count} photos',
     fewerPhotos: 'Show fewer photos',
+    otherPhotos: 'Other photos',
     checkIns: 'Check-ins',
     checkInsIntro: 'Places I checked in from while I was there, each one a star on the map.',
     dayTripHint: 'A day out from this stop and back by evening',

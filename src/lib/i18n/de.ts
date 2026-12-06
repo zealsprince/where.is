@@ -94,6 +94,7 @@ export const de: Messages = {
     photos: 'Fotos',
     allPhotos: 'Alle {count} Fotos zeigen',
     fewerPhotos: 'Weniger Fotos zeigen',
+    otherPhotos: 'Weitere Fotos',
     checkIns: 'Check-ins',
     checkInsIntro: 'Orte, von denen aus ich mich gemeldet habe, als ich dort war. Jeder ist ein Stern auf der Karte.',
     dayTripHint: 'Ein Tag unterwegs von dieser Station aus, abends zurück',
