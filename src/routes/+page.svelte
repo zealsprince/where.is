@@ -10,7 +10,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { onMount, tick } from 'svelte'
-  import { MediaQuery, SvelteSet } from 'svelte/reactivity'
+  import { MediaQuery } from 'svelte/reactivity'
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
   import Passport from '#lib/components/Passport.svelte'
@@ -177,85 +177,14 @@
   let drawer = $state<HTMLElement>()
   let body = $state<HTMLElement>()
 
-  // The cards on screen bring their trips forward on the map and the rest step back the further down the list they
-  // are. A card I point at or tab to has the map to itself until I leave it
-  const onScreen = new SvelteSet<number>()
+  // A card I point at or tab to has the map to itself until I leave it. Otherwise a trip under way does
   let hovered = $state<number | null>(null)
-  let watcher = $state.raw<IntersectionObserver>()
-  // On a narrow screen the map stays pinned under the header while the list scrolls up beneath it
-  let chart = $state<HTMLElement>()
-  let chartHeight = $state(0)
-
-  $effect(() => {
-    // The drawer scrolls on its own when it's wide, the whole page does when it isn't
-    const root = wide.current
-      ? body
-      : null
-    if (root === undefined)
-      return
-
-    // A card that's slid under the pinned map isn't one I can see, so on a narrow screen only what's below it counts.
-    // With a trip open the map isn't pinned
-    const pinned = !wide.current && !selected && chart
-      ? Number.parseFloat(getComputedStyle(chart).top) + chartHeight
-      : 0
-
-    const next = new IntersectionObserver((entries) => {
-      for (const { target, isIntersecting } of entries) {
-        const id = Number((target as HTMLElement).dataset.trip)
-        if (isIntersecting)
-          onScreen.add(id)
-        else
-          onScreen.delete(id)
-      }
-    }, { root, rootMargin: `-${pinned || 0}px 0px 0px 0px`, threshold: 0.5 })
-    watcher = next
-
-    return () => {
-      next.disconnect()
-      onScreen.clear()
-    }
-  })
-
-  function watched(id: number): Attachment<HTMLElement> {
-    return (node) => {
-      const observer = watcher
-      if (!observer)
-        return
-
-      node.dataset.trip = String(id)
-      observer.observe(node)
-      return () => {
-        observer.unobserve(node)
-        onScreen.delete(id)
-      }
-    }
-  }
-
-  // On a phone no trip card is in view at the top of the page or down past the list, and with none every trip would
-  // show in full. There the cards I last scrolled past keep the map, or before any, the first card in the list, the way
-  // the top of the sidebar does on a wide screen
-  let lastSeen = $state<number[]>([])
-
-  $effect(() => {
-    if (onScreen.size)
-      lastSeen = [...onScreen]
-  })
-
-  const inView = $derived.by(() => {
-    if (onScreen.size || wide.current || !groups.length)
-      return [...onScreen]
-
-    const kept = lastSeen.filter(id => shown.some(trip => trip.id === id))
-    return kept.length
-      ? kept
-      : [groups[0].trips[0].id]
-  })
+  const underway = $derived(trips.find(trip => trip.phase === 'now'))
 
   const emphasis = $derived(withHidden(tripStrengths({
     order: shown.map(trip => trip.id),
     hover: hovered,
-    inView,
+    underway: underway?.id ?? null,
   }), trips.filter(trip => !shown.includes(trip)).map(trip => trip.id)))
   let drawerWidth = $state(0)
   // The card a pin pointed at, lit up for a moment
@@ -394,9 +323,6 @@
     return deserialize(await response.text())
   }
 
-  // A check-in during a trip belongs to it, as on the admin page
-  const underway = $derived(trips.find(trip => trip.phase === 'now'))
-
   // Each names its place off the map on the server. A new trip opens in admin to be filled in, the other two stay here
   async function fromMenu(kind: 'startTrip' | 'addStop' | 'someday') {
     if (!menu)
@@ -474,7 +400,7 @@
 <main class="atlas" class:folded={!open} class:reading={Boolean(selected)}>
   <h1 class="visually-hidden">{t('home.tagline')}</h1>
 
-  <div class="chart" bind:this={chart} bind:offsetHeight={chartHeight}>
+  <div class="chart">
     <TripMap
       class="spread"
       stops={pins}
@@ -919,7 +845,6 @@
                   onpointerleave={() => hovered = null}
                   onfocus={() => hovered = trip.id}
                   onblur={() => hovered = null}
-                  {@attach watched(trip.id)}
                 >
                   <h3>
                     <span class="pin" style:--trip={trip.look.color} aria-hidden="true"></span>{trip.title}
