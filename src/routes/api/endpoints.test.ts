@@ -91,7 +91,7 @@ async function read(response: Response) {
 }
 
 describe('legs', () => {
-  it('routes a leg by road along the roads, and drops the path once it goes by train', async () => {
+  it('routes a leg by road along the roads, and drops the path once it goes by ship', async () => {
     await call(trip.PUT, { slug: 'north' }, { title: 'North', startDate: '2026-05-01', notify: false })
     const ends = {
       segment: 'out',
@@ -117,8 +117,8 @@ describe('legs', () => {
 
     const patched = await read(await call(leg.PATCH, {
       id: String(created.body.id),
-    }, { mode: 'train' }))
-    expect(patched.body).toMatchObject({ mode: 'train', path: null })
+    }, { mode: 'ship' }))
+    expect(patched.body).toMatchObject({ mode: 'ship', path: null })
   })
 })
 

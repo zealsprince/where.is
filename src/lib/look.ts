@@ -43,11 +43,12 @@ export type Mode = typeof MODES[number]
 
 export const isMode = (value: unknown): value is Mode => MODES.includes(value as Mode)
 
-// The ways the routing service can follow, and how it follows each: roads by car, trails on foot. The rest draw
-// straight between their stations
+// The ways a routing service can follow, and how it follows each: roads by car and trails on foot through
+// OpenRouteService, track by rail through OpenRailRouting. The rest draw straight between their ends
 export const PROFILES = {
   road: 'driving-car',
   hike: 'foot-hiking',
+  train: 'rail',
 } as const satisfies Partial<Record<Mode, string>>
 
 export type Profile = typeof PROFILES[keyof typeof PROFILES]

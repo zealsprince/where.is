@@ -19,7 +19,13 @@ export interface RouteOptions {
 // The way through the points in order, or null without a key or on any failure, so a leg draws straight instead. One
 // request per saved leg, well inside the free plan's daily allowance
 export async function route(points: readonly LngLat[], { fetchFn = fetch, key = ORS_API_KEY, profile = 'driving-car' }: RouteOptions = {}): Promise<LngLat[] | null> {
-  if (!key || points.length < 2 || points.length > MAX_WAYPOINTS)
+  if (points.length < 2 || points.length > MAX_WAYPOINTS)
+    return null
+
+  if (profile === 'rail')
+    return rail(points, fetchFn)
+
+  if (!key)
     return null
 
   try {
@@ -60,4 +66,40 @@ function isLngLat(value: unknown): value is LngLat {
     && value.length >= 2
     && Number.isFinite(value[0])
     && Number.isFinite(value[1])
+}
+
+// Geofabrik's public OpenRailRouting, GraphHopper over the railway lines in OSM. It needs no key and publishes no limits,
+// so it gets one request per saved leg like the roads do. A station that snaps onto a siding can't reach the main line
+// under all_tracks, which non_tgv gets past, so that goes first. It takes lat,lng and answers lng,lat
+const RAIL = 'https://routing.openrailrouting.org/route'
+const RAIL_PROFILES = ['non_tgv', 'all_tracks'] as const
+
+async function rail(points: readonly LngLat[], fetchFn: typeof fetch): Promise<LngLat[] | null> {
+  for (const profile of RAIL_PROFILES) {
+    const query = new URLSearchParams(points.map(([lng, lat]) => ['point', `${lat},${lng}`]))
+    query.set('profile', profile)
+    query.set('points_encoded', 'false')
+
+    try {
+      const response = await fetchFn(`${RAIL}?${query}`, {
+        headers: {
+          'Accept': 'application/json',
+          'User-Agent': 'where.is.zealsprince.com',
+        },
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (!response.ok)
+        continue
+
+      const body = await response.json() as { paths?: { points?: { coordinates?: unknown } }[] }
+      const line = body.paths?.[0]?.points?.coordinates
+      if (Array.isArray(line) && line.length >= 2 && line.every(isLngLat))
+        return simplify(line.map(([lng, lat]) => [lng, lat]))
+    }
+    catch {
+      // Tried again on the next profile, and drawn straight after the last
+    }
+  }
+
+  return null
 }

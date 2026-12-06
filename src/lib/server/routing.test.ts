@@ -29,6 +29,52 @@ function line(coordinates: LngLat[]) {
   }
 }
 
+function track(coordinates: LngLat[]) {
+  return {
+    paths: [
+      {
+        points: { type: 'LineString', coordinates },
+      },
+    ],
+  }
+}
+
+describe('route by rail', () => {
+  it('asks OpenRailRouting along the track through every point, without a key', async () => {
+    const { calls, fetchFn } = stub(track([
+      [19.9476, 50.0677],
+      [20.5, 51.2],
+      [21.0031, 52.2289],
+    ]))
+    const path = await route([
+      [19.9476, 50.0677],
+      [21.0031, 52.2289],
+    ], { fetchFn, key: undefined, profile: 'rail' })
+
+    expect(path).toEqual([
+      [19.9476, 50.0677],
+      [20.5, 51.2],
+      [21.0031, 52.2289],
+    ])
+    const url = new URL(calls[0].url)
+    expect(url.origin + url.pathname).toBe('https://routing.openrailrouting.org/route')
+    expect(url.searchParams.getAll('point')).toEqual(['50.0677,19.9476', '52.2289,21.0031'])
+    expect(url.searchParams.get('profile')).toBe('non_tgv')
+    expect(url.searchParams.get('points_encoded')).toBe('false')
+  })
+
+  it('tries all the tracks when the main lines can\'t connect, then gives up', async () => {
+    const { calls, fetchFn } = stub({ message: 'Connection between locations not found' }, false)
+    const path = await route([
+      [44.8, 41.7],
+      [42.7, 42.27],
+    ], { fetchFn, profile: 'rail' })
+
+    expect(path).toBeNull()
+    expect(calls.map(call => new URL(call.url).searchParams.get('profile'))).toEqual(['non_tgv', 'all_tracks'])
+  })
+})
+
 describe('route', () => {
   it('asks for the trails when I went on foot', async () => {
     const { calls, fetchFn } = stub(line([

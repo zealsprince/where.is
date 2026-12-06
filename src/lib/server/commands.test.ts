@@ -374,7 +374,7 @@ describe('addLegCommand and updateLegCommand', () => {
     toLng: '10.01',
   })
 
-  it('follows the roads on a leg by road and keeps a train straight', async () => {
+  it('follows the roads on a leg by road and keeps a ship straight', async () => {
     const roads = router([
       [8.81, 53.08],
       [9.5, 53.3],
@@ -394,9 +394,20 @@ describe('addLegCommand and updateLegCommand', () => {
       [10.01, 53.55],
     ])
 
-    const ride = await updateLegCommand(db, drive.id, { ...placed, mode: 'train' }, roads)
+    const sail = await updateLegCommand(db, drive.id, { ...placed, mode: 'ship' }, roads)
     expect(roads.calls).toHaveLength(1)
-    expect(ride?.path).toBeNull()
+    expect(sail?.path).toBeNull()
+  })
+
+  it('follows the track on a leg by train', async () => {
+    const tracks = router([
+      [8.81, 53.08],
+      [10.01, 53.55],
+    ])
+    const ride = await addLegCommand(db, tripId, { ...placed, mode: 'train' }, tracks)
+
+    expect(tracks.profiles).toEqual(['rail'])
+    expect(ride.path).toHaveLength(2)
   })
 
   it('follows the trails on a leg on foot', async () => {
