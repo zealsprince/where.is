@@ -552,11 +552,11 @@
               </div>
               {#if !allSomeday && somedayCountries.length}
                 <!-- Folded, a glance at where the places are -->
-                <p class="glance">
-                  {#each somedayCountries as country, index (country)}
-                    <span>{country}<Flag {country} /></span>{#if index < somedayCountries.length - 1}, {/if}
+                <ul class="glance plain-list">
+                  {#each somedayCountries as country (country)}
+                    <li><Flag {country} />{country}</li>
                   {/each}
-                </p>
+                </ul>
               {/if}
               {#if allSomeday}
               <p class="intro">{t('someday.intro')}</p>
@@ -1559,13 +1559,42 @@
     color: var(--sepia);
   }
 
-  // One line of countries, cut off at the edge
+  // One row of little country tags, fading out at the edge when there are more than fit
   .glance {
+    display: flex;
+    gap: 0.45rem;
     margin: 0 0 1rem;
+    padding: 0.2rem 0.1rem;
     overflow: hidden;
-    color: var(--sepia);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    mask-image: linear-gradient(to right, #000 85%, transparent);
+
+    li {
+      display: inline-flex;
+      flex: none;
+      gap: 0.35rem;
+      align-items: center;
+      padding: 0.15rem 0.5rem;
+      border: 1px dashed color-mix(in srgb, var(--sepia) 60%, transparent);
+      border-radius: var(--radius);
+      background: var(--paper-light);
+      color: var(--sepia);
+      font-family: var(--font-type);
+      font-size: 0.78rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      rotate: -1deg;
+
+      &:nth-child(even) {
+        rotate: 1deg;
+      }
+
+      // First in the tag, so without the gap it keeps after a word
+      :global(.flag) {
+        height: 0.8em;
+        margin-left: 0;
+      }
+    }
   }
 
   .tickets {
