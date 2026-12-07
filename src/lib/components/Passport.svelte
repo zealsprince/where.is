@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { SubmitFunction } from '$app/forms'
   import type { ResolvedPathname } from '$app/types'
   import type { CountryVisit } from '#lib/passport.ts'
   import { enhance } from '$app/forms'
@@ -7,6 +8,7 @@
   import Stamp from '#lib/components/Stamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { inkColor } from '#lib/look.ts'
+  import { failureText, toast } from '#lib/toast.svelte.ts'
 
   interface Field {
     label: string
@@ -49,7 +51,27 @@
   }
 
   const { holder, fields, code, role, countries, tripCount, href, level = 2, stay = false, compact = false, photo = null, editable = false, photoError = null, class: className = '' }: Props = $props()
+
   const { t } = useI18n()
+
+  // Said in a toast either way. A thrown error, like a photo too big to send, would otherwise swap the page for the
+  // error screen
+  const keepPhoto: SubmitFunction = ({ action }) => async ({ result, update }) => {
+    if (result.type === 'error') {
+      toast(failureText(result, t), 'error')
+      return
+    }
+
+    await update({ reset: false })
+    if (result.type === 'success') {
+      toast(action.search.includes('dropPortrait')
+        ? t('passport.photo.removed')
+        : t('passport.photo.saved'))
+    }
+    else {
+      toast(failureText(result, t), 'error')
+    }
+  }
 
   const tilts = [-6, 4, -2, 7, -4, 3]
 
@@ -88,7 +110,7 @@
 
       {#if editable}
         <!-- Picking a file sends it straight away. The page's own actions take it, so this only works on the home page -->
-        <form class="portrait-form" method="POST" action="?/portrait" enctype="multipart/form-data" use:enhance={() => async ({ update }) => update({ reset: false })}>
+        <form class="portrait-form" method="POST" action="?/portrait" enctype="multipart/form-data" use:enhance={keepPhoto}>
           <label class="portrait editable" title={t('passport.photo.change')}>
             {@render face()}
             <input class="visually-hidden" type="file" name="portrait" accept="image/jpeg,image/png,image/webp" onchange={event => event.currentTarget.form?.requestSubmit()} />

@@ -99,9 +99,9 @@ export const handle: Handle = async ({ event, resolve }) => {
   if (event.locals.viewingAs && !reading && !PREVIEW_WRITES.has(event.route.id ?? ''))
     error(403, createT(locale)('errors.previewOnly'))
 
-  // Photo uploads are why the site takes large bodies at all, and those come through admin or the API. Both gates
-  // have turned everyone but me away by now, so whatever else carries a body is a short form
-  const capped = !reading && !event.route.id?.startsWith('/admin')
+  // Photo uploads are why the site takes large bodies at all, and only I upload: in admin, on a trip page, my
+  // passport photo. Everyone else only ever sends a short form, so their bodies get the small limit
+  const capped = !reading && event.locals.user?.role !== 'owner'
     ? {
         ...event,
         request: capBody(event.request),

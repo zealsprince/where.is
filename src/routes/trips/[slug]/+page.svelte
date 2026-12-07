@@ -31,6 +31,7 @@
   import { photosByEntry, photoUrl } from '#lib/photos.ts'
   import { POSTCARDS } from '#lib/postcards.ts'
   import { StretchDraft } from '#lib/stretch.svelte.ts'
+  import { failureText, toast } from '#lib/toast.svelte.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange } = useI18n()
@@ -91,6 +92,13 @@
   const upload = (stopId: number): SubmitFunction => () => {
     uploading = true
     return async ({ result, update }) => {
+      // A thrown error would swap the page for the error screen and lose the form, so it's a toast instead
+      if (result.type === 'error') {
+        uploading = false
+        toast(failureText(result, t), 'error')
+        return
+      }
+
       await update({ reset: false })
       uploading = false
       if (result.type !== 'success')
@@ -98,6 +106,11 @@
 
       const { added = 0, failures = [] } = (result.data ?? {}) as { added?: number, failures?: { name: string, error: string }[] }
       uploaded = { stopId, added, failures }
+      if (added) {
+        toast(t('trip.photosAdded', {
+          count: String(added),
+        }))
+      }
       if (!failures.length)
         addingPhotos = null
     }

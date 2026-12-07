@@ -7,6 +7,7 @@
   import favicon from '#lib/assets/favicon.svg?no-inline'
   import Mark from '#lib/components/postal/Mark.svelte'
   import ReaderPassport from '#lib/components/ReaderPassport.svelte'
+  import Toasts from '#lib/components/Toasts.svelte'
   import { setI18n } from '#lib/i18n/context.ts'
   import { loginPath } from '#lib/next.ts'
   import { PAGE_COLORS, rememberTheme } from '#lib/theme.ts'
@@ -183,6 +184,8 @@
   : undefined}>
   {@render children()}
 </div>
+
+<Toasts />
 
 <!-- A click that lands on the dialog and not on something inside it is a click on the table around the passport -->
 <dialog class="sheet" bind:this={sheet} aria-label={t('passport.title')} onclose={putAway} onclick={event => event.target === sheet && putAway()}>

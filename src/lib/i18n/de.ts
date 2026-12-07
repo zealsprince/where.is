@@ -209,6 +209,8 @@ export const de: Messages = {
     photo: {
       change: 'Mein Foto ändern',
       remove: 'Mein Foto entfernen',
+      saved: 'Dein Foto ist drin.',
+      removed: 'Dein Foto ist raus.',
     },
     email: 'E-Mail',
     name: 'Name',
@@ -540,6 +542,9 @@ export const de: Messages = {
       deny: 'Ablehnen',
     },
   },
+  toast: {
+    dismiss: 'Schließen',
+  },
   errors: {
     notFound: 'Nicht gefunden',
     forbidden: 'Nur ich kann diese Reise ändern.',
@@ -571,6 +576,8 @@ export const de: Messages = {
     photoType: 'Nur JPEG, PNG oder WebP, also kein HEIC.',
     photoTooLarge: 'Das ist größer als 25 MB.',
     photoFailed: 'Das Bild konnte ich nicht verarbeiten.',
+    tooLarge: 'Das war zu viel auf einmal.',
+    failed: 'Das hat nicht geklappt. Versuch es gleich noch mal.',
     photoNotFound: 'Dieses Foto hab ich nicht gefunden.',
     placeRequired: 'Da fehlt noch ein Ort.',
     pinNeedsCoordinates: 'Ein Pin braucht Koordinaten. Den Ort hab ich nicht gefunden, also trag sie selbst ein.',

@@ -108,13 +108,15 @@ describe('the size of a form', () => {
     expect(resolve).toHaveBeenCalledOnce()
   })
 
-  it('leaves my own uploads in admin alone', async () => {
-    const mine = {
-      session: createSession(db, owner.id),
-    }
-    const { resolve } = await call(post('/admin/trips/[id]', mine, 10 * 1024 * 1024))
+  it('leaves my own uploads alone, in admin, on a trip and for my passport photo', async () => {
+    for (const route of ['/admin/trips/[id]', '/trips/[slug]', '/']) {
+      const mine = {
+        session: createSession(db, owner.id),
+      }
+      const { resolve } = await call(post(route, mine, 10 * 1024 * 1024))
 
-    expect(resolve).toHaveBeenCalledOnce()
+      expect(resolve).toHaveBeenCalledOnce()
+    }
   })
 
   it('sends every page out with framing switched off', async () => {

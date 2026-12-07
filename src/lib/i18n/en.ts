@@ -207,6 +207,8 @@ export const en = {
     photo: {
       change: 'Change my photo',
       remove: 'Take my photo out',
+      saved: 'Your photo is in.',
+      removed: 'Your photo is out.',
     },
     email: 'Email',
     name: 'Name',
@@ -538,6 +540,9 @@ export const en = {
       deny: 'Deny',
     },
   },
+  toast: {
+    dismiss: 'Dismiss',
+  },
   errors: {
     notFound: 'Not Found',
     forbidden: 'Only I can change this trip.',
@@ -569,6 +574,8 @@ export const en = {
     photoType: 'JPEG, PNG or WebP only, so no HEIC.',
     photoTooLarge: 'That\'s over 25 MB.',
     photoFailed: 'I couldn\'t process that image.',
+    tooLarge: 'That was too much to send at once.',
+    failed: 'That didn\'t go through. Try again in a moment.',
     photoNotFound: 'I couldn\'t find that photo.',
     placeRequired: 'It needs a place.',
     pinNeedsCoordinates: 'A pin needs coordinates. I couldn\'t find that place, so add them by hand.',
