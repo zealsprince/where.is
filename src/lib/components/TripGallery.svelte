@@ -23,8 +23,9 @@
     owner: boolean
     // The trip's ink, for the string the prints hang on
     color?: string
-    // A click on a print, for the page to open the viewer at that photo
-    onview: (event: MouseEvent, index: number) => void
+    // A click on a print, for the page to open the viewer at that photo. It gets the photo ids in the order the wall
+    // shows them and where the clicked one is in that, so the viewer steps through them the way they hang
+    onview: (event: MouseEvent, index: number, order: number[]) => void
   }
 
   const { photos, entries, owner, color, onview }: Props = $props()
@@ -73,13 +74,13 @@
   const everyPrint = $derived(grouped
     ? galleryGroups.flatMap((group, run) => group.photos.map((photo, at) => ({
         photo,
-        index: photo.index,
         run,
         title: at === 0
           ? group.title
           : null,
       })))
-    : photos.map((photo, index) => ({ photo, index, run: 0, title: null })))
+    : photos.map(photo => ({ photo, run: 0, title: null })))
+  const wallOrder = $derived(everyPrint.map(({ photo }) => photo.id))
   const prints = $derived(allPhotos
     ? everyPrint
     : everyPrint.slice(0, columns * ROWS))
@@ -123,7 +124,7 @@
 <section class="gallery">
   <h2>{t('trip.photos')}</h2>
 
-  {#snippet print(photo: (typeof photos)[number], index: number, at: number, run: string | null)}
+  {#snippet print(photo: Shot, at: number, run: string | null)}
     {@const size = thumbSize(photo)}
     {@const hang = wallPrint(photo.id)}
     <!-- The print turns around the point it hangs from, where the string meets it -->
@@ -132,7 +133,7 @@
       {#if run !== null}
         <span class="run" title={run}>{run}</span>
       {/if}
-      <a href={photoUrl(photo.id, 'large')} onclick={event => onview(event, index)}>
+      <a href={photoUrl(photo.id, 'large')} onclick={event => onview(event, at, wallOrder)}>
         <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width={size.width} height={size.height} />
       </a>
       {#if photo.caption}
@@ -155,8 +156,8 @@
     <div class="photos" class:short class:grouped style:--track={short
       ? `${track}px`
       : undefined} {@attach countColumns}>
-      {#each prints as { photo, index, title }, at (photo.id)}
-        {@render print(photo, index, at, title)}
+      {#each prints as { photo, title }, at (photo.id)}
+        {@render print(photo, at, title)}
       {/each}
     </div>
   </div>

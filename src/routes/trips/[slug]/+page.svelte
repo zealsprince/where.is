@@ -336,25 +336,36 @@
   let viewing: number | null = $state(null)
   // The entry whose photos the viewer was opened on, so it runs through those and not the whole trip. Null is all
   let viewingEntry = $state<number | null>(null)
+  // Opened from the wall, the photos in the order they hang there, which runs by entry and not the stored order
+  let viewingOrder = $state<number[] | null>(null)
 
-  const viewerPhotos = $derived(viewingEntry === null
-    ? data.photos
-    : photosOf(viewingEntry))
+  const photoById = $derived(new Map(data.photos.map(photo => [photo.id, photo])))
+  const viewerPhotos = $derived.by(() => {
+    if (viewingEntry !== null)
+      return photosOf(viewingEntry)
+
+    return viewingOrder
+      ? viewingOrder.flatMap(id => photoById.get(id) ?? [])
+      : data.photos
+  })
 
   // Without scripts the thumbnail is a plain link to the large file. A click with a modifier is someone asking for a new tab, so that stays a link too
-  function view(event: MouseEvent, index: number, entryId: number | null = null) {
+  function view(event: MouseEvent, index: number, entryId: number | null = null, order: number[] | null = null) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
       return
 
     event.preventDefault()
     viewingEntry = entryId
+    viewingOrder = order
     viewing = index
   }
 
   // Shut, the viewer forgets the entry it was on
   $effect(() => {
-    if (viewing === null)
+    if (viewing === null) {
       viewingEntry = null
+      viewingOrder = null
+    }
   })
 
   // What a pasted link shows: my summary, or failing that the dates and the route
@@ -919,7 +930,7 @@
   </section>
 
   {#if data.photos.length}
-    <TripGallery photos={data.photos} entries={data.entries} owner={data.owner} color={look.color} onview={view} />
+    <TripGallery photos={data.photos} entries={data.entries} owner={data.owner} color={look.color} onview={(event, index, order) => view(event, index, null, order)} />
 
     <PhotoViewer photos={viewerPhotos} bind:index={viewing} owner={data.owner} stops={data.stops} entries={data.entries} />
   {/if}
