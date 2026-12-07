@@ -80,7 +80,6 @@
   const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onstretch, ontrace, onpoint }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
-  const NOW = '★'
 
   // A day trip pin belongs to the trip of the stop it sets out from, and wears its ink
   const bases = $derived(new Map(stops.map(stop => [stop.id, stop])))
@@ -139,8 +138,8 @@
     ...markers.map((marker, index) => ({
       key: `now-${index}`,
       kind: 'now' as const,
-      text: marker.glyph ?? NOW,
-      title: `${marker.title ?? t('map.now')}: ${marker.label}`,
+      text: marker.glyph,
+      title: `${marker.title}: ${marker.label}`,
       label: marker.label,
       lat: marker.lat,
       lng: marker.lng,

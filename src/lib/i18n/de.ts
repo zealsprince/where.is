@@ -195,7 +195,6 @@ export const de: Messages = {
   },
   map: {
     label: 'Karte der Stationen',
-    now: 'Hier war ich zuletzt',
     home: 'Zuhause',
     dayTrip: 'Tagesausflug',
     gestureWindows: 'Halte Strg gedrückt und scroll, um die Karte zu zoomen',

@@ -37,8 +37,8 @@ export interface Marker {
   lat: number
   lng: number
   label: string
-  glyph?: string
-  title?: string
+  glyph: string
+  title: string
 }
 
 // A place I want to go with no trip planned yet, drawn as an empty pin

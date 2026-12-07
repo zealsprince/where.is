@@ -193,7 +193,6 @@ export const en = {
   },
   map: {
     label: 'Map of the stops',
-    now: 'Last seen here',
     home: 'Home',
     dayTrip: 'Day trip',
     gestureWindows: 'Use Ctrl + scroll to zoom the map',
