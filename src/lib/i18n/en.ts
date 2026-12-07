@@ -204,6 +204,10 @@ export const en = {
   },
   passport: {
     title: 'Passport',
+    photo: {
+      change: 'Change my photo',
+      remove: 'Take my photo out',
+    },
     email: 'Email',
     name: 'Name',
     memberSince: 'Member since',

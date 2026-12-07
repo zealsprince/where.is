@@ -336,6 +336,11 @@
       tripCount={trips.length}
       href={countryHref}
       stay
+      photo={data.portrait && `${resolve('/portrait')}?v=${encodeURIComponent(data.portrait)}`}
+      editable={owner}
+      photoError={form?.scope === 'portrait' && 'error' in form
+        ? String(form.error)
+        : null}
     />
   {/snippet}
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ResolvedPathname } from '$app/types'
   import type { CountryVisit } from '#lib/passport.ts'
+  import { enhance } from '$app/forms'
   import Flag from '#lib/components/Flag.svelte'
   import Mark from '#lib/components/postal/Mark.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
@@ -38,10 +39,16 @@
     stay?: boolean
     /** Smaller stamps on a page that scrolls, for a booklet that has to fit where it's put */
     compact?: boolean
+    /** The holder's photo for the frame. Without one the frame holds their initial */
+    photo?: string | null
+    /** Turns the frame into a picker that uploads a new photo, for my own passport on the home page */
+    editable?: boolean
+    /** What went wrong with the last photo I sent */
+    photoError?: string | null
     class?: string
   }
 
-  const { holder, fields, code, role, countries, tripCount, href, level = 2, stay = false, compact = false, class: className = '' }: Props = $props()
+  const { holder, fields, code, role, countries, tripCount, href, level = 2, stay = false, compact = false, photo = null, editable = false, photoError = null, class: className = '' }: Props = $props()
   const { t } = useI18n()
 
   const tilts = [-6, 4, -2, 7, -4, 3]
@@ -71,9 +78,34 @@
     </header>
 
     <div class="holder">
-      <div class="portrait" aria-hidden="true">
-        <span>{holder.slice(0, 1)}</span>
-      </div>
+      {#snippet face()}
+        {#if photo}
+          <img src={photo} alt="" />
+        {:else}
+          <span aria-hidden="true">{holder.slice(0, 1)}</span>
+        {/if}
+      {/snippet}
+
+      {#if editable}
+        <!-- Picking a file sends it straight away. The page's own actions take it, so this only works on the home page -->
+        <form class="portrait-form" method="POST" action="?/portrait" enctype="multipart/form-data" use:enhance={() => async ({ update }) => update({ reset: false })}>
+          <label class="portrait editable" title={t('passport.photo.change')}>
+            {@render face()}
+            <input class="visually-hidden" type="file" name="portrait" accept="image/jpeg,image/png,image/webp" onchange={event => event.currentTarget.form?.requestSubmit()} />
+            <span class="visually-hidden">{t('passport.photo.change')}</span>
+          </label>
+          {#if photo}
+            <button class="drop" type="submit" formaction="?/dropPortrait" formenctype="application/x-www-form-urlencoded" title={t('passport.photo.remove')} aria-label={t('passport.photo.remove')}>×</button>
+          {/if}
+          {#if photoError}
+            <p class="photo-error" role="alert">{photoError}</p>
+          {/if}
+        </form>
+      {:else}
+        <div class="portrait">
+          {@render face()}
+        </div>
+      {/if}
       <dl>
         {#each fields as field (field.label)}
           <div class:span={field.wide}>
@@ -261,6 +293,7 @@
   .portrait {
     display: grid;
     place-items: center;
+    overflow: hidden;
     aspect-ratio: 4 / 5;
     border: 1.5px solid var(--ink-soft);
     border-radius: 3px;
@@ -276,6 +309,53 @@
       line-height: 1;
       text-transform: uppercase;
     }
+
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    &.editable {
+      cursor: pointer;
+
+      &:hover,
+      &:focus-within {
+        outline: 2px dashed var(--stamp);
+        outline-offset: 6px;
+      }
+    }
+  }
+
+  .portrait-form {
+    position: relative;
+    margin: 0;
+  }
+
+  // A small paper disc on the frame's corner
+  .drop {
+    position: absolute;
+    top: -0.6rem;
+    right: -0.6rem;
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--paper-light);
+    color: var(--ink-soft);
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .photo-error {
+    margin: 0.5rem 0 0;
+    color: var(--error, var(--stamp));
+    font-size: 0.8rem;
   }
 
   dl {

@@ -2,7 +2,8 @@ import type { Locale } from '#lib/i18n/index.ts'
 import type { SomedayPin } from '#lib/map/bounds.ts'
 import type { User } from '#lib/server/db/schema.ts'
 import type { Actions, PageServerLoad } from './$types'
-import { error } from '@sveltejs/kit'
+import { Buffer } from 'node:buffer'
+import { error, fail } from '@sveltejs/kit'
 import { and, asc, desc, eq, notInArray } from 'drizzle-orm'
 import { groupBy } from '#lib/group.ts'
 import { createT } from '#lib/i18n/index.ts'
@@ -18,8 +19,11 @@ import { findDestination, visibleDestinations } from '#lib/server/destinations.t
 import { attempt, fields } from '#lib/server/form.ts'
 import { homeOn, listHomes, placedHome } from '#lib/server/homes.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
+import { clearPortrait, portraitStamp, setPortrait } from '#lib/server/portrait.ts'
+import { storage } from '#lib/server/storage/index.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
+import { ValidationError } from '#lib/server/trips.ts'
 import { photoVisibleTo, tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
 import { whereabouts } from '#lib/server/whereabouts.ts'
 import { simplify } from '#lib/simplify.ts'
@@ -195,6 +199,7 @@ export const load: PageServerLoad = ({ locals }) => {
     someday,
     somedayPins,
     somedayFollow: follow,
+    portrait: portraitStamp(db),
     // What this guest has put forward. I have the admin for that, and a visitor has to sign in first
     suggested: locals.user && (follow === 'reader' || follow === 'everything')
       ? suggestionsBy(db, locals.user.id)
@@ -218,9 +223,14 @@ async function visibleDestination(request: Request, user: User, locale: Locale) 
 }
 
 // Where I right-clicked on the map. Mine alone, whatever anyone else posts
-async function ownSpot(request: Request, locals: App.Locals) {
+// Editing from the home page is mine alone. Anyone else gets a 403, whatever they post
+function mine(locals: App.Locals) {
   if (locals.user?.role !== 'owner')
     error(403, createT(locals.locale)('errors.forbidden'))
+}
+
+async function ownSpot(request: Request, locals: App.Locals) {
+  mine(locals)
 
   const form = await request.formData()
   const [lat, lng] = [
@@ -241,6 +251,36 @@ async function ownSpot(request: Request, locals: App.Locals) {
 }
 
 export const actions: Actions = {
+  portrait: async ({ request, locals }) => {
+    mine(locals)
+
+    const file = (await request.formData()).get('portrait')
+    if (!(file instanceof File) || file.size === 0) {
+      return fail(400, {
+        scope: 'portrait',
+        error: createT(locals.locale)('errors.photoFailed'),
+      })
+    }
+
+    try {
+      await setPortrait(db, storage, {
+        buffer: Buffer.from(await file.arrayBuffer()),
+        type: file.type,
+      })
+    }
+    catch (problem) {
+      if (!(problem instanceof ValidationError))
+        throw problem
+      return fail(400, {
+        scope: 'portrait',
+        error: createT(locals.locale)(problem.key),
+      })
+    }
+  },
+  dropPortrait: async ({ locals }) => {
+    mine(locals)
+    await clearPortrait(db, storage)
+  },
   startTrip: async ({ request, locals }) => {
     const { spot } = await ownSpot(request, locals)
     const trip = await startTripHereCommand(db, spot)

@@ -182,6 +182,8 @@ export const users = sqliteTable('users', {
   }),
   // Kept readable, unlike the other tokens: it goes into every postcard, and all it can do is stop them
   unsubscribeToken: text(),
+  // When the owner last set the passport photo, null for none
+  portraitAt: text(),
 }, table => [
   // An index and not a column constraint. SQLite can only add that by rebuilding the table, and dropping users cascades into everything that points at it
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),

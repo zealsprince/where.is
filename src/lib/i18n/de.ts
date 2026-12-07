@@ -206,6 +206,10 @@ export const de: Messages = {
   },
   passport: {
     title: 'Reisepass',
+    photo: {
+      change: 'Mein Foto ändern',
+      remove: 'Mein Foto entfernen',
+    },
     email: 'E-Mail',
     name: 'Name',
     memberSince: 'Dabei seit',
