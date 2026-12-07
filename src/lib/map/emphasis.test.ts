@@ -4,11 +4,10 @@ import { FADED, strengthOf, tripStrengths, withHidden } from './emphasis.ts'
 const order = [1, 2, 3, 4, 5, 6, 7, 8]
 
 describe('tripStrengths', () => {
-  it('shows every trip in full when nothing is under way or picked', () => {
+  it('fades every trip when nothing is under way or picked', () => {
     const strengths = tripStrengths({ order })
 
-    expect(strengths.size).toBe(0)
-    expect(strengthOf(strengths, 3)).toBe(1)
+    expect(order.map(id => strengthOf(strengths, id))).toEqual(order.map(() => FADED))
   })
 
   it('picks out a trip under way, gives a pointed-at card the map over it, and an opened trip over both', () => {

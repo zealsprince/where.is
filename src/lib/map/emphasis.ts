@@ -1,7 +1,8 @@
 // How strongly each trip shows on the map, from 0 to 1. A trip I've opened wins, then a card I'm pointing at, then a
-// trip under way. With none of those every trip shows in full, none picked out over the others
+// trip under way. With none of those every trip stays faded, since all of them in full is too much map to take in
+// and too slow to draw
 
-// What's left of a trip when another one has the map's attention
+// What's left of a trip the map's attention isn't on
 export const FADED = 0.22
 
 // Below this a trip's pins shrink to dots, so only the trips I'm looking at carry numbers
@@ -18,14 +19,12 @@ export type Strengths = ReadonlyMap<number, number>
 
 export function tripStrengths({ order, focus = null, hover = null, underway = null }: EmphasisInput): Strengths {
   const spotlight = focus ?? hover ?? underway
-  return new Map(spotlight === null
-    ? []
-    : order.map(id => [
-        id,
-        id === spotlight
-          ? 1
-          : FADED,
-      ]))
+  return new Map(order.map(id => [
+    id,
+    id === spotlight
+      ? 1
+      : FADED,
+  ]))
 }
 
 // Trips the list has filtered out leave the map: no pins, no string
