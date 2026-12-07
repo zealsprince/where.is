@@ -32,7 +32,7 @@ export function stopNumbers(stops: readonly { id: number, base?: boolean }[]) {
   ]))
 }
 
-// Where I am, drawn in gold on top of the trip pins: a check-in by default, or home with its own glyph and title
+// Where I am, drawn in gold on top of the trip pins, with its own glyph and title
 export interface Marker {
   lat: number
   lng: number

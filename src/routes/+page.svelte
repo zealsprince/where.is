@@ -232,7 +232,7 @@
       drawer?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  // A pin for a stop or a day trip opens its trip. A someday pin and the check-in point at their card in the list
+  // A pin for a stop or a day trip opens its trip. A someday pin and the home pin point at their card in the list
   async function pick(target: PinTarget) {
     if (target.tripId !== undefined) {
       const trip = trips.find(({ id }) => id === target.tripId)

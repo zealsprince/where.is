@@ -58,7 +58,7 @@ export async function geocode(query: string, fetchFn: typeof fetch = fetch): Pro
   }
 }
 
-// The other way round, for a check-in that arrives as bare coordinates. Zoom 10 asks for the town, never the street
+// The other way round, for a spot picked on the map that has coordinates and no name. Zoom 10 asks for the town, never the street
 export async function reverseGeocode(lat: number, lng: number, fetchFn: typeof fetch = fetch): Promise<Named | null> {
   try {
     const found = await ask<{ name?: string, address?: Address }>('reverse', {

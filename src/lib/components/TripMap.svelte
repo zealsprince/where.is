@@ -85,7 +85,7 @@
   // A day trip pin belongs to the trip of the stop it sets out from, and wears its ink
   const bases = $derived(new Map(stops.map(stop => [stop.id, stop])))
 
-  // Someday pins first, then day trips, check-ins last, so the bigger pins sit on top where they crowd
+  // Someday pins first, then day trips, the home pin last, so the bigger pins sit on top where they crowd
   const pins = $derived([
     ...someday.map(place => ({
       key: `someday-${place.id}`,
@@ -811,7 +811,7 @@
 
   const labels = $derived.by(() => {
     const placed: (Rect | undefined)[] = pins.map(() => undefined)
-    // Main stops pick their spots first, then check-ins, day trip pins and someday places
+    // Main stops pick their spots first, then the home pin, day trip pins and someday places
     const order = pins
       .map((pin, index) => ({ pin, index }))
       .filter(({ pin }) => pin.label)

@@ -52,7 +52,7 @@ beforeEach(() => {
   db = createDb(':memory:')
   runMigrations(db)
 
-  // Following everything puts the guest on the list for every trip and ping that isn't private
+  // Following everything puts the guest on the list for every trip that isn't private
   const guest = db.insert(users).values({ email: 'guest@example.com' }).returning().get()
   follow(db, guest.id, null)
 })
