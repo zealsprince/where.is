@@ -8,22 +8,32 @@ export const FADED = 0.22
 // Below this a trip's pins shrink to dots, so only the trips I'm looking at carry numbers
 export const SMALL_BELOW = 0.5
 
+// More trips than this in play and only the newest are drawn. The rest come up when pointed at or picked. A filter
+// that leaves this many or fewer draws them all
+export const MAP_CAP = 10
+
 export interface EmphasisInput {
+  // Newest first, which is the order the cap keeps from
   order: readonly number[]
   focus?: number | null
   hover?: number | null
   underway?: number | null
+  cap?: number
 }
 
 export type Strengths = ReadonlyMap<number, number>
 
-export function tripStrengths({ order, focus = null, hover = null, underway = null }: EmphasisInput): Strengths {
+export function tripStrengths({ order, focus = null, hover = null, underway = null, cap = Infinity }: EmphasisInput): Strengths {
   const spotlight = focus ?? hover ?? underway
-  return new Map(order.map(id => [
+  const capped = order.length > cap
+
+  return new Map(order.map((id, index) => [
     id,
     id === spotlight
       ? 1
-      : FADED,
+      : capped && index >= cap
+        ? 0
+        : FADED,
   ]))
 }
 

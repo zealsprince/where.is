@@ -29,6 +29,28 @@ describe('tripStrengths', () => {
     expect(focused.get(6)).toBe(FADED)
   })
 
+  it('draws only the newest past the cap, and still brings an older one up when pointed at', () => {
+    const many = Array.from({ length: 14 }, (_, at) => at + 1)
+    const capped = tripStrengths({ order: many, cap: 10 })
+    expect(many.map(id => capped.get(id))).toEqual([
+      ...Array.from({ length: 10 }).fill(FADED),
+      0,
+      0,
+      0,
+      0,
+    ])
+
+    const pointed = tripStrengths({ order: many, cap: 10, hover: 13 })
+    expect(pointed.get(13)).toBe(1)
+    expect(pointed.get(14)).toBe(0)
+  })
+
+  it('draws every trip a filter leaves when that\'s within the cap', () => {
+    const few = Array.from({ length: 10 }, (_, at) => at + 1)
+    const strengths = tripStrengths({ order: few, cap: 10 })
+    expect(few.map(id => strengths.get(id))).toEqual(few.map(() => FADED))
+  })
+
   it('takes trips the list filtered out off the map and leaves the rest as they were', () => {
     const strengths = withHidden(tripStrengths({
       order,

@@ -25,7 +25,7 @@
   import { PHASES } from '#lib/itinerary.ts'
   import { tripLook } from '#lib/look.ts'
   import { stopNumbers } from '#lib/map/bounds.ts'
-  import { tripStrengths, withHidden } from '#lib/map/emphasis.ts'
+  import { MAP_CAP, tripStrengths, withHidden } from '#lib/map/emphasis.ts'
   import { stayDays } from '#lib/map/trace.ts'
   import { countryTally } from '#lib/passport.ts'
   import { POSTCARDS } from '#lib/postcards.ts'
@@ -145,10 +145,12 @@
   let hovered = $state<number | null>(null)
   const underway = $derived(trips.find(trip => trip.phase === 'now'))
 
+  // Newest first, so a long list draws its latest trips and the older ones wait to be pointed at
   const emphasis = $derived(withHidden(tripStrengths({
-    order: shown.map(trip => trip.id),
+    order: shown.toSorted((a, b) => b.startDate.localeCompare(a.startDate)).map(trip => trip.id),
     hover: hovered,
     underway: underway?.id ?? null,
+    cap: MAP_CAP,
   }), trips.filter(trip => !shown.includes(trip)).map(trip => trip.id)))
   let drawerWidth = $state(0)
   // The card a pin pointed at, lit up for a moment

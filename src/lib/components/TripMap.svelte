@@ -17,7 +17,7 @@
   import PushPin from '#lib/components/PushPin.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { boundsFor, groupByTrip, stopNumbers } from '#lib/map/bounds.ts'
-  import { SMALL_BELOW, strengthOf, tripStrengths } from '#lib/map/emphasis.ts'
+  import { FADED, SMALL_BELOW, strengthOf, tripStrengths } from '#lib/map/emphasis.ts'
   import { keepMap, takeMap } from '#lib/map/keep.ts'
   import { bendIndex, GRAB, nearestSegment } from '#lib/map/legedit.ts'
   import { threadOverlay } from '#lib/map/overlay.ts'
@@ -191,13 +191,26 @@
     return [(beside - right) / 2, (top - below) / 2]
   }
 
-  // A trip in focus outranks whatever the page asked for
-  const strengths = $derived(focus === null
-    ? emphasis ?? new Map<number, number>()
-    : tripStrengths({
+  // A trip in focus outranks whatever the page asked for. The rest keep what the page gave them, faded at most, so a
+  // trip the page filtered or capped off stays off
+  const strengths = $derived.by((): Strengths => {
+    if (focus === null)
+      return emphasis ?? new Map<number, number>()
+
+    if (!emphasis) {
+      return tripStrengths({
         order: groupByTrip(stops).map(group => group[0].tripId!),
         focus,
-      }))
+      })
+    }
+
+    return new Map([...emphasis].map(([id, strength]) => [
+      id,
+      id === focus
+        ? 1
+        : Math.min(strength, FADED),
+    ]))
+  })
 
   // The gold pin keeps its colour whatever is in focus, it's home and not part of any one trip's line
   const pinStrength = (pin: MapPin, of: Strengths) => pin.kind === 'now'
