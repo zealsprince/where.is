@@ -1,7 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import Tack from '#lib/components/Tack.svelte'
-  import { photoUrl, PILE, pileSpot, scatter } from '#lib/photos.ts'
+  import { photoUrl, PILE, scatter } from '#lib/photos.ts'
 
   interface Shot {
     id: number
@@ -23,7 +22,6 @@
 
   const { photos, seed, total = photos.length, trip, onopen, class: className = '' }: Props = $props()
   const pile = $derived(scatter(seed, photos.length))
-  const spot = $derived(pileSpot(seed))
 </script>
 
 <!-- A few photos dropped on the paper, the rest a click away -->
@@ -43,12 +41,6 @@
       <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" />
       {#if index === 0 && total > PILE}
         <span class="more">+{total - PILE}</span>
-      {/if}
-      {#if index === 0}
-        <!-- Pinned down wherever the pin happened to go in -->
-        <span class="pin" style:left="{spot.x}%" style:top="{spot.y}%" aria-hidden="true">
-          <Tack />
-        </span>
       {/if}
     </a>
   {/each}
@@ -85,11 +77,6 @@
       aspect-ratio: 4 / 3;
       object-fit: cover;
     }
-  }
-
-  .pin {
-    position: absolute;
-    pointer-events: none;
   }
 
   .more {

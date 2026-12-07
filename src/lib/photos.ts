@@ -118,16 +118,6 @@ export function wallPrint(id: number): Print & { pin: number, pinY: number } {
   }
 }
 
-// Where the pin goes into the top print of a journal pile, in percent of its width and height. Away from the edges,
-// in its upper part
-export function pileSpot(seed: number) {
-  const next = random(seed ^ 0x9E3779B9)
-  return {
-    x: 20 + 60 * next(),
-    y: 6 + 24 * next(),
-  }
-}
-
 // A trip's photos gathered under the entries they go with, in the trip's order. index is the photo's place in the
 // whole list, which is what the viewer opens at
 export function photosByEntry<Photo extends { entryId: number | null }>(photos: readonly Photo[]) {

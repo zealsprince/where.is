@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { photosByEntry, PILE, pileSpot, scatter, stackPrint, wallPrint } from './photos.ts'
+import { photosByEntry, PILE, scatter, stackPrint, wallPrint } from './photos.ts'
 
 describe('photosByEntry', () => {
   it('gathers photos under their entries, keeping where each sits in the whole list', () => {
@@ -108,19 +108,5 @@ describe('wallPrint', () => {
 
     expect(swung.length).toBeGreaterThan(40)
     expect(swung.length).toBeLessThan(160)
-  })
-})
-
-describe('pileSpot', () => {
-  it('puts the pin in the upper part of the top print, away from its edges', () => {
-    expect(pileSpot(7)).toEqual(pileSpot(7))
-
-    for (let seed = 1; seed <= 200; seed++) {
-      const { x, y } = pileSpot(seed)
-      expect(x).toBeGreaterThanOrEqual(20)
-      expect(x).toBeLessThanOrEqual(80)
-      expect(y).toBeGreaterThanOrEqual(6)
-      expect(y).toBeLessThanOrEqual(30)
-    }
   })
 })

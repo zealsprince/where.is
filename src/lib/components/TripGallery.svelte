@@ -2,7 +2,6 @@
   import type { Attachment } from 'svelte/attachments'
   import type { Thread } from '#lib/map/threads.ts'
   import { enhance } from '$app/forms'
-  import Tack from '#lib/components/Tack.svelte'
   import VisibilityMenu from '#lib/components/VisibilityMenu.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { strung } from '#lib/map/strung.ts'
@@ -22,7 +21,7 @@
     photos: readonly Shot[]
     entries: readonly { id: number, title: string | null, date: string }[]
     owner: boolean
-    // The trip's ink, for the string between the pins
+    // The trip's ink, for the string the prints hang on
     color?: string
     // A click on a print, for the page to open the viewer at that photo
     onview: (event: MouseEvent, index: number) => void
@@ -85,8 +84,8 @@
     ? everyPrint
     : everyPrint.slice(0, columns * ROWS))
 
-  // A string from pin to pin along each row of a run. It stops at the end of a row, so it never cuts across the
-  // photos below. An end's lat is the print's place in the grid, which is how strung finds its pin
+  // A string from print to print along each row of a run, behind them. It stops at the end of a row, so it never cuts
+  // across the photos below. An end's lat is the print's place in the grid, which is how strung finds where it hangs
   const strings = $derived(prints.flatMap((print, at): Thread[] => {
     const next = prints[at + 1]
     const sameRow = Math.floor(at / columns) === Math.floor((at + 1) / columns)
@@ -127,7 +126,7 @@
   {#snippet print(photo: (typeof photos)[number], index: number, at: number, run: string | null)}
     {@const size = thumbSize(photo)}
     {@const hang = wallPrint(photo.id)}
-    <!-- The print turns around its pin, which sits beside it so it stays on top of the print and the string -->
+    <!-- The print turns around the point it hangs from, where the string meets it -->
     <div class="hang" style:--pin-x="{hang.pin}%" style:--pin-y="{hang.pinY}rem" style:--x="{hang.x}rem" style:--y="{hang.y}rem" style:--lean="{hang.rotate}deg">
     <figure title={photo.stopName ?? undefined} class:held={owner && photo.visibility} class:starts={run !== null}>
       {#if run !== null}
@@ -147,9 +146,7 @@
         </form>
       {/if}
     </figure>
-    <span class="tip" data-tip={at} aria-hidden="true">
-      <Tack />
-    </span>
+    <span class="tip" data-tip={at} aria-hidden="true"></span>
     </div>
   {/snippet}
 
@@ -180,7 +177,7 @@
     margin-inline: clamp(0rem, 4vw - 1rem, 2rem);
   }
 
-  // The strings run behind the prints, and the pins go in on top
+  // The strings run behind the prints
   .wall {
     position: relative;
     isolation: isolate;
@@ -276,7 +273,7 @@
     z-index: 5;
   }
 
-  // The needle tip on the print's own pin point, which stays put as the print turns
+  // Where the string meets the print, a point that stays put as the print turns
   .tip {
     position: absolute;
     top: var(--pin-y);
