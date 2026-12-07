@@ -251,6 +251,10 @@
 
   // Someday stays folded to its heading until a reader opens it, so it never pushes the trips down
   let allSomeday = $state(false)
+  // Each country on the list once, in the list's order, for the line under the folded heading
+  const somedayCountries = $derived([
+    ...new Set(data.someday.flatMap(place => place.country ?? [])),
+  ])
 
   // Lights a card in the list up and brings it into view. A place in a folded Someday opens it up first
   async function point(card: string) {
@@ -466,65 +470,6 @@
           </aside>
         {/if}
 
-        {#if theirs}
-          <!-- The anchor brings a guest back here after the form posts and the page reloads -->
-          <aside class="tag ask" id="suggest">
-            <p class="label">{t('someday.heading')}</p>
-            <form method="POST" action="?/suggest#suggest" use:enhance>
-              <label for="suggest-place">{t('someday.ask')}</label>
-              <div class="row">
-                <input id="suggest-place" name="place" required maxlength="80" autocomplete="off" placeholder={t('someday.place')} value={form?.scope === 'suggest' && form.error
-                  ? form.place
-                  : ''} />
-                <button type="submit">{t('someday.suggest')}</button>
-              </div>
-              <label class="with">
-                <input type="checkbox" name="together" />
-                {t('someday.together')}
-              </label>
-            </form>
-
-            {#if form?.scope === 'suggest'}
-              {#if form.error}
-                <p role="alert">{form.error}</p>
-              {:else if form.suggested}
-                <p role="status">{t('someday.suggested')}</p>
-              {/if}
-            {/if}
-
-            {#if theirs.waiting.length || theirs.listed.length}
-              <p class="label yours">{t('someday.yours')}</p>
-              <ul class="hints plain-list">
-                {#each theirs.listed as place, index (place.id)}
-                  <li>
-                    <a href="#place-{place.id}" title={t('someday.onTheList')} onclick={(event) => {
-                      event.preventDefault()
-                      void point(`place-${place.id}`)
-                    }}>
-                      <Stamp tone="ink" size="small" edge="pill" tilt={index % 2
-                        ? 2
-                        : -2}>{place.name}</Stamp>
-                    </a>
-                  </li>
-                {/each}
-                {#each theirs.waiting as suggestion, index (suggestion.id)}
-                  <li title={t(suggestion.together
-                    ? 'someday.waitingTogether'
-                    : 'someday.waiting')}>
-                    <Stamp tone="sepia" size="small" tilt={index % 2
-                      ? -2
-                      : 2}>{suggestion.place}</Stamp>
-                    <form method="POST" action="?/withdraw#suggest" use:enhance>
-                      <input type="hidden" name="id" value={suggestion.id} />
-                      <button type="submit" class="drop" aria-label={t('someday.withdraw', { place: suggestion.place })} title={t('someday.withdraw', { place: suggestion.place })}>×</button>
-                    </form>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </aside>
-        {/if}
-
         {#if where}
           <!-- The answer to the site's question. No card around it, so it doesn't pass for one of the trips below,
                and every row under the headline is one link to the thing it names -->
@@ -603,6 +548,14 @@
                       })}
                 </button>
               </div>
+              {#if !allSomeday && somedayCountries.length}
+                <!-- Folded, a glance at where the places are -->
+                <p class="glance">
+                  {#each somedayCountries as country, index (country)}
+                    <span>{country}<Flag {country} /></span>{#if index < somedayCountries.length - 1}, {/if}
+                  {/each}
+                </p>
+              {/if}
               {#if allSomeday}
               <p class="intro">{t('someday.intro')}</p>
               <ul class="tickets plain-list" id="someday-places">
@@ -642,6 +595,66 @@
               </ul>
               {/if}
             </section>
+          {/if}
+
+          <!-- A guest's suggestion goes right under the list it would join -->
+          {#if theirs}
+            <!-- The anchor brings a guest back here after the form posts and the page reloads -->
+            <aside class="tag ask" id="suggest">
+              <p class="label">{t('someday.heading')}</p>
+              <form method="POST" action="?/suggest#suggest" use:enhance>
+                <label for="suggest-place">{t('someday.ask')}</label>
+                <div class="row">
+                  <input id="suggest-place" name="place" required maxlength="80" autocomplete="off" placeholder={t('someday.place')} value={form?.scope === 'suggest' && form.error
+                    ? form.place
+                    : ''} />
+                  <button type="submit">{t('someday.suggest')}</button>
+                </div>
+                <label class="with">
+                  <input type="checkbox" name="together" />
+                  {t('someday.together')}
+                </label>
+              </form>
+
+              {#if form?.scope === 'suggest'}
+                {#if form.error}
+                  <p role="alert">{form.error}</p>
+                {:else if form.suggested}
+                  <p role="status">{t('someday.suggested')}</p>
+                {/if}
+              {/if}
+
+              {#if theirs.waiting.length || theirs.listed.length}
+                <p class="label yours">{t('someday.yours')}</p>
+                <ul class="hints plain-list">
+                  {#each theirs.listed as place, index (place.id)}
+                    <li>
+                      <a href="#place-{place.id}" title={t('someday.onTheList')} onclick={(event) => {
+                        event.preventDefault()
+                        void point(`place-${place.id}`)
+                      }}>
+                        <Stamp tone="ink" size="small" edge="pill" tilt={index % 2
+                          ? 2
+                          : -2}>{place.name}</Stamp>
+                      </a>
+                    </li>
+                  {/each}
+                  {#each theirs.waiting as suggestion, index (suggestion.id)}
+                    <li title={t(suggestion.together
+                      ? 'someday.waitingTogether'
+                      : 'someday.waiting')}>
+                      <Stamp tone="sepia" size="small" tilt={index % 2
+                        ? -2
+                        : 2}>{suggestion.place}</Stamp>
+                      <form method="POST" action="?/withdraw#suggest" use:enhance>
+                        <input type="hidden" name="id" value={suggestion.id} />
+                        <button type="submit" class="drop" aria-label={t('someday.withdraw', { place: suggestion.place })} title={t('someday.withdraw', { place: suggestion.place })}>×</button>
+                      </form>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </aside>
           {/if}
         {/snippet}
 
@@ -1542,6 +1555,15 @@
   .intro {
     margin: 0 0 1rem;
     color: var(--sepia);
+  }
+
+  // One line of countries, cut off at the edge
+  .glance {
+    margin: 0 0 1rem;
+    overflow: hidden;
+    color: var(--sepia);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .tickets {

@@ -174,7 +174,7 @@ export const en = {
   someday: {
     heading: 'Someday',
     intro: 'No dates yet, just places I mean to get to.',
-    all: 'Open the list ({count})',
+    all: 'Show all ({count})',
     fewer: 'Fold away',
     follow: 'Tell me when',
     following: 'You\'ll hear from me',
