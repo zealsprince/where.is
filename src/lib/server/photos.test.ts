@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createDb } from './db/client.ts'
 import { runMigrations } from './db/migrate.ts'
 import { photos, trips } from './db/schema.ts'
-import { addPhoto, assignEntryPhotos, deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photoKey, photosForTrip, processImage, updatePhoto } from './photos.ts'
+import { addPhoto, assignEntryPhotos, deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photoKey, photosForTrip, photoType, processImage, replacePhoto, updatePhoto } from './photos.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { addJournalEntry, addStop, createTrip, deleteJournalEntry, ValidationError } from './trips.ts'
 
@@ -80,11 +80,12 @@ describe('processImage', () => {
     const image = await processImage(await jpeg(3000, 2000))
     expect(image.takenAt).toBe('2026-05-03T14:22:10.000Z')
     // Orientation 6 turns the landscape original upright
-    expect([image.width, image.height]).toEqual([1067, 1600])
+    expect([image.width, image.height]).toEqual([1600, 2400])
+    expect(image.hdr).toBe(false)
 
     const large = await sharp(image.large).metadata()
     expect(large.format).toBe('webp')
-    expect([large.width, large.height]).toEqual([1067, 1600])
+    expect([large.width, large.height]).toEqual([1600, 2400])
     expect(large.exif).toBeUndefined()
     expect(large.orientation).toBeUndefined()
 
@@ -234,6 +235,44 @@ describe('photos', () => {
     await add()
     await deleteTripPhotos(db, storage(), tripId)
     expect(files()).toEqual([])
+  })
+
+  it('swaps a photo\'s image and keeps everything else about it', async () => {
+    const photo = await add({ caption: 'Porto', visibility: 'guests' })
+    const replaced = await replacePhoto(db, storage(), photo.id, { buffer: await jpeg(3000, 2000), type: 'image/jpeg', name: 'better.jpg' })
+
+    expect(replaced).toMatchObject({
+      id: photo.id,
+      caption: 'Porto',
+      visibility: 'guests',
+      position: photo.position,
+      hdr: false,
+    })
+    // The original had no capture time, so it takes the new image's
+    expect(replaced?.takenAt).toBe('2026-05-03T14:22:10.000Z')
+    expect([replaced?.width, replaced?.height]).toEqual([1600, 2400])
+    expect(files()).toEqual([`${photo.id}-large.webp`, `${photo.id}-thumb.webp`])
+
+    const large = await storage().get(photoKey(photo, 'large'))
+    expect(large).not.toBeNull()
+  })
+
+  it('turns a replacement away for a photo that isn\'t there or a file it can\'t take', async () => {
+    expect(await replacePhoto(db, storage(), 999, { buffer: await png(10), type: 'image/png', name: 'a.png' })).toBeUndefined()
+
+    const photo = await add()
+    const buffer = await png(10)
+    await expectInvalid(() => replacePhoto(db, storage(), photo.id, { buffer, type: 'image/gif', name: 'a.gif' }), 'errors.photoType')
+  })
+
+  it('keeps an HDR large image as a JPEG and everything else as WebP', () => {
+    const photo = { id: 7, tripId: 3 }
+
+    expect(photoKey({ ...photo, hdr: true }, 'large')).toBe('photos/3/7-large.jpg')
+    expect(photoType({ ...photo, hdr: true }, 'large')).toBe('image/jpeg')
+    expect(photoKey({ ...photo, hdr: true }, 'thumb')).toBe('photos/3/7-thumb.webp')
+    expect(photoKey(photo, 'large')).toBe('photos/3/7-large.webp')
+    expect(photoType(photo, 'large')).toBe('image/webp')
   })
 
   it('serves local files by photo route', async () => {

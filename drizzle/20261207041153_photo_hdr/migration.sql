@@ -1,0 +1,1 @@
+ALTER TABLE `photos` ADD `hdr` integer DEFAULT false NOT NULL;
