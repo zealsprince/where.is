@@ -56,6 +56,7 @@ export const load: PageServerLoad = ({ locals }) => {
     departOn: stops.departOn,
     arrivedBy: stops.arrivedBy,
     base: stops.base,
+    stopover: stops.stopover,
   })
     .from(stops)
     .innerJoin(trips, eq(trips.id, stops.tripId))

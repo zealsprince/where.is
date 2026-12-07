@@ -1,0 +1,1 @@
+ALTER TABLE `stops` ADD `stopover` integer DEFAULT false NOT NULL;

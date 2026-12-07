@@ -129,7 +129,7 @@
   // A base has no number, so the stops count up past it
   const numbers = $derived(stopNumbers(data.stops))
 
-  const pins = $derived(data.stops.flatMap(({ id, name, lat, lng, position, arrivedBy, base }): Pin[] =>
+  const pins = $derived(data.stops.flatMap(({ id, name, lat, lng, position, arrivedBy, base, stopover }): Pin[] =>
     lat !== null && lng !== null
       ? [
           {
@@ -143,6 +143,7 @@
             color: look.color,
             mode: arrivedBy ?? data.trip.mode ?? undefined,
             base,
+            stopover,
             number: numbers.get(id),
           },
         ]
@@ -489,7 +490,7 @@
     </div>
   {/if}
 
-  {#snippet stopFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, arriveOn?: string | null, departOn?: string | null, arrivedBy?: string | null, base?: boolean | null, note?: string | null })}
+  {#snippet stopFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, arriveOn?: string | null, departOn?: string | null, arrivedBy?: string | null, base?: boolean | null, stopover?: boolean | null, note?: string | null })}
     <div class="row">
       <label class="grow">
         {t('admin.trips.fields.name')}
@@ -522,6 +523,10 @@
     <label class="check">
       <input type="checkbox" name="base" checked={values.base === true} />
       {t('admin.trips.fields.base')}
+    </label>
+    <label class="check">
+      <input type="checkbox" name="stopover" checked={values.stopover === true} />
+      {t('admin.trips.fields.stopover')}
     </label>
     <label>
       {t('admin.trips.fields.note')}
@@ -735,9 +740,9 @@
           {#each data.stops as stop, index (stop.id)}
             {@const scope = `stop-${stop.id}`}
             {@const onMap = stop.lat !== null && stop.lng !== null}
-            <li id="stop-{stop.id}" class:lit={lit === stop.id}>
+            <li id="stop-{stop.id}" class:lit={lit === stop.id} class:stopover={stop.stopover}>
               <span class="tip" class:clickable={onMap} data-tip={index} aria-hidden="true" {@attach onMap && pressed(() => locate(stop))}>
-                <PushPin kind={stop.base
+                <PushPin kind={stop.base || stop.stopover
                   ? 'minor'
                   : 'main'} text={String(numbers.get(stop.id) ?? '')} tilt={tiltFor(index)} color={look.color} />
               </span>
@@ -788,6 +793,8 @@
                   </div>
                   {#if stop.base}
                     <p class="base-note">{t('trip.base')}</p>
+                  {:else if stop.stopover}
+                    <p class="base-note">{t('trip.stopover')}</p>
                   {/if}
                   {#if stop.id === data.hereId}
                     <p class="here">{t('trip.here')}</p>
@@ -1309,6 +1316,11 @@
     .taken img {
       opacity: 0.45;
     }
+  }
+
+  // A few hours on the way: the stay's own lines, smaller, so it reads as part of the drive
+  .stopover h3 {
+    font-size: 1rem;
   }
 
   .base-note {

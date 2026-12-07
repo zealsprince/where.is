@@ -37,6 +37,8 @@ export const stops = sqliteTable('stops', {
   arrivedBy: text({ enum: MODES }),
   // Somewhere the trip ran from rather than went to, like the week at my parents' around it. No number on the map
   base: integer({ mode: 'boolean' }).notNull().default(false),
+  // A few hours somewhere on the way between two stays. A small pin with no number, and no card of its own
+  stopover: integer({ mode: 'boolean' }).notNull().default(false),
   note: text(),
 }, table => [
   index('stops_trip_position_idx').on(table.tripId, table.position),

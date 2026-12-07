@@ -68,7 +68,7 @@
     const numbers = stopNumbers(trip.stops)
     const stays = stayDays(trip.stops, trip.endDate)
 
-    return trip.stops.flatMap(({ id, name, lat, lng, position, arrivedBy, base }, index): Pin[] =>
+    return trip.stops.flatMap(({ id, name, lat, lng, position, arrivedBy, base, stopover }, index): Pin[] =>
       lat !== null && lng !== null
         ? [
             {
@@ -81,6 +81,7 @@
               color: trip.look.color,
               mode: arrivedBy ?? trip.mode ?? undefined,
               base,
+              stopover,
               number: numbers.get(id),
               days: stays[index],
             },
@@ -407,7 +408,7 @@
             <ol class="itinerary plain-list">
               {#each trip.stops as stop (stop.id)}
                 <li class:passing={stop.id === passing}>
-                  <span class="pin-number" class:base={stop.base} aria-hidden="true">{stopNumbers(trip.stops).get(stop.id) ?? ''}</span>
+                  <span class="pin-number" class:base={stop.base || stop.stopover} aria-hidden="true">{stopNumbers(trip.stops).get(stop.id) ?? ''}</span>
                   <div>
                     <h3><a href="{resolve('/trips/[slug]', { slug: trip.slug })}#stop-{stop.id}">{stop.name}</a>{#if stop.country && stop.country !== onlyCountry}, {stop.country}<Flag country={stop.country} />{/if}</h3>
                     {#if stop.id === trip.hereId}

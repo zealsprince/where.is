@@ -523,7 +523,7 @@
 
         <li class="stop">
           <span class="marker" aria-hidden="true">
-            <span class="pin-number" class:base={stop.base} style:--stamp={look.color}>{numbers.get(stop.id) ?? ''}</span>
+            <span class="pin-number" class:base={stop.base || stop.stopover} style:--stamp={look.color}>{numbers.get(stop.id) ?? ''}</span>
             <span class="rail"></span>
           </span>
           <div class="body">

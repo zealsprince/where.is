@@ -42,6 +42,7 @@ export interface StopInput {
   departOn?: Field
   arrivedBy?: Field
   base?: Field | boolean
+  stopover?: Field | boolean
   note?: Field
 }
 
@@ -146,6 +147,7 @@ function stopValues(input: StopInput) {
     departOn,
     arrivedBy: choice(input.arrivedBy, MODES, 'errors.invalidMode'),
     base: flag(input.base),
+    stopover: flag(input.stopover),
     note: optional(input.note),
   }
 }

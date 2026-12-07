@@ -17,6 +17,20 @@ describe('stopNumbers', () => {
       [13, null],
     ])
   })
+
+  it('leaves a stopover on the way unnumbered too', () => {
+    const numbers = stopNumbers([
+      { id: 20, base: true },
+      { id: 21, stopover: true },
+      { id: 22 },
+    ])
+
+    expect([...numbers]).toEqual([
+      [20, null],
+      [21, null],
+      [22, 1],
+    ])
+  })
 })
 
 describe('boundsFor', () => {

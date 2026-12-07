@@ -49,6 +49,7 @@ export const STOP_FIELDS = [
   'departOn',
   'arrivedBy',
   'base',
+  'stopover',
   'note',
 ] as const satisfies readonly (keyof StopInput)[]
 export const ENTRY_FIELDS = ['date', 'title', 'stopId', 'body'] as const satisfies readonly (keyof JournalInput)[]
