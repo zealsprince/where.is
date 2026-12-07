@@ -5,14 +5,15 @@
   import type { PinTarget } from '#lib/map/pins.ts'
   import type { TripHome } from '#lib/map/threads.ts'
   import type { PageProps } from './$types'
-  import { deserialize, enhance } from '$app/forms'
-  import { goto, invalidateAll } from '$app/navigation'
+  import { enhance } from '$app/forms'
+  import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { onMount, tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
+  import MapMenu from '#lib/components/MapMenu.svelte'
   import Passport from '#lib/components/Passport.svelte'
   import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
   import Prints from '#lib/components/Prints.svelte'
@@ -301,66 +302,9 @@
 
   const owner = $derived(data.user?.role === 'owner')
   let menu = $state<{ lat: number, lng: number, x: number, y: number } | null>(null)
-  let menuNote = $state<string | null>(null)
-  let menuBusy = $state(false)
 
   function openMenu(at: { lat: number, lng: number, x: number, y: number }) {
     menu = at
-    menuNote = null
-  }
-
-  // A form action, posted the way its own form would post it, and what it said back
-  async function act(action: string, values: Record<string, string>) {
-    const body = new FormData()
-    for (const [name, value] of Object.entries(values))
-      body.set(name, value)
-
-    const response = await fetch(action, {
-      method: 'POST',
-      body,
-      headers: { 'x-sveltekit-action': 'true' },
-    })
-    return deserialize(await response.text())
-  }
-
-  // Each names its place off the map on the server. A new trip opens in admin to be filled in, the other two stay here
-  async function fromMenu(kind: 'startTrip' | 'addStop' | 'someday') {
-    if (!menu)
-      return
-
-    const spot = {
-      lat: menu.lat.toFixed(4),
-      lng: menu.lng.toFixed(4),
-    }
-    menuBusy = true
-    const result = kind === 'someday'
-      ? await act(`${resolve('/admin/someday')}?/create`, { ...spot, name: '', visibility: 'public' })
-      : await act(`?/${kind}`, {
-          ...spot,
-          tripId: String(underway?.id ?? ''),
-        })
-    menuBusy = false
-
-    if (result.type === 'success' && kind === 'startTrip') {
-      menu = null
-      await goto(resolve('/admin/trips/[id]', {
-        id: String(result.data?.tripId),
-      }))
-    }
-    else if (result.type === 'success') {
-      menuNote = kind === 'addStop'
-        ? t('home.menu.stopAdded', {
-            place: String(result.data?.stop ?? ''),
-            trip: String(result.data?.trip ?? ''),
-          })
-        : t('home.menu.added')
-      await invalidateAll()
-    }
-    else {
-      menuNote = result.type === 'failure'
-        ? String(result.data?.error ?? t('home.menu.failed'))
-        : t('home.menu.failed')
-    }
   }
 
   // ── A guest's own someday ──
@@ -383,17 +327,6 @@
 <svelte:head>
   <title>where.is.zealsprince.com</title>
 </svelte:head>
-
-<svelte:window
-  onkeydown={(event) => {
-    if (event.key === 'Escape')
-      menu = null
-  }}
-  onpointerdown={(event) => {
-    if (menu && !(event.target instanceof Element && event.target.closest('.map-menu')))
-      menu = null
-  }}
-/>
 
 <LinkPreview title="where.is.zealsprince.com" description={t('home.tagline')} />
 
@@ -426,18 +359,9 @@
     />
 
     {#if menu}
-      <!-- A small card where I right-clicked, with what I can do at that spot -->
-      <div class="map-menu" role="menu" aria-label={t('home.menu.label')} style:left="{menu.x}px" style:top="{menu.y}px">
-        <p class="spot">{menu.lat.toFixed(4)}, {menu.lng.toFixed(4)}</p>
-        <button type="button" role="menuitem" disabled={menuBusy} onclick={() => fromMenu('startTrip')}>{t('home.menu.startTrip')}</button>
-        {#if underway}
-          <button type="button" role="menuitem" disabled={menuBusy} onclick={() => fromMenu('addStop')}>{t('home.menu.addStop', { trip: underway.title })}</button>
-        {/if}
-        <button type="button" role="menuitem" disabled={menuBusy} onclick={() => fromMenu('someday')}>{t('home.menu.someday')}</button>
-        {#if menuNote}
-          <p class="note" role="status">{menuNote}</p>
-        {/if}
-      </div>
+      {#key menu}
+        <MapMenu at={menu} {underway} onclose={() => menu = null} />
+      {/key}
     {/if}
   </div>
 
@@ -1751,31 +1675,6 @@
 
     p {
       margin: 0;
-    }
-  }
-
-  .map-menu {
-    position: fixed;
-    z-index: 30;
-    display: grid;
-    gap: 0.35rem;
-    min-width: 11rem;
-    padding: 0.6rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--paper-light);
-    box-shadow: 0 6px 18px rgb(0 0 0 / 18%);
-
-    button {
-      text-align: start;
-    }
-
-    .spot,
-    .note {
-      margin: 0;
-      color: var(--ink-soft);
-      font-family: var(--font-type);
-      font-size: 0.75rem;
     }
   }
 
