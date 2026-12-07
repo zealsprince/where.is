@@ -891,7 +891,7 @@
   </section>
 
   {#if data.photos.length}
-    <TripGallery photos={data.photos} entries={data.entries} owner={data.owner} onview={view} />
+    <TripGallery photos={data.photos} entries={data.entries} owner={data.owner} color={look.color} onview={view} />
 
     <PhotoViewer photos={viewerPhotos} bind:index={viewing} owner={data.owner} stops={data.stops} entries={data.entries} />
   {/if}

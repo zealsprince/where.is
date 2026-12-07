@@ -90,6 +90,37 @@ export function stackPrint(id: number, depth: number): Print {
     : { x: side * x * depth, y: y * depth, rotate: side * rotate }
 }
 
+// How a print hangs on the photo wall, from the photo's id: where along its top edge the pin goes, in percent, how far it
+// sits off its spot, in rem, and its lean around that pin. Most hang nearly straight, about one in four swings well
+// to a side
+export function wallPrint(id: number): Print & { pin: number } {
+  const next = random(id)
+  const between = (low: number, high: number) => low + (high - low) * next()
+  const side = next() < 0.5
+    ? -1
+    : 1
+  const swung = next() < 0.25
+
+  return {
+    pin: between(35, 65),
+    x: between(-0.3, 0.3),
+    y: between(0, 0.5),
+    rotate: swung
+      ? side * between(4, 7)
+      : between(-2.5, 2.5),
+  }
+}
+
+// Where the pin goes into the top print of a journal pile, in percent of its width and height. Away from the edges,
+// in its upper part
+export function pileSpot(seed: number) {
+  const next = random(seed ^ 0x9E3779B9)
+  return {
+    x: 20 + 60 * next(),
+    y: 6 + 24 * next(),
+  }
+}
+
 // A trip's photos gathered under the entries they go with, in the trip's order. index is the photo's place in the
 // whole list, which is what the viewer opens at
 export function photosByEntry<Photo extends { entryId: number | null }>(photos: readonly Photo[]) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { photosByEntry, PILE, scatter, stackPrint } from './photos.ts'
+import { photosByEntry, PILE, pileSpot, scatter, stackPrint, wallPrint } from './photos.ts'
 
 describe('photosByEntry', () => {
   it('gathers photos under their entries, keeping where each sits in the whole list', () => {
@@ -79,5 +79,39 @@ describe('stackPrint', () => {
     const shallow = stackPrint(7, 1)
     expect(Math.sign(deep.x)).toBe(Math.sign(shallow.x))
     expect(deep.x).toBeCloseTo(shallow.x * 2)
+  })
+})
+
+describe('wallPrint', () => {
+  it('hangs the same photo the same way every time, from a pin near the middle', () => {
+    expect(wallPrint(42)).toEqual(wallPrint(42))
+
+    for (let id = 1; id <= 200; id++) {
+      const print = wallPrint(id)
+      expect(print.pin).toBeGreaterThanOrEqual(35)
+      expect(print.pin).toBeLessThanOrEqual(65)
+      expect(Math.abs(print.rotate)).toBeLessThanOrEqual(7)
+    }
+  })
+
+  it('swings some prints well to a side and leaves most nearly straight', () => {
+    const swung = Array.from({ length: 400 }, (_, id) => wallPrint(id + 1)).filter(print => Math.abs(print.rotate) > 3)
+
+    expect(swung.length).toBeGreaterThan(40)
+    expect(swung.length).toBeLessThan(160)
+  })
+})
+
+describe('pileSpot', () => {
+  it('puts the pin in the upper part of the top print, away from its edges', () => {
+    expect(pileSpot(7)).toEqual(pileSpot(7))
+
+    for (let seed = 1; seed <= 200; seed++) {
+      const { x, y } = pileSpot(seed)
+      expect(x).toBeGreaterThanOrEqual(20)
+      expect(x).toBeLessThanOrEqual(80)
+      expect(y).toBeGreaterThanOrEqual(6)
+      expect(y).toBeLessThanOrEqual(30)
+    }
   })
 })
