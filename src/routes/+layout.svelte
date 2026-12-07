@@ -5,6 +5,7 @@
   import { asset, resolve } from '$app/paths'
   import { page } from '$app/state'
   import favicon from '#lib/assets/favicon.svg?no-inline'
+  import IntroLetter from '#lib/components/IntroLetter.svelte'
   import Mark from '#lib/components/postal/Mark.svelte'
   import ReaderPassport from '#lib/components/ReaderPassport.svelte'
   import Toasts from '#lib/components/Toasts.svelte'
@@ -18,6 +19,17 @@
   const { t } = setI18n(() => data.locale)
 
   let headerHeight = $state(0)
+
+  // The letter that says what this is. It opens by itself on the home page until it's been read, and the button in
+  // the header brings it back anywhere
+  let aboutOpen = $state(false)
+  let offered = false
+  $effect(() => {
+    if (data.unread && !offered && page.route.id === '/') {
+      offered = true
+      aboutOpen = true
+    }
+  })
 
   // The server writes data-theme into the page it sends, from the cookie. From then on the switch changes it here
   let picked = $state<Theme>()
@@ -115,6 +127,13 @@
       <Mark label="where.is" class="mark" />
     </a>
     <nav>
+      <button type="button" class="about" title={t('nav.about')} aria-label={t('nav.about')} onclick={() => aboutOpen = true}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.5" />
+          <path d="M8 7.2v4.3" />
+          <circle cx="8" cy="4.8" r="0.6" />
+        </svg>
+      </button>
       <form class="locales" method="POST" action={resolve('/locale')} aria-label={t('nav.language')}>
         <button type="submit" name="locale" value="en" lang="en" disabled={data.locale === 'en'}>EN</button>
         <button type="submit" name="locale" value="de" lang="de" disabled={data.locale === 'de'}>DE</button>
@@ -186,6 +205,8 @@
 </div>
 
 <Toasts />
+
+<IntroLetter unread={data.unread} signedIn={Boolean(data.user)} bind:open={aboutOpen} />
 
 <!-- A click that lands on the dialog and not on something inside it is a click on the table around the passport -->
 <dialog class="sheet" bind:this={sheet} aria-label={t('passport.title')} onclose={putAway} onclick={event => event.target === sheet && putAway()}>
@@ -307,7 +328,8 @@
     }
   }
 
-  .themes button {
+  .themes button,
+  .about {
     display: inline-grid;
     place-items: center;
     width: 1.45rem;
@@ -356,6 +378,7 @@
     }
 
     .themes button,
+    .about,
     .glyphed {
       width: 2.1rem;
       height: 2.1rem;

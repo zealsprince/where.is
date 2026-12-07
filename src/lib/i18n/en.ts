@@ -1,6 +1,7 @@
 export const en = {
   nav: {
     admin: 'Admin',
+    about: 'What is this?',
     signIn: 'Sign in',
     signOut: 'Sign out',
     passport: 'Passport',
@@ -539,6 +540,15 @@ export const en = {
       approve: 'Approve',
       deny: 'Deny',
     },
+  },
+  letter: {
+    greeting: 'Hello there,',
+    what: 'this is where I keep track of where I am. Every trip I take ends up on this map: the places I stayed, how I got from one to the next, a few lines about the days and the photos that go with them.',
+    map: 'The gold pin is where I am right now, or home when I\'m not away. Pick a trip in the list to follow it stop by stop, and further down are the places I mean to get to someday.',
+    guests: 'Some of it is only for friends and family. If that\'s you, sign in and you\'ll see the rest, and you can tell me where I should go next.',
+    signIn: 'Sign in',
+    sign: 'Andrew',
+    close: 'Got it',
   },
   toast: {
     dismiss: 'Dismiss',

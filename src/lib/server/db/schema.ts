@@ -188,6 +188,8 @@ export const users = sqliteTable('users', {
   unsubscribeToken: text(),
   // When the owner last set the passport photo, null for none
   portraitAt: text(),
+  // When a guest read the letter that says what this site is, so it doesn't open for them again
+  letterReadAt: text(),
 }, table => [
   // An index and not a column constraint. SQLite can only add that by rebuilding the table, and dropping users cascades into everything that points at it
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),

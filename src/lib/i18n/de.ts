@@ -3,6 +3,7 @@ import type { Messages } from './en.ts'
 export const de: Messages = {
   nav: {
     admin: 'Admin',
+    about: 'Was ist das hier?',
     signIn: 'Anmelden',
     signOut: 'Abmelden',
     passport: 'Reisepass',
@@ -541,6 +542,15 @@ export const de: Messages = {
       approve: 'Freischalten',
       deny: 'Ablehnen',
     },
+  },
+  letter: {
+    greeting: 'Hallo,',
+    what: 'hier halte ich fest, wo ich gerade bin. Jede Reise landet auf dieser Karte: die Orte, an denen ich war, wie ich von einem zum nächsten kam, ein paar Zeilen zu den Tagen und die Fotos dazu.',
+    map: 'Die goldene Nadel zeigt, wo ich gerade bin, oder mein Zuhause, wenn ich nicht unterwegs bin. Such dir eine Reise in der Liste aus, um ihr Halt für Halt zu folgen, und weiter unten stehen die Orte, an die ich irgendwann mal will.',
+    guests: 'Manches ist nur für Freunde und Familie. Wenn du dazugehörst, melde dich an, dann siehst du den Rest und kannst mir sagen, wo ich als Nächstes hin soll.',
+    signIn: 'Anmelden',
+    sign: 'Andrew',
+    close: 'Alles klar',
   },
   toast: {
     dismiss: 'Schließen',
