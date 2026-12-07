@@ -100,3 +100,31 @@ export function placeEntries<Entry extends { date: string, stopId: number | null
 
   return placed
 }
+
+export type Timeline<Entry, Side> = ({ kind: 'entry', entry: Entry } | { kind: 'dayTrip', dayTrip: Side })[]
+
+// A stop's journal entries with its dated day trips slotted in by date: each one ahead of the first entry from its day
+// or later, so it sits above the entry that tells it. Entries keep their order, and a day trip after every entry goes
+// last. Undated ones have no place in the run and are left out for the stop's header to show
+export function interleave<Entry extends { date: string }, Side extends { date: string | null }>(entries: readonly Entry[], dayTrips: readonly Side[]): Timeline<Entry, Side> {
+  const waiting = dayTrips
+    .filter((dayTrip): dayTrip is Side & { date: string } => dayTrip.date !== null)
+    .toSorted((a, b) => a.date.localeCompare(b.date))
+  const timeline: Timeline<Entry, Side> = []
+
+  for (const entry of entries) {
+    while (waiting.length && waiting[0].date <= entry.date) {
+      timeline.push({
+        kind: 'dayTrip',
+        dayTrip: waiting.shift()!,
+      })
+    }
+
+    timeline.push({ kind: 'entry', entry })
+  }
+
+  for (const dayTrip of waiting)
+    timeline.push({ kind: 'dayTrip', dayTrip })
+
+  return timeline
+}

@@ -22,7 +22,7 @@
   import TripGallery from '#lib/components/TripGallery.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { placeEntries } from '#lib/itinerary.ts'
+  import { interleave, placeEntries } from '#lib/itinerary.ts'
   import { dateMark, MODES, tripLook } from '#lib/look.ts'
   import { dayTripRoutes, stopNumbers } from '#lib/map/bounds.ts'
   import { tiltFor } from '#lib/map/pins.ts'
@@ -221,6 +221,8 @@
   const photosOf = (entryId: number) => byEntry.get(entryId) ?? []
 
   const placed = $derived(placeEntries(data.entries, data.stops))
+
+  type DayTrip = NonNullable<typeof data.dayTrips[number]>[number]
 
   // The stations between two stops have no place in the list, so a way in that went over the ground all along is
   // the one straight line between their pins
@@ -614,10 +616,38 @@
     </button>
   {/snippet}
 
-  {#snippet entryCards(entries: typeof data.entries)}
-    {#if entries.length}
+  {#snippet dayTripNote(dayTrip: DayTrip)}
+    <div class="day-trip" title={t('trip.dayTripHint')}>
+      <h4>
+        {#if dayTrip.mode}
+          <ModeGlyph mode={dayTrip.mode} label={t(`look.modes.${dayTrip.mode}`)} />
+        {/if}
+        {dayTrip.title}{#if dayTrip.date}, <time class="when" datetime={dayTrip.date}>{formatDate(dayTrip.date)}</time>{/if}
+      </h4>
+      {#if dayTrip.note}
+        <p>{dayTrip.note}</p>
+      {/if}
+      {#if dayTrip.pins.length}
+        <ol class="pins plain-list">
+          {#each dayTrip.pins as pin, pinIndex (pin.id)}
+            <li><span class="pin-number small" aria-hidden="true">{pin.label}</span>{pin.name}{#if pinIndex < dayTrip.pins.length - 1},{/if}</li>
+          {/each}
+        </ol>
+      {/if}
+    </div>
+  {/snippet}
+
+  {#snippet entryCards(entries: typeof data.entries, dayTrips: DayTrip[] = [])}
+    {@const timeline = interleave(entries, dayTrips)}
+    {#if timeline.length}
       <div class="entries">
-        {#each entries as entry (entry.id)}
+        {#each timeline as item (item.kind === 'entry'
+          ? `entry-${item.entry.id}`
+          : `day-trip-${item.dayTrip.id}`)}
+          {#if item.kind === 'dayTrip'}
+            {@render dayTripNote(item.dayTrip)}
+          {:else}
+          {@const entry = item.entry}
           {@const mark = dateMark(entry.id)}
           {@const scope = `entry-${entry.id}`}
           {#if editingEntry === entry.id}
@@ -663,6 +693,7 @@
               </Stamp>
             {/snippet}
           </Postcard>
+          {/if}
           {/if}
         {/each}
       </div>
@@ -826,25 +857,9 @@
                   {#if unplaced(scope)}
                     <p class="hint" role="status">{t('admin.trips.geocodeFailed')}</p>
                   {/if}
-                  {#each data.dayTrips[stop.id] ?? [] as dayTrip (dayTrip.id)}
-                    <div class="day-trip" title={t('trip.dayTripHint')}>
-                      <h4>
-                        {#if dayTrip.mode}
-                          <ModeGlyph mode={dayTrip.mode} label={t(`look.modes.${dayTrip.mode}`)} />
-                        {/if}
-                        {dayTrip.title}{#if dayTrip.date}, <time class="when" datetime={dayTrip.date}>{formatDate(dayTrip.date)}</time>{/if}
-                      </h4>
-                      {#if dayTrip.note}
-                        <p>{dayTrip.note}</p>
-                      {/if}
-                      {#if dayTrip.pins.length}
-                        <ol class="pins plain-list">
-                          {#each dayTrip.pins as pin, pinIndex (pin.id)}
-                            <li><span class="pin-number small" aria-hidden="true">{pin.label}</span>{pin.name}{#if pinIndex < dayTrip.pins.length - 1},{/if}</li>
-                          {/each}
-                        </ol>
-                      {/if}
-                    </div>
+                  <!-- Undated day trips have no day to sit at among the entries, so they stay up here -->
+                  {#each (data.dayTrips[stop.id] ?? []).filter(dayTrip => !dayTrip.date) as dayTrip (dayTrip.id)}
+                    {@render dayTripNote(dayTrip)}
                   {/each}
                 </div>
               {/if}
@@ -853,7 +868,7 @@
                 {@render stretchPanel(stretchInto(index))}
               {/if}
 
-              {@render entryCards(placed.byStop.get(stop.id) ?? [])}
+              {@render entryCards(placed.byStop.get(stop.id) ?? [], data.dayTrips[stop.id] ?? [])}
               {#if data.owner}
                 {@render addEntry(stop.id, stop.arriveOn ?? data.trip.startDate, t('trip.addEntryHere'))}
                 {@render addPhotos(stop.id)}

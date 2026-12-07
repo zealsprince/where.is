@@ -1,5 +1,47 @@
 import { describe, expect, it } from 'vitest'
-import { byPhase, currentStop, lastDay, placeEntries, today, tripPhase } from './itinerary.ts'
+import { byPhase, currentStop, interleave, lastDay, placeEntries, today, tripPhase } from './itinerary.ts'
+
+describe('interleave', () => {
+  const entry = (id: number, date: string) => ({ id, date })
+  const side = (id: number, date: string | null) => ({ id, date })
+  const order = (timeline: ReturnType<typeof interleave<{ id: number, date: string }, { id: number, date: string | null }>>) =>
+    timeline.map(item => item.kind === 'entry'
+      ? `e${item.entry.id}`
+      : `d${item.dayTrip.id}`)
+
+  it('puts a day trip above the entry from its day', () => {
+    const entries = [
+      entry(1, '2026-11-05'),
+      entry(2, '2026-11-07'),
+      entry(3, '2026-11-09'),
+      entry(4, '2026-11-11'),
+    ]
+
+    expect(order(interleave(entries, [
+      side(9, '2026-11-09'),
+    ]))).toEqual(['e1', 'e2', 'd9', 'e3', 'e4'])
+  })
+
+  it('puts one between entries ahead of the next, and one after them all last', () => {
+    const entries = [
+      entry(1, '2026-11-05'),
+      entry(2, '2026-11-09'),
+    ]
+
+    expect(order(interleave(entries, [
+      side(8, '2026-11-12'),
+      side(7, '2026-11-06'),
+    ]))).toEqual(['e1', 'd7', 'e2', 'd8'])
+  })
+
+  it('leaves undated day trips out', () => {
+    expect(order(interleave([
+      entry(1, '2026-11-05'),
+    ], [
+      side(9, null),
+    ]))).toEqual(['e1'])
+  })
+})
 
 const stop = (arriveOn: string | null, departOn: string | null) => ({ arriveOn, departOn })
 
