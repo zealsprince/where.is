@@ -171,7 +171,7 @@ describe('the way out and back', () => {
   ]
 
   it('draws a drive like any other leg and leaves a flight dashed', () => {
-    const overlay = threadOverlay({
+    threadOverlay({
       target: { clientWidth: 300, clientHeight: 100 } as HTMLElement,
       insert() {},
       threads,
@@ -179,7 +179,6 @@ describe('the way out and back', () => {
       palette: { route: 'red', shadow: 'shadow', daytrip: 'sepia' },
       reducedMotion: true,
     })
-    overlay.showHomes(3)
     const strokes = (style: string) => recorded.strokes.filter(stroke => stroke.style === style)
 
     expect(strokes('drive').length).toBeGreaterThan(0)

@@ -165,7 +165,6 @@
   interface Stage {
     frame: (trip: number | null, bottom: number, left: number, animate: boolean) => void
     highlight: (strengths: Strengths) => void
-    showHomes: (trip: number | null) => void
     goTo: (point: { lat: number, lng: number }, bottom: number, left: number) => void
     rethread: (next: Thread[], key: string) => void
     trace: (trip: number | null, steps?: readonly TraceStep[], onstep?: (step: number | null) => void) => void
@@ -447,9 +446,6 @@
             animate: !reducedMotion(),
           })
         },
-        showHomes(trip) {
-          overlay?.showHomes(trip)
-        },
         highlight(of) {
           overlay?.emphasize(of)
           for (const [index, pin] of points.entries())
@@ -502,7 +498,6 @@
           laid = key
           overlay?.destroy()
           overlay = lay(next)
-          overlay.showHomes(untrack(() => homeFor))
         },
         edit(stretch) {
           const handles: MapLibreMarker[] = []
@@ -744,11 +739,6 @@
     stage?.highlight(of)
   })
 
-  $effect(() => {
-    const trip = homeFor
-    stage?.showHomes(trip)
-  })
-
   // Declared after the framing above, so a spot asked for along with a new focus has the last word
   $effect(() => {
     const point = spot
@@ -878,7 +868,6 @@
       strengths: untrack(() => strengths),
     })
     overlay.emphasize(untrack(() => strengths))
-    overlay.showHomes(untrack(() => homeFor))
     sketchLayer = overlay
     const unwatch = watchTheme(() => overlay.repaint(threadPalette(element)))
 
@@ -892,11 +881,6 @@
   $effect(() => {
     const of = strengths
     sketchLayer?.emphasize(of)
-  })
-
-  $effect(() => {
-    const trip = homeFor
-    sketchLayer?.showHomes(trip)
   })
 </script>
 

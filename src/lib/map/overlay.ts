@@ -140,10 +140,8 @@ export function threadOverlay({ target, insert, threads, project, palette: first
   let tailUntil = 0
   // How strongly each trip shows. Empty shows them all in full
   let strengths: Strengths = firstStrengths ?? new Map()
-  // The one trip whose legs out from home and back are drawn. Every trip's at once was too many ropes to swing
-  let homeTrip: number | null = null
   // A trip filtered out of the list has no strength at all, and its threads are neither moved nor drawn
-  const active = ({ kind, thread }: Strand) => (kind !== 'home' || thread.tripId === homeTrip) && strengthOf(strengths, thread.tripId) > 0
+  const active = ({ thread }: Strand) => strengthOf(strengths, thread.tripId) > 0
   const swinging = (strand: Strand) => active(strand) && strengthOf(strengths, strand.thread.tripId) >= 1
   // A trip I just picked, playing itself out a step at a time: the way into each stop, then a rest there
   let traced: { trip: number, steps: readonly TraceStep[], since: number, at: number, onstep?: (step: number | null) => void } | null = null
@@ -165,7 +163,7 @@ export function threadOverlay({ target, insert, threads, project, palette: first
   // Moves both ends of every thread to where their pins are now
   function anchor() {
     for (const strand of strands) {
-      // A home leg nobody's looking at gets no rope until it's shown
+      // A trip filtered out of the list gets no rope until it's back
       if (!active(strand))
         continue
 
@@ -467,15 +465,6 @@ export function threadOverlay({ target, insert, threads, project, palette: first
       wake()
     },
     redraw: wake,
-    // Shows the legs out from home and back for this trip only, or for none
-    showHomes(tripId: number | null) {
-      if (homeTrip === tripId)
-        return
-      homeTrip = tripId
-      anchor()
-      draw()
-      wake()
-    },
     // Plays a trip out along the way I went, once, telling which step it's on. Left as it is when motion is turned down.
     // Null stops whatever was playing
     trace(trip: number | null, steps: readonly TraceStep[] = [], onstep?: (step: number | null) => void) {
