@@ -83,15 +83,24 @@ describe('stackPrint', () => {
 })
 
 describe('wallPrint', () => {
-  it('hangs the same photo the same way every time, from a pin near the middle', () => {
+  it('hangs the same photo the same way every time, from a pin inside the top edge', () => {
     expect(wallPrint(42)).toEqual(wallPrint(42))
 
     for (let id = 1; id <= 200; id++) {
       const print = wallPrint(id)
-      expect(print.pin).toBeGreaterThanOrEqual(35)
-      expect(print.pin).toBeLessThanOrEqual(65)
+      expect(print.pin).toBeGreaterThanOrEqual(12)
+      expect(print.pin).toBeLessThanOrEqual(88)
+      expect(print.pinY).toBeGreaterThanOrEqual(0.4)
+      expect(print.pinY).toBeLessThanOrEqual(1.1)
       expect(Math.abs(print.rotate)).toBeLessThanOrEqual(7)
     }
+  })
+
+  it('pins most prints near the middle and some near a corner', () => {
+    const cornered = Array.from({ length: 400 }, (_, id) => wallPrint(id + 1)).filter(print => print.pin < 35 || print.pin > 65)
+
+    expect(cornered.length).toBeGreaterThan(40)
+    expect(cornered.length).toBeLessThan(160)
   })
 
   it('swings some prints well to a side and leaves most nearly straight', () => {

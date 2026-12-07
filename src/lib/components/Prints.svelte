@@ -1,6 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import PushPin from '#lib/components/PushPin.svelte'
+  import Tack from '#lib/components/Tack.svelte'
   import { photoUrl, PILE, pileSpot, scatter } from '#lib/photos.ts'
 
   interface Shot {
@@ -47,7 +47,7 @@
       {#if index === 0}
         <!-- Pinned down wherever the pin happened to go in -->
         <span class="pin" style:left="{spot.x}%" style:top="{spot.y}%" aria-hidden="true">
-          <PushPin kind="minor" text="" tilt={-print.rotate * 4} />
+          <Tack />
         </span>
       {/if}
     </a>

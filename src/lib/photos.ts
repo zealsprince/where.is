@@ -90,19 +90,26 @@ export function stackPrint(id: number, depth: number): Print {
     : { x: side * x * depth, y: y * depth, rotate: side * rotate }
 }
 
-// How a print hangs on the photo wall, from the photo's id: where along its top edge the pin goes, in percent, how far it
-// sits off its spot, in rem, and its lean around that pin. Most hang nearly straight, about one in four swings well
-// to a side
-export function wallPrint(id: number): Print & { pin: number } {
+// How a print hangs on the photo wall, from the photo's id: where the pin goes, along its top edge in percent and down
+// from it in rem, how far the print sits off its spot, in rem, and its lean around that pin. Most are pinned near the
+// middle and hang nearly straight. About one in four is pinned near a corner, and about one in four swings well to a side
+export function wallPrint(id: number): Print & { pin: number, pinY: number } {
   const next = random(id)
   const between = (low: number, high: number) => low + (high - low) * next()
   const side = next() < 0.5
     ? -1
     : 1
   const swung = next() < 0.25
+  const cornered = next() < 0.25
+  const pin = cornered
+    ? (next() < 0.5
+        ? between(12, 22)
+        : between(78, 88))
+    : between(35, 65)
 
   return {
-    pin: between(35, 65),
+    pin,
+    pinY: between(0.4, 1.1),
     x: between(-0.3, 0.3),
     y: between(0, 0.5),
     rotate: swung

@@ -2,7 +2,7 @@
   import type { Attachment } from 'svelte/attachments'
   import type { Thread } from '#lib/map/threads.ts'
   import { enhance } from '$app/forms'
-  import PushPin from '#lib/components/PushPin.svelte'
+  import Tack from '#lib/components/Tack.svelte'
   import VisibilityMenu from '#lib/components/VisibilityMenu.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { strung } from '#lib/map/strung.ts'
@@ -22,7 +22,7 @@
     photos: readonly Shot[]
     entries: readonly { id: number, title: string | null, date: string }[]
     owner: boolean
-    // The trip's ink, for the pins and the string between them
+    // The trip's ink, for the string between the pins
     color?: string
     // A click on a print, for the page to open the viewer at that photo
     onview: (event: MouseEvent, index: number) => void
@@ -127,8 +127,8 @@
   {#snippet print(photo: (typeof photos)[number], index: number, at: number, run: string | null)}
     {@const size = thumbSize(photo)}
     {@const hang = wallPrint(photo.id)}
-    <!-- The print turns around its pin, which sits beside it so the string can run over the paper and under the pin -->
-    <div class="hang" style:--pin-x="{hang.pin}%" style:--x="{hang.x}rem" style:--y="{hang.y}rem" style:--lean="{hang.rotate}deg">
+    <!-- The print turns around its pin, which sits beside it so it stays on top of the print and the string -->
+    <div class="hang" style:--pin-x="{hang.pin}%" style:--pin-y="{hang.pinY}rem" style:--x="{hang.x}rem" style:--y="{hang.y}rem" style:--lean="{hang.rotate}deg">
     <figure title={photo.stopName ?? undefined} class:held={owner && photo.visibility} class:starts={run !== null}>
       {#if run !== null}
         <span class="run" title={run}>{run}</span>
@@ -148,12 +148,12 @@
       {/if}
     </figure>
     <span class="tip" data-tip={at} aria-hidden="true">
-      <PushPin kind="minor" text="" tilt={hang.rotate * 3} {color} />
+      <Tack />
     </span>
     </div>
   {/snippet}
 
-  <!-- The strings' canvas goes in first, under the prints' pins -->
+  <!-- The strings' canvas goes in first, under the prints -->
   <div class="wall" style:--stamp={color} {@attach strung(strings)}>
     <div class="photos" class:short class:grouped style:--track={short
       ? `${track}px`
@@ -180,14 +180,10 @@
     margin-inline: clamp(0rem, 4vw - 1rem, 2rem);
   }
 
-  // The strings hang over the prints and under their pins
+  // The strings run behind the prints, and the pins go in on top
   .wall {
     position: relative;
     isolation: isolate;
-
-    > :global(canvas) {
-      z-index: 1;
-    }
   }
 
   .photos {
@@ -196,8 +192,8 @@
     gap: 1.5rem 1.25rem;
     // Each print as tall as its own photo, so a landscape one next to a portrait doesn't sit in a stretched frame
     align-items: start;
-    // The pin heads stand above the first row
-    padding-top: 0.75rem;
+    // Room for the first row's leans
+    padding-top: 0.5rem;
 
     // Room above each row for the title that starts an entry's run, the first row too
     &.grouped {
@@ -212,10 +208,7 @@
     }
   }
 
-  // Where the pin goes in, a little way down from the print's top edge
   .hang {
-    --pin-y: 0.6rem;
-
     position: relative;
   }
 
