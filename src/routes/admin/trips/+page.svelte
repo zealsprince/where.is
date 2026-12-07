@@ -1,14 +1,13 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
-  import Stamp from '#lib/components/Stamp.svelte'
+  import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { MODES } from '#lib/look.ts'
+  import { VISIBILITIES } from '#lib/visibility.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDateRange } = useI18n()
-
-  const visibilities = ['public', 'guests', 'private'] as const
 
   // Opened from the top of the page, and open again after a save that came back with an error
   let creating = $state(false)
@@ -53,7 +52,7 @@
           <label>
             {t('admin.trips.fields.visibility')}
             <select name="visibility">
-              {#each visibilities as visibility (visibility)}
+              {#each VISIBILITIES as visibility (visibility)}
                 <option value={visibility} selected={visibility === (form?.visibility ?? 'guests')}>{t(`admin.trips.visibility.${visibility}`)}</option>
               {/each}
             </select>
@@ -92,9 +91,7 @@
           })}>{trip.title}</a>,
           {formatDateRange(trip.startDate, trip.endDate)},
           {t('admin.trips.stopCount', { count: trip.stopCount })}
-          <Stamp size="small" tone={trip.visibility === 'public'
-            ? 'ink'
-            : 'stamp'} tilt={-2}>{t(`admin.trips.visibility.${trip.visibility}`)}</Stamp>
+          <VisibilityStamp visibility={trip.visibility} />
         </li>
       {/each}
     </ul>

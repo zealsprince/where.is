@@ -5,8 +5,6 @@
   const { data, form }: PageProps = $props()
   const { t, formatDate } = useI18n()
 
-  const day = (timestamp: string) => formatDate(timestamp.slice(0, 10))
-
   function confirmRemove(event: SubmitEvent, who: string) {
     // eslint-disable-next-line no-alert -- a native prompt is enough to guard the cascade
     if (!confirm(t('admin.guests.confirmRemove', { who })))
@@ -33,10 +31,10 @@
         <li>
           <strong>{who}</strong>{#if guest.name}, {guest.email}{/if}
           <br />{t('admin.guests.joined', {
-            date: day(guest.createdAt),
+            date: formatDate(guest.createdAt),
           })}, {guest.lastLoginAt
             ? t('admin.guests.lastSignIn', {
-                date: day(guest.lastLoginAt),
+                date: formatDate(guest.lastLoginAt),
               })
             : t('admin.guests.neverSignedIn')}
           {#if guest.inviteNote}

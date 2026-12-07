@@ -2,8 +2,9 @@ import type { Db } from './db/client.ts'
 import type { Destination, Trip, User } from './db/schema.ts'
 import type { Field } from './trips.ts'
 import { asc, eq, inArray } from 'drizzle-orm'
+import { VISIBILITIES } from '#lib/visibility.ts'
 import { destinations, trips } from './db/schema.ts'
-import { coordinate, optional, required, ValidationError, VISIBILITIES } from './trips.ts'
+import { coordinate, optional, required, ValidationError } from './trips.ts'
 import { visibleVisibilities } from './visibility.ts'
 
 export interface DestinationInput {

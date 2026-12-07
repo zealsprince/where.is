@@ -11,8 +11,6 @@
 
   type Invite = PageProps['data']['invites'][number]
 
-  const day = (timestamp: string) => formatDate(timestamp.slice(0, 10))
-
   const spent = (invite: Invite) => Boolean(invite.usedAt) || Boolean(invite.expiresAt && invite.expiresAt <= data.now)
 
   const open = $derived(data.invites.filter(invite => !spent(invite)))
@@ -25,17 +23,17 @@
     if (invite.usedAt) {
       return t('admin.invites.usedBy', {
         who: invite.usedBy ?? t('admin.invites.someone'),
-        date: day(invite.usedAt),
+        date: formatDate(invite.usedAt),
       })
     }
     if (invite.expiresAt && invite.expiresAt <= data.now) {
       return t('admin.invites.expired', {
-        date: day(invite.expiresAt),
+        date: formatDate(invite.expiresAt),
       })
     }
     return invite.expiresAt
       ? t('admin.invites.openUntil', {
-          date: day(invite.expiresAt),
+          date: formatDate(invite.expiresAt),
         })
       : t('admin.invites.openForever')
   }
@@ -131,7 +129,7 @@
               <p>{invite.email}</p>
             {/if}
             <p class="muted">{status(invite)}, {t('admin.invites.created', {
-              date: day(invite.createdAt),
+              date: formatDate(invite.createdAt),
             })}</p>
             <form method="POST" action="?/revoke">
               <input type="hidden" name="id" value={invite.id} />

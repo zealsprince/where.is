@@ -4,6 +4,7 @@
   import { cubicIn, cubicOut } from 'svelte/easing'
   import { useI18n } from '#lib/i18n/context.ts'
   import { photoUrl, stackPrint } from '#lib/photos.ts'
+  import { PHOTO_VISIBILITIES } from '#lib/visibility.ts'
 
   interface Shot {
     id: number
@@ -29,8 +30,6 @@
 
   let { photos, index = $bindable(), owner = false, stops = [], entries = [] }: Props = $props()
   const { t, formatDate } = useI18n()
-
-  const PHOTO_VISIBILITIES = ['guests', 'private'] as const
 
   // The print on top and two under it, enough for their corners to show
   const DEPTH = 3
@@ -80,7 +79,7 @@
   const details = $derived(photo
     ? [
         photo.stopName,
-        photo.takenAt && formatDate(photo.takenAt.slice(0, 10)),
+        photo.takenAt && formatDate(photo.takenAt),
       ].filter(Boolean).join(', ')
     : '')
 

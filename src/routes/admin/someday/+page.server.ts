@@ -8,7 +8,7 @@ import { createDestinationCommand, planDestinationCommand, updateDestinationComm
 import { db } from '#lib/server/db/index.ts'
 import { trips } from '#lib/server/db/schema.ts'
 import { deleteDestination, listDestinations } from '#lib/server/destinations.ts'
-import { attempt, fields } from '#lib/server/form.ts'
+import { attempt, fields, notFound } from '#lib/server/form.ts'
 import { acceptSuggestion, declineSuggestion, findSuggestion, listSuggestions } from '#lib/server/suggestions.ts'
 
 const DESTINATION_FIELDS = [
@@ -39,13 +39,6 @@ export const load: PageServerLoad = () => {
     suggestions: listSuggestions(db),
     trips: db.select({ id: trips.id, title: trips.title }).from(trips).orderBy(desc(trips.startDate)).all(),
   }
-}
-
-function notFound(locale: Locale, scope: string) {
-  return fail(404, {
-    scope,
-    error: createT(locale)('errors.destinationNotFound'),
-  })
 }
 
 function noSuggestion(locale: Locale, scope: string) {
@@ -96,12 +89,12 @@ export const actions: Actions = {
 
     return updated.result.destination
       ? { scope, saved: true, geocodeFailed: updated.result.geocodeFailed }
-      : notFound(locals.locale, scope)
+      : notFound(locals.locale, scope, 'errors.destinationNotFound')
   },
   delete: async ({ request, locals }) => {
     const form = await request.formData()
     if (!deleteDestination(db, Number(form.get('id'))))
-      return notFound(locals.locale, `destination-${form.get('id')}`)
+      return notFound(locals.locale, `destination-${form.get('id')}`, 'errors.destinationNotFound')
   },
   plan: async ({ request, locals }) => {
     const form = await request.formData()
@@ -128,6 +121,6 @@ export const actions: Actions = {
 
     return planned.result
       ? { scope, saved: true, geocodeFailed: planned.result.geocodeFailed }
-      : notFound(locals.locale, scope)
+      : notFound(locals.locale, scope, 'errors.destinationNotFound')
   },
 }

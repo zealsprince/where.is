@@ -73,7 +73,7 @@
           <li>
             <span class="what">
               <strong>{request.email}</strong>
-              <span class="muted">{formatDate((request.decidedAt ?? request.createdAt).slice(0, 10))}</span>
+              <span class="muted">{formatDate(request.decidedAt ?? request.createdAt)}</span>
               {#if request.message}
                 <span class="said">{request.message}</span>
               {/if}

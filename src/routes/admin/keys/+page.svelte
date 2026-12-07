@@ -5,17 +5,15 @@
   const { data, form }: PageProps = $props()
   const { t, formatDate } = useI18n()
 
-  const day = (timestamp: string) => formatDate(timestamp.slice(0, 10))
-
   function status(key: PageProps['data']['keys'][number]) {
     if (key.revokedAt) {
       return t('admin.keys.revoked', {
-        date: day(key.revokedAt),
+        date: formatDate(key.revokedAt),
       })
     }
     return key.lastUsedAt
       ? t('admin.keys.lastUsed', {
-          date: day(key.lastUsedAt),
+          date: formatDate(key.lastUsedAt),
         })
       : t('admin.keys.neverUsed')
   }
@@ -50,7 +48,7 @@
       {#each data.keys as key (key.id)}
         <li>
           <strong>{key.name}</strong>, {t('admin.keys.created', {
-            date: day(key.createdAt),
+            date: formatDate(key.createdAt),
           })}. {status(key)}
           {#if !key.revokedAt}
             <form method="POST" action="?/revoke" class="inline">

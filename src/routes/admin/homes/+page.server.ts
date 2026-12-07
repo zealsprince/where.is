@@ -1,11 +1,8 @@
-import type { Locale } from '#lib/i18n/index.ts'
 import type { Actions, PageServerLoad } from './$types'
-import { fail } from '@sveltejs/kit'
-import { createT } from '#lib/i18n/index.ts'
 import { today } from '#lib/itinerary.ts'
 import { createHomeCommand, updateHomeCommand } from '#lib/server/commands.ts'
 import { db } from '#lib/server/db/index.ts'
-import { attempt, fields } from '#lib/server/form.ts'
+import { attempt, fields, notFound } from '#lib/server/form.ts'
 import { deleteHome, homeOn, listHomes } from '#lib/server/homes.ts'
 
 const HOME_FIELDS = [
@@ -21,13 +18,6 @@ export const load: PageServerLoad = () => {
     homes: listHomes(db),
     currentId: homeOn(db, today())?.id ?? null,
   }
-}
-
-function notFound(locale: Locale, scope: string) {
-  return fail(404, {
-    scope,
-    error: createT(locale)('errors.homeNotFound'),
-  })
 }
 
 export const actions: Actions = {
@@ -49,11 +39,11 @@ export const actions: Actions = {
 
     return updated.result.home
       ? { scope, saved: true, geocodeFailed: updated.result.geocodeFailed }
-      : notFound(locals.locale, scope)
+      : notFound(locals.locale, scope, 'errors.homeNotFound')
   },
   delete: async ({ request, locals }) => {
     const form = await request.formData()
     if (!deleteHome(db, Number(form.get('id'))))
-      return notFound(locals.locale, `home-${form.get('id')}`)
+      return notFound(locals.locale, `home-${form.get('id')}`, 'errors.homeNotFound')
   },
 }

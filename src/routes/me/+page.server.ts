@@ -1,19 +1,13 @@
 import type { Actions, PageServerLoad } from './$types'
-import { resolve } from '$app/paths'
-import { redirect } from '@sveltejs/kit'
 import { and, asc, desc, eq, inArray, isNotNull, or } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
+import { groupBy } from '#lib/group.ts'
 import { countryTally } from '#lib/passport.ts'
+import { signedIn } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { destinations, stops, subscriptions, trips } from '#lib/server/db/schema.ts'
 import { follow, followsEverything, unfollow, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { destinationVisibleTo, tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
-
-function signedIn(locals: App.Locals) {
-  if (!locals.user)
-    redirect(303, resolve('/login'))
-  return locals.user
-}
 
 // The trip a followed place got planned into, joined a second time next to the followed trip
 const planned = alias(trips, 'planned')
@@ -54,21 +48,13 @@ export const load: PageServerLoad = ({ locals }) => {
     .where(tripVisibleTo(user))
     .orderBy(desc(trips.startDate))
     .all()
-  const countriesOf = new Map<number, string[]>()
-  if (visible.length) {
-    const rows = db.select({ tripId: stops.tripId, country: stops.country })
-      .from(stops)
-      .where(inArray(stops.tripId, visible.map(trip => trip.id)))
-      .all()
-    for (const { tripId, country } of rows) {
-      if (country) {
-        countriesOf.set(tripId, [
-          ...countriesOf.get(tripId) ?? [],
-          country,
-        ])
-      }
-    }
-  }
+  const rows = visible.length
+    ? db.select({ tripId: stops.tripId, country: stops.country })
+        .from(stops)
+        .where(inArray(stops.tripId, visible.map(trip => trip.id)))
+        .all()
+    : []
+  const countriesOf = groupBy(rows.filter(row => row.country), row => row.tripId, row => row.country!)
   const visited = visible.map(trip => ({ startDate: trip.startDate, countries: countriesOf.get(trip.id) ?? [] }))
 
   return {

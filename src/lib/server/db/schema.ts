@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { INK_NAMES, MODES, STAMP_SHAPES } from '../../look.ts'
+import { PHOTO_VISIBILITIES, VISIBILITIES } from '../../visibility.ts'
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
 
@@ -12,7 +13,7 @@ export const trips = sqliteTable('trips', {
   startDate: text().notNull(),
   endDate: text(),
   visibility: text({
-    enum: ['public', 'guests', 'private'],
+    enum: VISIBILITIES,
   }).notNull().default('guests'),
   // Both null until I pick them, and tripLook fills the gap from the id
   ink: text({ enum: INK_NAMES }),
@@ -131,7 +132,7 @@ export const photos = sqliteTable('photos', {
   takenAt: text(),
   // Who the photo is held back to, on top of what its trip allows. Null shows it to everyone who can see the trip
   visibility: text({
-    enum: ['guests', 'private'],
+    enum: PHOTO_VISIBILITIES,
   }),
   createdAt: text().notNull().default(now),
 }, table => [
@@ -146,7 +147,7 @@ export const destinations = sqliteTable('destinations', {
   lng: real(),
   note: text(),
   visibility: text({
-    enum: ['public', 'guests', 'private'],
+    enum: VISIBILITIES,
   }).notNull().default('public'),
   // Set once I've planned a trip there
   tripId: integer().references(() => trips.id, { onDelete: 'set null' }),

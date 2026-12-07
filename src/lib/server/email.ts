@@ -85,7 +85,7 @@ export function sendInvite(email: string, locale: Locale, token: string, expires
     },
     note: expiresAt
       ? t('email.invite.noteUntil', {
-          date: formatDate(locale, expiresAt.slice(0, 10)),
+          date: formatDate(locale, expiresAt),
         })
       : t('email.invite.note'),
   }))

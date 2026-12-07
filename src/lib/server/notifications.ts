@@ -4,6 +4,7 @@ import type { Email } from './email.ts'
 import type { LetterSection } from './letter.ts'
 import { ORIGIN } from '$app/env/private'
 import { and, asc, eq, inArray, isNull, lt, ne, or } from 'drizzle-orm'
+import { groupBy } from '#lib/group.ts'
 import { createT, DEFAULT_LOCALE, formatDate } from '#lib/i18n/index.ts'
 import { destinations, journalEntries, notifications, subscriptions, trips, users } from './db/schema.ts'
 import { letterEmail, sendEmail } from './email.ts'
@@ -148,17 +149,8 @@ const KIND_ORDER: Record<Notification['kind'], number> = {
 function digest(user: User, items: Item[], unsubscribeUrl: string): Email {
   const locale = user.locale ?? DEFAULT_LOCALE
   const t = createT(locale)
-  const byTrip = new Map<number, Item[]>()
-  for (const item of items) {
-    const key = item.trip.id
-    byTrip.set(key, [
-      ...byTrip.get(key) ?? [],
-      item,
-    ])
-  }
-
   const sections = [
-    ...byTrip.values(),
+    ...groupBy(items, item => item.trip.id).values(),
   ].map((group): LetterSection => {
     const { trip } = group[0]
     const lines = group

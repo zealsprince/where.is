@@ -27,7 +27,7 @@ import {
 } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
-import { attempt, fields } from '#lib/server/form.ts'
+import { attempt, fields, notFound } from '#lib/server/form.ts'
 import { homeIn, listHomes } from '#lib/server/homes.ts'
 import { addLeg, deleteLeg, legInTrip, legsOf, moveLeg, updateLeg } from '#lib/server/legs.ts'
 import { deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
@@ -45,15 +45,6 @@ function tripId(params: { id: string }, locale: Locale) {
   if (!trip)
     error(404, createT(locale)('errors.tripNotFound'))
   return trip.id
-}
-
-type NotFoundKey = 'errors.legNotFound' | 'errors.stopNotFound' | 'errors.photoNotFound' | 'errors.dayTripNotFound' | 'errors.pinNotFound'
-
-function notFound(locale: Locale, scope: string, key: NotFoundKey) {
-  return fail(404, {
-    scope,
-    error: createT(locale)(key),
-  })
 }
 
 export const load: PageServerLoad = ({ params, locals }) => {

@@ -1,4 +1,5 @@
 import type { Mode } from '../look.ts'
+import { groupBy } from '../group.ts'
 
 export interface Pin {
   id: number
@@ -82,16 +83,8 @@ export function boundsFor(points: readonly { lat: number, lng: number }[]): Boun
 
 // Groups come out in the order their trip first appears, each sorted by position
 export function groupByTrip<T extends { tripId?: number, position: number }>(stops: readonly T[]): T[][] {
-  const groups = new Map<number | undefined, T[]>()
-  for (const stop of stops) {
-    const group = groups.get(stop.tripId)
-    if (group)
-      group.push(stop)
-    else
-      groups.set(stop.tripId, [stop])
-  }
   return [
-    ...groups.values(),
+    ...groupBy(stops, stop => stop.tripId).values(),
   ].map(group => group.toSorted((a, b) => a.position - b.position))
 }
 

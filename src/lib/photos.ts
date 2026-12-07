@@ -1,4 +1,5 @@
 import { resolve } from '$app/paths'
+import { groupBy } from './group.ts'
 
 export function photoUrl(id: number, variant: 'large' | 'thumb') {
   return resolve('/photos/[id]/[variant]', {
@@ -92,14 +93,6 @@ export function stackPrint(id: number, depth: number): Print {
 // A trip's photos gathered under the entries they go with, in the trip's order. index is the photo's place in the
 // whole list, which is what the viewer opens at
 export function photosByEntry<Photo extends { entryId: number | null }>(photos: readonly Photo[]) {
-  const byEntry = new Map<number, (Photo & { index: number })[]>()
-  photos.forEach((photo, index) => {
-    if (photo.entryId !== null) {
-      byEntry.set(photo.entryId, [
-        ...byEntry.get(photo.entryId) ?? [],
-        { ...photo, index },
-      ])
-    }
-  })
-  return byEntry
+  const indexed = photos.map((photo, index) => ({ ...photo, index }))
+  return groupBy(indexed.filter(photo => photo.entryId !== null), photo => photo.entryId!)
 }

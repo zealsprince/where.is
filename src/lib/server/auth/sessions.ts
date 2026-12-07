@@ -1,12 +1,12 @@
 import type { Db } from '../db/client.ts'
 import type { User } from '../db/schema.ts'
 import { eq, lte } from 'drizzle-orm'
+import { DAY_MS } from '#lib/itinerary.ts'
 import { sessions, users } from '../db/schema.ts'
 import { generateToken, hashToken } from './tokens.ts'
 
 export const SESSION_DAYS = 30
 
-const DAY_MS = 24 * 60 * 60 * 1000
 const SEEN_INTERVAL_MS = 60 * 60 * 1000
 
 export function createSession(db: Db, userId: number) {

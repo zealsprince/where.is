@@ -42,9 +42,10 @@ export function createT(locale: Locale): Translate {
   }
 }
 
-// DB dates are plain YYYY-MM-DD, so they're formatted as UTC to keep the day from shifting
+// DB dates are plain YYYY-MM-DD, so they're formatted as UTC to keep the day from shifting. A full timestamp is
+// taken by the day it starts with, the way the database wrote it
 export function formatDate(locale: Locale, iso: string) {
-  const [year, month, day] = iso.split('-').map(Number)
+  const [year, month, day] = iso.slice(0, 10).split('-').map(Number)
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' })
     .format(new Date(Date.UTC(year, month - 1, day)))
 }

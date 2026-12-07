@@ -2,15 +2,15 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import Stamp from '#lib/components/Stamp.svelte'
+  import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { VISIBILITIES } from '#lib/visibility.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate } = useI18n()
 
   const waiting = $derived(data.suggestions.filter(suggestion => suggestion.status === 'pending'))
   const answered = $derived(data.suggestions.filter(suggestion => suggestion.status !== 'pending'))
-
-  const visibilities = ['public', 'guests', 'private'] as const
 
   // Submitted values come back only when that form failed, otherwise the fields show what's stored
   const failed = (scope: string) => form?.scope === scope && form.error
@@ -39,7 +39,7 @@
   <label>
     {t('admin.trips.fields.visibility')}
     <select name="visibility">
-      {#each visibilities as visibility (visibility)}
+      {#each VISIBILITIES as visibility (visibility)}
         <option value={visibility} selected={visibility === (value || fallback)}>{t(`admin.trips.visibility.${visibility}`)}</option>
       {/each}
     </select>
@@ -129,7 +129,7 @@
               <br />
               <span class="muted">{t('admin.someday.suggestedBy', {
                 who: suggestion.name ?? suggestion.email,
-                date: formatDate(suggestion.createdAt.slice(0, 10)),
+                date: formatDate(suggestion.createdAt),
               })}</span>
               {@render status(scope)}
 
@@ -193,9 +193,7 @@
           {@const planScope = `plan-${destination.id}`}
           <li>
             <strong>{destination.name}</strong>{#if destination.country}, {destination.country}{/if}
-            <Stamp size="small" tone={destination.visibility === 'public'
-              ? 'ink'
-              : 'stamp'} tilt={-2}>{t(`admin.trips.visibility.${destination.visibility}`)}</Stamp>
+            <VisibilityStamp visibility={destination.visibility} />
             <br />
             {#if destination.tripId !== null}
               {t('admin.someday.planned')}

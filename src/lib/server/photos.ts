@@ -8,6 +8,7 @@ import type { Viewer } from './visibility.ts'
 import { and, asc, desc, eq, gt, inArray, lt, max } from 'drizzle-orm'
 import exifReader from 'exif-reader'
 import sharp from 'sharp'
+import { PHOTO_VISIBILITIES } from '#lib/visibility.ts'
 import { photos, stops } from './db/schema.ts'
 import { choice, touch, tripEntryId, tripStopId, ValidationError } from './trips.ts'
 import { photoVisibleTo } from './visibility.ts'
@@ -16,7 +17,6 @@ export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024
 export const VARIANTS = ['large', 'thumb'] as const
 // What a photo can be held back to. There's no public here: a photo is never shown wider than its trip
-export const PHOTO_VISIBILITIES = ['guests', 'private'] as const
 
 export type Variant = typeof VARIANTS[number]
 

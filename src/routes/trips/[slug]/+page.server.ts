@@ -1,12 +1,12 @@
 import type { Locale } from '#lib/i18n/index.ts'
 import type { Trip, User } from '#lib/server/db/schema.ts'
 import type { Actions, PageServerLoad } from './$types'
-import { resolve } from '$app/paths'
-import { error, fail, redirect } from '@sveltejs/kit'
+import { error, fail } from '@sveltejs/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
 import { PHOTO_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
+import { signedIn } from '#lib/server/auth/guard.ts'
 import { addJournalEntryCommand, addPhotosCommand, addStopCommand, setStretchCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip, stopInTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
@@ -120,12 +120,6 @@ function tripHome(trip: { id: number, startDate: string, endDate: string | null,
       : null,
     mode: trip.mode ?? undefined,
   }
-}
-
-function guest(locals: App.Locals) {
-  if (!locals.user)
-    redirect(303, resolve('/login'))
-  return locals.user
 }
 
 // Editing on the page is mine alone. Anyone else gets a 403, whatever they post
@@ -359,13 +353,13 @@ export const actions: Actions = {
     return { scope: `photo-${form.get('id')}`, deleted: true }
   },
   follow: ({ params, locals }) => {
-    const user = guest(locals)
+    const user = signedIn(locals)
     const trip = visibleTrip(params.slug, user, locals.locale)
     if (user.role !== 'owner')
       follow(db, user.id, trip.id)
   },
   unfollow: ({ params, locals }) => {
-    const user = guest(locals)
+    const user = signedIn(locals)
     const trip = visibleTrip(params.slug, user, locals.locale)
     unfollow(db, user.id, trip.id)
   },

@@ -2,13 +2,14 @@ import type { Locale } from '#lib/i18n/index.ts'
 import type { SomedayPin } from '#lib/map/bounds.ts'
 import type { User } from '#lib/server/db/schema.ts'
 import type { Actions, PageServerLoad } from './$types'
-import { resolve } from '$app/paths'
-import { error, redirect } from '@sveltejs/kit'
+import { error } from '@sveltejs/kit'
 import { and, asc, desc, eq, notInArray } from 'drizzle-orm'
+import { groupBy } from '#lib/group.ts'
 import { createT } from '#lib/i18n/index.ts'
 import { byPhase, currentStop, PHASES, today, tripPhase } from '#lib/itinerary.ts'
 import { dayTripRoutes } from '#lib/map/bounds.ts'
 import { PILE } from '#lib/photos.ts'
+import { signedIn } from '#lib/server/auth/guard.ts'
 import { addStopHereCommand, startTripHereCommand } from '#lib/server/commands.ts'
 import { dayTripsWhere } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
@@ -58,20 +59,13 @@ export const load: PageServerLoad = ({ locals }) => {
     .orderBy(desc(trips.startDate), asc(stops.position))
     .all()
 
+  const stopsByTrip = groupBy(rows, row => row.tripId)
   const countries = new Map<number, string[]>()
-  const stopsByTrip = new Map<number, typeof rows>()
-  for (const row of rows) {
-    const { tripId, country } = row
-
+  for (const { tripId, country } of rows) {
     const list = countries.get(tripId) ?? []
     if (country && !list.includes(country) && list.length < MAX_COUNTRIES)
       list.push(country)
     countries.set(tripId, list)
-
-    stopsByTrip.set(tripId, [
-      ...stopsByTrip.get(tripId) ?? [],
-      row,
-    ])
   }
 
   // A few of each trip's photos for the sidebar, so a trip shows something before it's opened. One held back from this
@@ -213,12 +207,6 @@ export const load: PageServerLoad = ({ locals }) => {
   }
 }
 
-function guest(locals: App.Locals) {
-  if (!locals.user)
-    redirect(303, resolve('/login'))
-  return locals.user
-}
-
 async function visibleDestination(request: Request, user: User, locale: Locale) {
   const id = Number((await request.formData()).get('destinationId'))
   const destination = Number.isInteger(id)
@@ -268,7 +256,7 @@ export const actions: Actions = {
     return { stop: stop.name, trip: trip.title }
   },
   follow: async ({ request, locals }) => {
-    const user = guest(locals)
+    const user = signedIn(locals)
     const destination = await visibleDestination(request, user, locals.locale)
 
     // Once it's planned the trip carries the news, so there's nothing left to wait for. A trip this reader can't see
@@ -279,12 +267,12 @@ export const actions: Actions = {
       followDestination(db, user.id, destination.id)
   },
   unfollow: async ({ request, locals }) => {
-    const user = guest(locals)
+    const user = signedIn(locals)
     const destination = await visibleDestination(request, user, locals.locale)
     unfollowDestination(db, user.id, destination.id)
   },
   suggest: async ({ request, locals }) => {
-    const user = guest(locals)
+    const user = signedIn(locals)
     const form = await request.formData()
     const values = fields(form, ['place'])
 
@@ -302,7 +290,7 @@ export const actions: Actions = {
     return { scope: 'suggest', suggested: true }
   },
   withdraw: async ({ request, locals }) => {
-    const user = guest(locals)
+    const user = signedIn(locals)
     const id = Number((await request.formData()).get('id'))
     if (Number.isInteger(id))
       withdrawSuggestion(db, user.id, id)

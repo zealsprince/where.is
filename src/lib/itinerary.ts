@@ -13,6 +13,8 @@ interface DatedStop {
   departOn: string | null
 }
 
+export const DAY_MS = 24 * 60 * 60 * 1000
+
 // Dates are plain YYYY-MM-DD and compare as strings. The day is the server's, UTC on Fly, so near midnight it can be a day off from where I am
 export function today(now: Date | string = new Date()) {
   return new Date(now).toISOString().slice(0, 10)

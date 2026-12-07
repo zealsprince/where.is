@@ -3,6 +3,7 @@ import type { Db } from './db/client.ts'
 import type { JournalEntry, Stop, Trip } from './db/schema.ts'
 import { and, asc, desc, eq, gt, lt, max } from 'drizzle-orm'
 import { INK_NAMES, MODES, STAMP_SHAPES } from '#lib/look.ts'
+import { VISIBILITIES } from '#lib/visibility.ts'
 import { journalEntries, stops, trips } from './db/schema.ts'
 import { slugify, uniqueSlug } from './slug.ts'
 
@@ -50,8 +51,6 @@ export interface JournalInput {
   stopId?: Field | number
   body: Field
 }
-
-export const VISIBILITIES: readonly Trip['visibility'][] = ['public', 'guests', 'private']
 
 export function optional(value: Field) {
   return value?.trim() || null

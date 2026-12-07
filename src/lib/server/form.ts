@@ -1,4 +1,4 @@
-import type { Locale } from '#lib/i18n/index.ts'
+import type { Locale, MessageKey } from '#lib/i18n/index.ts'
 import { fail } from '@sveltejs/kit'
 import { createT } from '#lib/i18n/index.ts'
 import { ValidationError } from './trips.ts'
@@ -35,4 +35,12 @@ export async function attempt<Values extends Record<string, string>, Result>(
       }),
     }
   }
+}
+
+// What a form action answers when the row it was asked about isn't there, for the form under that scope to show
+export function notFound(locale: Locale, scope: string, key: MessageKey) {
+  return fail(404, {
+    scope,
+    error: createT(locale)(key),
+  })
 }

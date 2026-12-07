@@ -39,7 +39,7 @@
     },
     {
       label: t('passport.memberSince'),
-      value: formatDate(profile.createdAt.slice(0, 10)),
+      value: formatDate(profile.createdAt),
       datetime: profile.createdAt,
     },
     {

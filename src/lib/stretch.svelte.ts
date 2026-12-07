@@ -1,7 +1,7 @@
 import type { TrackPoint } from './gpx.ts'
 import type { Mode } from './look.ts'
 import { layTrack } from './gpx.ts'
-import { MODES, ROUTED } from './look.ts'
+import { isMode, ROUTED } from './look.ts'
 import { MAX_STATIONS } from './stations.ts'
 
 export type LngLat = [number, number]
@@ -74,8 +74,6 @@ export type StretchChange
 
 // Sends the ladder off as JSON and comes back with what went wrong, or null once the page has the new legs
 export type SendStretch = (stretch: Stretch, ladder: string) => Promise<string | null>
-
-const isMode = (value: string | null | undefined): value is Mode => MODES.includes(value as Mode)
 
 // One stretch of travel being edited, by the list and the map at once. Every change saves straight away and comes back
 // from the server routed, so the two can never disagree with what's stored

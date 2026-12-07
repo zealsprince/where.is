@@ -6,13 +6,14 @@
   import { resolve } from '$app/paths'
   import Flag from '#lib/components/Flag.svelte'
   import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
-  import Stamp from '#lib/components/Stamp.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
+  import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { placeEntries } from '#lib/itinerary.ts'
   import { INK_NAMES, isMode, MODES, STAMP_SHAPES, tripLook } from '#lib/look.ts'
   import { stopNumbers } from '#lib/map/bounds.ts'
   import { photoUrl } from '#lib/photos.ts'
+  import { PHOTO_VISIBILITIES, VISIBILITIES } from '#lib/visibility.ts'
 
   type Leg = PageProps['data']['legs'][number]
   type Place = PageProps['data']['home']['from']
@@ -20,10 +21,7 @@
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange } = useI18n()
 
-  const visibilities = ['public', 'guests', 'private'] as const
   const SEGMENT_NAMES = ['out', 'arrive', 'back'] as const
-  // A photo is only ever held back further than its trip, so there's no public among these
-  const photoVisibilities = ['guests', 'private'] as const
 
   // Submitted values come back only when that form failed, otherwise the fields show what's stored. Every field comes
   // back as text, whichever form it was
@@ -259,7 +257,7 @@
     {label}
     <select name="visibility">
       <option value="" selected={!selected}>{t('admin.trips.photoVisibility.all')}</option>
-      {#each photoVisibilities as visibility (visibility)}
+      {#each PHOTO_VISIBILITIES as visibility (visibility)}
         <option value={visibility} selected={visibility === selected}>{t(`admin.trips.photoVisibility.${visibility}`)}</option>
       {/each}
     </select>
@@ -438,9 +436,7 @@
         {@render counts(data.entries.length, data.photos.length)}
       </p>
       <p class="facts">
-        <Stamp size="small" tone={data.trip.visibility === 'public'
-          ? 'ink'
-          : 'stamp'} tilt={-2}>{t(`admin.trips.visibility.${data.trip.visibility}`)}</Stamp>
+        <VisibilityStamp visibility={data.trip.visibility} />
         <span class="slug">/trips/{data.trip.slug}</span>
       </p>
       <p class="links">
@@ -465,7 +461,7 @@
           <label class="grow">
             {t('admin.trips.fields.visibility')}
             <select name="visibility">
-              {#each visibilities as visibility (visibility)}
+              {#each VISIBILITIES as visibility (visibility)}
                 <option value={visibility} selected={visibility === (failed('trip')?.visibility ?? data.trip.visibility)}>{t(`admin.trips.visibility.${visibility}`)}</option>
               {/each}
             </select>

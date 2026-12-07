@@ -3,13 +3,12 @@ import { ORIGIN } from '$app/env/private'
 import { error, fail } from '@sveltejs/kit'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { createT, isLocale } from '#lib/i18n/index.ts'
+import { DAY_MS } from '#lib/itinerary.ts'
 import { createInvite } from '#lib/server/auth/invites.ts'
 import { isEmail, normalizeEmail } from '#lib/server/auth/login.ts'
 import { db } from '#lib/server/db/index.ts'
 import { invites, users } from '#lib/server/db/schema.ts'
 import { sendInvite } from '#lib/server/email.ts'
-
-const DAY_MS = 24 * 60 * 60 * 1000
 
 export const load: PageServerLoad = () => {
   return {
