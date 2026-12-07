@@ -274,7 +274,11 @@
           easing: leaving
             ? cubicIn
             : cubicOut,
-          css: (_t: number, u: number) => `transform: translate(${-u * 110}vw, ${u * 4}rem) rotate(${-u * 28}deg)`,
+          // A print on its way out keeps the top's z-index, and so does the one taking its place, which comes later in
+          // the page and would paint over it. Leaving, it flies above the whole stack
+          css: (_t: number, u: number) => `${leaving
+            ? `z-index: ${DEPTH + 1}; `
+            : ''}transform: translate(${-u * 110}vw, ${u * 4}rem) rotate(${-u * 28}deg)`,
         }
       : {
           duration: 220,
