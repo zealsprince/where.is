@@ -11,6 +11,7 @@ import {
   addPhotosCommand,
   deleteDayTripPinCommand,
   moveDayTripPinCommand,
+  routeLeg,
   updateDayTripCommand,
   updateDayTripPinCommand,
   updateTripCommand,
@@ -122,7 +123,8 @@ export const actions: Actions = {
     const values = fields(await request.formData(), LEG_FIELDS)
     // Each stretch has its own form for adding to it
     const scope = `newLeg-${values.segment}-${values.stopId}`
-    const added = await attempt(locals.locale, scope, values, () => addLeg(db, id, values))
+    // Routed like a leg from the API, so it follows the roads or rails its mode takes instead of a straight line
+    const added = await attempt(locals.locale, scope, values, () => routeLeg(db, addLeg(db, id, values)))
     return added.ok
       ? { scope, saved: true }
       : added.failure
@@ -135,7 +137,10 @@ export const actions: Actions = {
       return notFound(locals.locale, scope, 'errors.legNotFound')
 
     const values = fields(form, LEG_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updateLeg(db, Number(form.get('id')), values))
+    const updated = await attempt(locals.locale, scope, values, async () => {
+      const leg = updateLeg(db, Number(form.get('id')), values)
+      return leg && await routeLeg(db, leg)
+    })
     if (!updated.ok)
       return updated.failure
     return updated.result
