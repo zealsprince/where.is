@@ -6,6 +6,7 @@ import { ORIGIN } from '$app/env/private'
 import { and, asc, eq, inArray, isNull, lt, ne, or } from 'drizzle-orm'
 import { groupBy } from '#lib/group.ts'
 import { createT, DEFAULT_LOCALE, formatDate } from '#lib/i18n/index.ts'
+import { POSTCARDS } from '#lib/postcards.ts'
 import { destinations, journalEntries, notifications, subscriptions, trips, users } from './db/schema.ts'
 import { letterEmail, sendEmail } from './email.ts'
 import { destinationFollowerIds, unsubscribeToken } from './subscriptions.ts'
@@ -75,6 +76,9 @@ export function destinationRecipientsFor(db: Pick<Db, 'select'>, destinationId: 
 }
 
 export function enqueue(db: Db, { kind, tripId, refId = null, count = 1 }: EnqueueInput) {
+  if (!POSTCARDS)
+    return 0
+
   return db.transaction((tx) => {
     const recipients = recipientsFor(tx, tripId)
     for (const user of recipients) {
@@ -109,7 +113,7 @@ export function enqueue(db: Db, { kind, tripId, refId = null, count = 1 }: Enque
 }
 
 export function enqueueDestination(db: Db, { id, tripId }: Pick<Destination, 'id' | 'tripId'>) {
-  if (tripId === null)
+  if (!POSTCARDS || tripId === null)
     return 0
 
   return db.transaction((tx) => {
@@ -372,6 +376,9 @@ let running = false
 
 // The ticker and the admin's send-now share this, so two runs never pick up the same rows
 export async function runOutbox(db: Db, options: { force?: boolean } = {}) {
+  // Switched off, whatever was still waiting stays unsent
+  if (!POSTCARDS)
+    return { sent: 0, failed: 0, busy: false }
   if (running)
     return { sent: 0, failed: 0, busy: true }
   running = true

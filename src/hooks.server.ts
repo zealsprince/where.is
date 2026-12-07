@@ -5,6 +5,7 @@ import { OWNER_EMAIL } from '$app/env/private'
 import { error, json } from '@sveltejs/kit'
 import { createT, isLocale } from '#lib/i18n/index.ts'
 import { pickLocale } from '#lib/i18n/negotiate.ts'
+import { POSTCARDS } from '#lib/postcards.ts'
 import { resolveApiKey } from '#lib/server/auth/apikeys.ts'
 import { clearSessionCookie, SESSION_COOKIE } from '#lib/server/auth/cookies.ts'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
@@ -38,7 +39,7 @@ export const init: ServerInit = () => {
   // src/env.ts lets it through empty while building, never at boot
   ensureOwner(db, OWNER_EMAIL!)
   deleteExpiredSessions(db)
-  if (!building && !process.env.VITEST)
+  if (!building && !process.env.VITEST && POSTCARDS)
     startTicker(db)
 }
 

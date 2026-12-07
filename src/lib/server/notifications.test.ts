@@ -9,6 +9,8 @@ import { DEBOUNCE_MS, enqueue, MAX_ATTEMPTS, notifyTripPublished, processOutbox,
 import { follow } from './subscriptions.ts'
 import { addJournalEntry } from './trips.ts'
 
+// Postcards are switched off on the site. These tests keep them working for when they're back
+vi.mock('#lib/postcards.ts', () => ({ POSTCARDS: true }))
 vi.mock('$app/env/private', () => ({ ORIGIN: 'https://where.example', RESEND_API_KEY: undefined, EMAIL_FROM: 'test@example.com' }))
 
 let db: ReturnType<typeof createDb>

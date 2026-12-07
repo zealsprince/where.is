@@ -29,6 +29,7 @@
   import { strung } from '#lib/map/strung.ts'
   import { buildThreads, exactStretch } from '#lib/map/threads.ts'
   import { photosByEntry, photoUrl } from '#lib/photos.ts'
+  import { POSTCARDS } from '#lib/postcards.ts'
   import { StretchDraft } from '#lib/stretch.svelte.ts'
 
   const { data, form }: PageProps = $props()
@@ -434,7 +435,9 @@
     {/snippet}
   </Postcard>
 
-  {#if data.follow === 'none'}
+  {#if !POSTCARDS}
+    <!-- Postcards are switched off, so there's nothing to follow -->
+  {:else if data.follow === 'none'}
     <form method="POST" action="?/follow" class="follow">
       <button type="submit">{t('follow.follow')}</button>
     </form>

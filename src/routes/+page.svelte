@@ -28,6 +28,7 @@
   import { tripStrengths, withHidden } from '#lib/map/emphasis.ts'
   import { stayDays } from '#lib/map/trace.ts'
   import { countryTally } from '#lib/passport.ts'
+  import { POSTCARDS } from '#lib/postcards.ts'
   import { similarTrips } from '#lib/similar.ts'
 
   const { data, form }: PageProps = $props()
@@ -618,6 +619,8 @@
                         {#if place.trip}
                           <p class="action"><a href={tripHref(place.trip.slug)} data-sveltekit-reset="false">{t('someday.planned', { trip: place.trip.title })}</a></p>
                         {/if}
+                      {:else if !POSTCARDS}
+                        <!-- Postcards are switched off, so there's nothing to follow -->
                       {:else if data.somedayFollow === 'reader'}
                         <form method="POST" action={place.following
                           ? '?/unfollow#someday'

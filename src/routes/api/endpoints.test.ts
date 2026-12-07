@@ -19,6 +19,8 @@ import * as entries from './trips/[slug]/entries/+server.ts'
 import * as legList from './trips/[slug]/legs/+server.ts'
 import * as stops from './trips/[slug]/stops/+server.ts'
 
+// Postcards are switched off on the site. These tests keep them working for when they're back
+vi.mock('#lib/postcards.ts', () => ({ POSTCARDS: true }))
 vi.mock('$app/env/private', () => ({
   DATABASE_PATH: ':memory:',
   OWNER_EMAIL: 'owner@example.com',

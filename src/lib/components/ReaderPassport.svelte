@@ -6,6 +6,7 @@
   import Passport from '#lib/components/Passport.svelte'
   import Postcard from '#lib/components/Postcard.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { POSTCARDS } from '#lib/postcards.ts'
 
   interface Props {
     data: PageData
@@ -69,7 +70,7 @@
     href={country => resolve(`/?country=${encodeURIComponent(country)}`)}
   />
 
-  {#if data.profile.role !== 'owner'}
+  {#if data.profile.role !== 'owner' && POSTCARDS}
     <Postcard tag="section" tilt={false} airmail class="postcards">
       <h2>{t('follow.postcards')}</h2>
       <form method="POST" action="{me}?/{data.followsEverything ? 'unfollowAll' : 'followAll'}" use:enhance={submit}>

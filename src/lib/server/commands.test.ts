@@ -38,6 +38,8 @@ import { createLocalStorage } from './storage/client.ts'
 import { follow, followDestination } from './subscriptions.ts'
 import { addStop, createTrip, ValidationError } from './trips.ts'
 
+// Postcards are switched off on the site. These tests keep them working for when they're back
+vi.mock('#lib/postcards.ts', () => ({ POSTCARDS: true }))
 vi.mock('$app/env/private', () => ({
   ORIGIN: 'https://where.example',
   OWNER_EMAIL: 'owner@example.com',
