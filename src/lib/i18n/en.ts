@@ -1,10 +1,10 @@
 export const en = {
   nav: {
     admin: 'Admin',
-    about: 'What is this?',
     signIn: 'Sign in',
     signOut: 'Sign out',
     passport: 'Passport',
+    profile: 'Profile',
     language: 'Language',
     theme: 'Theme',
     toDark: 'Dark theme',
@@ -56,6 +56,7 @@ export const en = {
     invite: 'Curious where I\'m off to next?',
     signIn: 'Sign in',
     requestAccess: 'Request access',
+    about: 'What is this?',
   },
   trip: {
     entryPhotos: 'Photos with this entry',

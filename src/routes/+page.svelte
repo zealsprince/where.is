@@ -29,6 +29,7 @@
   import { stayDays } from '#lib/map/trace.ts'
   import { countryTally } from '#lib/passport.ts'
   import { POSTCARDS } from '#lib/postcards.ts'
+  import { sheets } from '#lib/sheets.svelte.ts'
   import { similarTrips } from '#lib/similar.ts'
 
   const { data, form }: PageProps = $props()
@@ -230,6 +231,26 @@
     else
       window.scrollTo({ top: 0 })
   })
+
+  // On a phone my passport comes up over the page from its chip in the header, in place of sitting at the end of the
+  // list. A stamp followed in it puts it away, and so does leaving the page
+  let passportSheet = $state<HTMLDialogElement>()
+
+  $effect(() => {
+    if (sheets.passport && !passportSheet?.open)
+      passportSheet?.showModal()
+    else if (!sheets.passport && passportSheet?.open)
+      passportSheet.close()
+  })
+
+  $effect(() => () => {
+    sheets.passport = false
+  })
+
+  function onPassportClick(event: MouseEvent) {
+    if (event.target === passportSheet || (event.target instanceof Element && event.target.closest('a')))
+      passportSheet?.close()
+  }
 
   // The links in the sidebar say the same with data-sveltekit-reset: the map and the scroll stay where they are
   async function show(href: ResolvedPathname) {
@@ -467,6 +488,16 @@
           {/if}
         </article>
       {:else}
+        <!-- The letter that opened on the way in, for whoever wants to read it again. It takes scripts to open -->
+        {#if hydrated}
+          <button type="button" class="reread" aria-haspopup="dialog" onclick={() => sheets.letter = true}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="1.5" y="3.5" width="13" height="9" rx="1" />
+              <path d="m2 4 6 4.8L14 4" />
+            </svg>
+            {t('home.about')}
+          </button>
+        {/if}
         {#if !data.user}
           <aside class="tag invite">
             <p>{t('home.invite')}</p>
@@ -730,6 +761,17 @@
       {/if}
     </div>
   </aside>
+
+  <!-- Held up from the header, and in here only to reach the passport snippet. A click that lands on the dialog and
+       not on something inside it is a click on the table around the passport -->
+  <dialog class="passport-sheet" bind:this={passportSheet} aria-label={t('passport.title')} onclose={() => sheets.passport = false} onclick={onPassportClick}>
+    {#if sheets.passport}
+      <div class="held">
+        <button type="button" class="shut" onclick={() => passportSheet?.close()}>{t('viewer.close')}</button>
+        {@render passport(false)}
+      </div>
+    {/if}
+  </dialog>
 </main>
 
 <style lang="scss">
@@ -894,6 +936,74 @@
 
   .carried {
     margin-top: 2.5rem;
+  }
+
+  // On a phone it would sit under everything else on the page, so it's held up from the header instead
+  @media (max-width: 47.99rem) {
+    .carried {
+      display: none;
+    }
+  }
+
+  .passport-sheet {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 1rem;
+    overflow-y: auto;
+    border: 0;
+    background: transparent;
+    color: inherit;
+
+    &::backdrop {
+      background: var(--scrim);
+    }
+
+    .held {
+      display: grid;
+      gap: 0.75rem;
+      max-width: 40rem;
+      margin: 0 auto;
+    }
+
+    .shut {
+      justify-self: end;
+      padding: 0.25rem 0.7rem;
+      background: var(--paper-light);
+      font-size: 0.8rem;
+    }
+  }
+
+  // ── Back to the letter ──
+
+  .reread {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    margin: 0 0 1rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-soft);
+    font-size: 0.8rem;
+    text-decoration: underline dashed color-mix(in srgb, currentColor 45%, transparent);
+    text-underline-offset: 0.25em;
+
+    &:hover:not(:disabled) {
+      background: none;
+      color: var(--ink);
+    }
+
+    svg {
+      width: 1rem;
+      height: 1rem;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.3;
+      stroke-linejoin: round;
+    }
   }
 
   // The same width roomy asks about in the script

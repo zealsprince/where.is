@@ -11,6 +11,7 @@
   import Toasts from '#lib/components/Toasts.svelte'
   import { setI18n } from '#lib/i18n/context.ts'
   import { loginPath } from '#lib/next.ts'
+  import { sheets } from '#lib/sheets.svelte.ts'
   import { PAGE_COLORS, rememberTheme } from '#lib/theme.ts'
   import '../app.scss'
 
@@ -20,14 +21,13 @@
 
   let headerHeight = $state(0)
 
-  // The letter that says what this is. It opens by itself on the home page until it's been read, and the button in
-  // the header brings it back anywhere
-  let aboutOpen = $state(false)
+  // The letter that says what this is. It opens by itself on the home page until it's been read, and a line in the
+  // home page's sidebar brings it back
   let offered = false
   $effect(() => {
     if (data.unread && !offered && page.route.id === '/') {
       offered = true
-      aboutOpen = true
+      sheets.letter = true
     }
   })
 
@@ -126,39 +126,44 @@
     <a class="brand" href={resolve('/')} title="where.is">
       <Mark label="where.is" class="mark" />
     </a>
-    <nav>
-      <button type="button" class="about" title={t('nav.about')} aria-label={t('nav.about')} onclick={() => aboutOpen = true}>
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="8" cy="8" r="6.5" />
-          <path d="M8 7.2v4.3" />
-          <circle cx="8" cy="4.8" r="0.6" />
-        </svg>
-      </button>
-      <form class="locales" method="POST" action={resolve('/locale')} aria-label={t('nav.language')}>
-        <button type="submit" name="locale" value="en" lang="en" disabled={data.locale === 'en'}>EN</button>
-        <button type="submit" name="locale" value="de" lang="de" disabled={data.locale === 'de'}>DE</button>
-      </form>
+    <!-- One kind of paper chip for everything in here. My passport is the home page's, so its chip only shows there,
+         and only on a phone, where the passport would otherwise sit at the very end of the list -->
+    <nav class:crowded={data.user?.role === 'owner'}>
+      {#if page.route.id === '/'}
+        <button type="button" class="chip passport" aria-haspopup="dialog" title={t('nav.passport')} onclick={() => sheets.passport = true}>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="3.5" y="1.5" width="9" height="13" rx="1" />
+            <circle cx="8" cy="7" r="2.4" />
+            <path d="M6 11.5h4" />
+          </svg>
+          <span class="word">{t('nav.passport')}</span>
+        </button>
+      {/if}
       <form class="themes" method="POST" action={resolve('/theme')} aria-label={t('nav.theme')} onsubmit={switchTheme}>
-        <button type="submit" name="theme" value={other} title={t(other === 'dark'
+        <button type="submit" class="chip square" name="theme" value={other} title={t(other === 'dark'
           ? 'nav.toDark'
           : 'nav.toLight')} aria-label={t(other === 'dark'
             ? 'nav.toDark'
             : 'nav.toLight')}>
           <svg viewBox="0 0 16 16" aria-hidden="true">
             {#if other === 'dark'}
-              <path d="M13.6 9.8A6 6 0 0 1 6.2 2.4 6 6 0 1 0 13.6 9.8Z" />
+              <path class="filled" d="M13.6 9.8A6 6 0 0 1 6.2 2.4 6 6 0 1 0 13.6 9.8Z" />
             {:else}
-              <circle cx="8" cy="8" r="3" />
+              <circle class="filled" cx="8" cy="8" r="3" />
               <path d="M8 .8v2.4M8 12.8v2.4M.8 8h2.4M12.8 8h2.4M2.9 2.9l1.7 1.7M11.4 11.4l1.7 1.7M2.9 13.1l1.7-1.7M11.4 4.6l1.7-1.7" />
             {/if}
           </svg>
         </button>
       </form>
+      <form class="locales" method="POST" action={resolve('/locale')} aria-label={t('nav.language')}>
+        <button type="submit" name="locale" value="en" lang="en" disabled={data.locale === 'en'}>EN</button>
+        <button type="submit" name="locale" value="de" lang="de" disabled={data.locale === 'de'}>DE</button>
+      </form>
       {#if data.user}
-        <!-- Words on a wide screen. On a phone they'd wrap the header onto two rows, so each turns into its glyph
-             and the word stays for screen readers -->
+        <!-- Glyph and word on a wide screen. On a phone the words would push the header onto two rows, so only the
+             glyph shows and the word stays for screen readers -->
         {#if data.user.role === 'owner'}
-          <a class="glyphed" href={resolve('/admin')} title={t('nav.admin')}>
+          <a class="chip glyphed" href={resolve('/admin')} title={t('nav.admin')}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M2 4h12M2 8h12M2 12h12" />
               <circle cx="5" cy="4" r="1.7" />
@@ -168,16 +173,15 @@
             <span class="word">{t('nav.admin')}</span>
           </a>
         {/if}
-        <a class="glyphed" href={ME} title={data.user.email} onclick={openPassport}>
+        <a class="chip glyphed" href={ME} title={data.user.email} onclick={openPassport}>
           <svg viewBox="0 0 16 16" aria-hidden="true">
-            <rect x="3.5" y="1.5" width="9" height="13" rx="1" />
-            <circle cx="8" cy="7" r="2.4" />
-            <path d="M6 11.5h4" />
+            <circle cx="8" cy="5.2" r="2.6" />
+            <path d="M2.8 14.2c.6-3 2.6-4.6 5.2-4.6s4.6 1.6 5.2 4.6" />
           </svg>
-          <span class="word">{t('nav.passport')}</span>
+          <span class="word">{t('nav.profile')}</span>
         </a>
         <form method="POST" action={resolve('/logout')}>
-          <button class="out glyphed" type="submit" title={t('nav.signOut')}>
+          <button class="chip glyphed" type="submit" title={t('nav.signOut')}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M9 2.5H3.5v11H9M7 8h7M11.5 5.5 14 8l-2.5 2.5" />
             </svg>
@@ -185,7 +189,7 @@
           </button>
         </form>
       {:else}
-        <a href={resolve(loginPath(page.url.pathname + page.url.search))}>{t('nav.signIn')}</a>
+        <a class="chip" href={resolve(loginPath(page.url.pathname + page.url.search))}>{t('nav.signIn')}</a>
       {/if}
     </nav>
   </div>
@@ -206,7 +210,7 @@
 
 <Toasts />
 
-<IntroLetter unread={data.unread} signedIn={Boolean(data.user)} bind:open={aboutOpen} />
+<IntroLetter unread={data.unread} signedIn={Boolean(data.user)} bind:open={sheets.letter} />
 
 <!-- A click that lands on the dialog and not on something inside it is a click on the table around the passport -->
 <dialog class="sheet" bind:this={sheet} aria-label={t('passport.title')} onclose={putAway} onclick={event => event.target === sheet && putAway()}>
@@ -293,7 +297,7 @@
   nav {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem 1rem;
+    gap: 0.4rem 0.5rem;
     align-items: center;
     justify-content: flex-end;
     font-size: 0.95rem;
@@ -303,24 +307,77 @@
     }
   }
 
+  // Everything in the nav is one of these: a slip of paper with a glyph, a word or both, inked under the pointer
+  .chip {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    justify-content: center;
+    height: 1.9rem;
+    padding: 0 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--paper-light);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--shade) 10%, transparent);
+    color: var(--ink);
+    font-family: var(--font-type);
+    font-size: 0.8rem;
+    letter-spacing: 0.03em;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+
+    // A tap would leave it inked until the next one, so only a real pointer gets this
+    @media (hover: hover) {
+      &:hover {
+        border-color: var(--ink);
+        background: var(--ink);
+        color: var(--paper);
+      }
+    }
+
+    svg {
+      flex: none;
+      width: 0.95rem;
+      height: 0.95rem;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.4;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .filled {
+      fill: currentColor;
+    }
+  }
+
+  .square {
+    width: 1.9rem;
+    padding: 0;
+  }
+
+  // Both languages side by side on one slip, the one in use inked in
   .locales {
     display: flex;
-    gap: 0.3rem;
+    height: 1.9rem;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--paper-light);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--shade) 10%, transparent);
 
     button {
-      padding: 0.1rem 0.4rem;
-      border-width: 1px;
-      border-style: dashed;
+      padding: 0 0.5rem;
+      border: 0;
+      border-radius: 0;
       font-size: 0.75rem;
-      rotate: 2deg;
 
-      &:first-child {
-        rotate: -2deg;
+      & + button {
+        border-left: 1px solid var(--line);
       }
 
-      // The current language reads as inked rather than greyed out
       &:disabled {
-        border-style: solid;
         background: var(--ink);
         color: var(--paper-light);
         opacity: 1;
@@ -328,26 +385,9 @@
     }
   }
 
-  .themes button,
-  .about {
-    display: inline-grid;
-    place-items: center;
-    width: 1.45rem;
-    height: 1.45rem;
-    padding: 0;
-    border-width: 1px;
-    border-style: dashed;
-    border-radius: 50%;
-    rotate: -4deg;
-
-    svg {
-      width: 0.85rem;
-      height: 0.85rem;
-      fill: currentColor;
-      stroke: currentColor;
-      stroke-width: 1.4;
-      stroke-linecap: round;
-    }
+  // Wherever there's room, my passport has its own place on the home page
+  .passport {
+    display: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -356,67 +396,35 @@
     }
   }
 
-  .out {
-    padding: 0.25rem 0.7rem;
-    font-size: 0.8rem;
-  }
-
-  .glyphed svg {
-    display: none;
-  }
-
-  // On a phone the nav is one row of paper discs like the theme switch: only the language there isn't, then the
-  // glyphs, their words kept for screen readers
+  // On a phone the chips lose their words, all but my passport's, which says what the button is for. With the admin
+  // in the row too, that one goes as well
   @media (max-width: 47.99rem) {
+    .inner {
+      padding: 0.6rem 1rem;
+    }
+
     nav {
       flex-wrap: nowrap;
-      gap: 0.5rem;
+      gap: 0.4rem;
     }
 
-    .locales button:disabled {
-      display: none;
+    .passport {
+      display: inline-flex;
     }
 
-    .themes button,
-    .about,
-    .glyphed {
-      width: 2.1rem;
-      height: 2.1rem;
-    }
-
-    .glyphed {
-      display: inline-grid;
-      place-items: center;
+    .glyphed,
+    .crowded .passport {
+      width: 1.9rem;
       padding: 0;
-      border: 1px dashed currentColor;
-      border-radius: 50%;
-      color: var(--ink);
-      text-decoration: none;
-      rotate: 3deg;
 
-      &:nth-of-type(2n) {
-        rotate: -3deg;
+      .word {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
       }
-
-      svg {
-        display: block;
-        width: 1rem;
-        height: 1rem;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.4;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-    }
-
-    .word {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
     }
   }
 

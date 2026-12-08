@@ -3,10 +3,10 @@ import type { Messages } from './en.ts'
 export const de: Messages = {
   nav: {
     admin: 'Admin',
-    about: 'Was ist das hier?',
     signIn: 'Anmelden',
     signOut: 'Abmelden',
     passport: 'Reisepass',
+    profile: 'Profil',
     language: 'Sprache',
     theme: 'Farbschema',
     toDark: 'Dunkles Farbschema',
@@ -58,6 +58,7 @@ export const de: Messages = {
     invite: 'Neugierig, wohin es als Nächstes geht?',
     signIn: 'Anmelden',
     requestAccess: 'Zugang anfragen',
+    about: 'Was ist das hier?',
   },
   trip: {
     entryPhotos: 'Fotos zu diesem Eintrag',
