@@ -8,7 +8,7 @@
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import { onMount, tick } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import FilterBar from '#lib/components/FilterBar.svelte'
   import Flag from '#lib/components/Flag.svelte'
@@ -220,10 +220,15 @@
     ? PEEK
     : 0)
 
-  // A new trip starts at its top, wherever the list was scrolled to
+  // A new trip starts at its top, wherever the list was scrolled to. On a phone the page scrolls, not the sidebar
   $effect(() => {
     void selected?.id
-    body?.scrollTo({ top: 0 })
+
+    // Untracked, or turning a phone sideways would count as opening a trip
+    if (untrack(() => wide.current))
+      body?.scrollTo({ top: 0 })
+    else
+      window.scrollTo({ top: 0 })
   })
 
   // The links in the sidebar say the same with data-sveltekit-reset: the map and the scroll stay where they are
