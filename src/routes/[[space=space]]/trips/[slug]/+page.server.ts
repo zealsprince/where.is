@@ -2,8 +2,7 @@ import type { Locale } from '#lib/i18n/index.ts'
 import type { Trip } from '#lib/server/db/schema.ts'
 import type { Viewer } from '#lib/server/policy.ts'
 import type { Actions, PageServerLoad } from './$types'
-import { resolve } from '$app/paths'
-import { error, fail, redirect } from '@sveltejs/kit'
+import { error, fail } from '@sveltejs/kit'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
@@ -20,7 +19,7 @@ import { renderMarkdown } from '#lib/server/markdown.ts'
 import { namesOn } from '#lib/server/members.ts'
 import { assignEntryPhotos, deletePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { canContributeTo, canEditAdditions, canEditTrip, canSeeHomesOf, canSeeNames, tripsReadableBy } from '#lib/server/policy.ts'
-import { inSpace, spaceOf, spaceParamFor, spaceShown } from '#lib/server/spaces.ts'
+import { inSpace, spaceOf, spaceShown } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
@@ -31,11 +30,17 @@ interface TripParams {
   slug: string
 }
 
-// A trip of this space that this reader may see. One in another space reads the same as one that isn't there
+// A trip of this space that this reader may see. A slug is one owner's, so /trips/x is only ever my x and
+// /@sam/trips/x only Sam's. One in another space reads the same as one that isn't there, with nothing to send a reader on
 async function visibleTripIn(params: TripParams, user: Viewer, locale: Locale) {
   const space = await spaceOf(db, params.space)
   const [trip] = space
-    ? await db.select().from(trips).where(and(eq(trips.slug, params.slug), inSpace(space, trips.ownerId), tripsReadableBy(user)))
+    ? await db.select()
+        .from(trips)
+        .where(and(eq(trips.slug, params.slug), inSpace(space, trips.ownerId), tripsReadableBy(user)))
+        // Mine is every site owner's, and only one is ever made. Should a second share a slug, the first owner's wins
+        .orderBy(asc(trips.ownerId))
+        .limit(1)
     : []
   if (!space || !trip)
     error(404, createT(locale)('errors.tripNotFound'))
@@ -44,18 +49,6 @@ async function visibleTripIn(params: TripParams, user: Viewer, locale: Locale) {
 
 async function visibleTrip(params: TripParams, user: Viewer, locale: Locale) {
   return (await visibleTripIn(params, user, locale)).trip
-}
-
-// Slugs are unique across the whole site, so a link that came in through the wrong space, an old /trips one or a
-// postcard's, can only mean one trip. A reader who may see it goes on to where it lives. Anyone else gets the 404
-async function sendOnward(params: TripParams, user: Viewer) {
-  const [trip] = await db.select({ ownerId: trips.ownerId }).from(trips).where(and(eq(trips.slug, params.slug), tripsReadableBy(user)))
-  if (!trip)
-    return
-
-  const space = await spaceParamFor(db, trip.ownerId)
-  if (space !== params.space)
-    redirect(307, resolve('/[[space=space]]/trips/[slug]', { space, slug: params.slug }))
 }
 
 async function followFor(user: Viewer, trip: Trip) {
@@ -71,7 +64,6 @@ async function followFor(user: Viewer, trip: Trip) {
 }
 
 export const load: PageServerLoad = async ({ params, locals }) => {
-  await sendOnward(params, locals.user)
   const { trip, space } = await visibleTripIn(params, locals.user, locals.locale)
 
   const entries = await db.select({

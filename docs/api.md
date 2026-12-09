@@ -28,6 +28,8 @@ A trip's `mode` is `flight`, `train`, `road`, `ship` or `hike`: how I got there.
 
 Path ids are positive integers. Anything else is a 404.
 
+A `[slug]` in a path names one of the key holder's own trips. Slugs are unique per space, so another traveller can have a trip with the same slug, and the API never reaches it.
+
 ## Notifications
 
 Creating a trip, a journal entry or photos tells followers, and so does a PUT or PATCH that takes a private trip visible. Planning a Someday place tells the people following it. Send `"notify": false` in the body, or a `notify=false` field in a multipart upload, to stay quiet, which is what a backfill of old trips wants.

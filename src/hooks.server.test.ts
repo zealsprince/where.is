@@ -195,6 +195,66 @@ describe('the theme', () => {
   })
 })
 
+describe('a co-owner in the admin', () => {
+  function asUser(route: string, session: string, { method = 'GET', id, action }: { method?: string, id?: number, action?: string } = {}) {
+    const url = `http://where.example${route.replace('[id]', String(id))}${action
+      ? `?${action}`
+      : ''}`
+    return {
+      request: new Request(url, {
+        method,
+        headers: {
+          'content-length': String(10 * 1024 * 1024),
+        },
+      }),
+      url: new URL(url),
+      params: id === undefined
+        ? {}
+        : {
+            id: String(id),
+          },
+      route: { id: route },
+      cookies: {
+        get: (name: string) => name === 'session'
+          ? session
+          : undefined,
+        set: vi.fn(),
+        delete: vi.fn(),
+      },
+      locals: {},
+    } as unknown as RequestEvent
+  }
+
+  it('gets through to the trip\'s own admin page and its uploads, and to no other admin page', async () => {
+    const run = await createTrip(db, owner, { title: 'Run together', startDate: '2026-05-01', visibility: 'private' })
+    const other = await createTrip(db, owner, { title: 'Run alone', startDate: '2026-06-01', visibility: 'private' })
+    const coowner = await testGuest(db, owner.id, 'coowner@example.com')
+    const editor = await testGuest(db, owner.id, 'desk-editor@example.com')
+    await setMember(db, owner, run.id, coowner.id, 'coowner')
+    await setMember(db, owner, run.id, editor.id, 'editor')
+    const theirs = await createSession(db, coowner.id)
+    const editors = await createSession(db, editor.id)
+
+    // The page itself decides who it's for, so the hook lets the route through for anyone
+    expect((await call(asUser('/admin/trips/[id]', theirs, { id: run.id }))).resolve).toHaveBeenCalledOnce()
+    for (const route of [
+      '/admin',
+      '/admin/trips',
+      '/admin/guests',
+      '/admin/someday',
+      '/admin/homes',
+      '/admin/invites',
+      '/admin/keys',
+    ])
+      await expect(call(asUser(route, theirs))).rejects.toMatchObject({ status: 404 })
+
+    expect((await call(asUser('/admin/trips/[id]', theirs, { method: 'POST', id: run.id, action: '/addPhotos' }))).resolve).toHaveBeenCalledOnce()
+    await expect(call(asUser('/admin/trips/[id]', theirs, { method: 'POST', id: run.id, action: '/setMember' }))).rejects.toMatchObject({ status: 413 })
+    await expect(call(asUser('/admin/trips/[id]', theirs, { method: 'POST', id: other.id, action: '/addPhotos' }))).rejects.toMatchObject({ status: 413 })
+    await expect(call(asUser('/admin/trips/[id]', editors, { method: 'POST', id: run.id, action: '/addPhotos' }))).rejects.toMatchObject({ status: 413 })
+  })
+})
+
 describe('looking at the site as someone else', () => {
   const asOwner = async (view: string) => ({
     session: await createSession(db, owner.id),

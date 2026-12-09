@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import { exactBytes, formatBytes } from '#lib/bytes.ts'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { spaceParam } from '#lib/spaces.ts'
 
   const { data, form }: PageProps = $props()
-  const { t } = useI18n()
+  const i18n = useI18n()
+  const { t } = i18n
 
   const who = (row: { name: string | null, email: string }) => row.name
     ? `${row.name}, ${row.email}`
@@ -37,28 +39,37 @@
   {/if}
 
   <!-- How full a space is, under its name -->
-  {#snippet usage(row: { photos: { used: number, limit: number | null } })}
-    <p class="muted">{row.photos.limit === null
-      ? t('admin.travellers.photosUnlimited', { used: row.photos.used })
-      : t('admin.travellers.photos', { used: row.photos.used, limit: row.photos.limit })}</p>
+  {#snippet usage(row: { storage: { used: number, limit: number | null } })}
+    <p class="muted">{row.storage.limit === null
+      ? t('admin.travellers.storageUnlimited', {
+          used: formatBytes(row.storage.used, i18n.locale),
+        })
+      : t('admin.travellers.storage', {
+          used: formatBytes(row.storage.used, i18n.locale),
+          limit: formatBytes(row.storage.limit, i18n.locale),
+        })}</p>
   {/snippet}
 
   <!-- A card's two tools, one open at a time. Deleting can't be undone, so it sits folded away behind its own glyph and
        wants the handle typed back -->
-  {#snippet tools(row: { id: number, handle: string | null, photoLimit: number | null })}
+  {#snippet tools(row: { id: number, handle: string | null, storageLimit: number | null })}
     {#if row.handle}
       {@const handle = spaceParam(row.handle)}
       <details class="card-panel" name="traveller-{row.id}">
-        <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.travellers.photoLimit', { handle })} aria-label={t('admin.travellers.photoLimit', { handle })}>
+        <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.travellers.storageLimit', { handle })} aria-label={t('admin.travellers.storageLimit', { handle })}>
           <ToolGlyph tool="edit" />
         </summary>
-        <form method="POST" action="?/photoLimit" class="form">
+        <form method="POST" action="?/storageLimit" class="form">
           <input type="hidden" name="id" value={row.id} />
           <label>
             {t('admin.travellers.limit')}
-            <input name="limit" type="number" min="0" step="1" inputmode="numeric" value={row.photoLimit ?? ''} placeholder={String(data.photoLimit)} />
+            <input name="limit" value={row.storageLimit === null
+              ? ''
+              : exactBytes(row.storageLimit, i18n.locale)} placeholder={exactBytes(data.storageLimit, i18n.locale)} />
           </label>
-          <p class="muted">{t('admin.travellers.limitHint', { limit: data.photoLimit })}</p>
+          <p class="muted">{t('admin.travellers.limitHint', {
+            limit: formatBytes(data.storageLimit, i18n.locale),
+          })}</p>
           <button type="submit">{t('admin.travellers.setLimit')}</button>
         </form>
       </details>

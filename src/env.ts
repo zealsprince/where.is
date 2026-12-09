@@ -1,5 +1,6 @@
 import { building, dev } from '$app/env'
 import { defineEnvVars } from '@sveltejs/kit/env'
+import { parseBytes } from './lib/bytes.ts'
 import { SPACE_MODES } from './lib/spaces.ts'
 
 export const variables = defineEnvVars({
@@ -53,12 +54,16 @@ export const variables = defineEnvVars({
       return known
     },
   },
-  SPACE_PHOTO_LIMIT: {
-    description: 'How many photos a traveller\'s space holds unless the owner sets otherwise, 500 when unset',
+  SPACE_STORAGE_LIMIT: {
+    description: 'How much storage a traveller\'s space may fill unless the owner sets otherwise, like 2 GB or 500 MB, 1 GB when unset',
     schema: (value) => {
-      const limit = Number(value?.trim() || 500)
-      if (!Number.isInteger(limit) || limit < 0)
-        throw new Error('SPACE_PHOTO_LIMIT has to be a whole number, 0 or more')
+      const text = value?.trim()
+      if (!text)
+        return undefined
+
+      const limit = parseBytes(text)
+      if (limit === null)
+        throw new Error('SPACE_STORAGE_LIMIT has to be a size like 2 GB or 500 MB, or a number of bytes')
       return limit
     },
   },

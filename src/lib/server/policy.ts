@@ -2,7 +2,8 @@ import type { Column, SQL } from 'drizzle-orm'
 import type { SpacesMode } from '../spaces.ts'
 import type { Db } from './db/client.ts'
 import type { Destination, Photo, Trip, TripMember, User } from './db/schema.ts'
-import { and, eq, isNull, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { normalizeHandle } from '../spaces.ts'
 import { accessRequests, apiKeys, dayTripPins, dayTrips, destinations, guests, homes, invites, journalEntries, legs, photos, stops, suggestions, tripMembers, trips, users } from './db/schema.ts'
 
 // Every decision about who may see or change what is made here. The rest of the code asks, it never checks a role
@@ -175,39 +176,55 @@ export function canViewAs(user: Viewer) {
 
 // ── Room for photos ──
 
-// SPACE_PHOTO_LIMIT, set once at boot: how many photos a traveller's space holds unless I've said otherwise for them
-let photoAllowance = 500
+// SPACE_STORAGE_LIMIT, set once at boot: how many bytes a traveller's space may fill unless I've said otherwise for them
+export const DEFAULT_STORAGE_LIMIT = 1024 ** 3
 
-export function setPhotoAllowance(next: number) {
-  photoAllowance = next
+let storageAllowance = DEFAULT_STORAGE_LIMIT
+
+export function setStorageAllowance(next: number) {
+  storageAllowance = next
 }
 
-export function defaultPhotoLimit() {
-  return photoAllowance
+export function defaultStorageLimit() {
+  return storageAllowance
 }
 
-// How many photos the space of whoever owns a trip may hold, null for no limit. Mine has none, it's the site's. A
-// traveller's is what I set for them, or the allowance. Every photo on their trips counts, an editor's too, since
-// it's their space the files fill
-export function photoLimitOf(owner: Pick<User, 'id' | 'role' | 'photoLimit'>) {
+// How many bytes the space of whoever owns a trip may fill, null for no limit. Mine has none, it's the site's. A
+// traveller's is what I set for them, or the allowance. Every photo on their trips counts, an editor's and a
+// co-owner's too, since it's their space the files fill
+export function storageLimitOf(owner: Pick<User, 'id' | 'role' | 'storageLimit'>) {
   return isSiteOwner(owner)
     ? null
-    : owner.photoLimit ?? photoAllowance
+    : owner.storageLimit ?? storageAllowance
 }
 
 // Photo uploads are why the site takes large bodies at all. Someone with trips of their own uploads anywhere they can
-// reach. An editor gets the large limit for one upload to one trip they edit, named by its slug, and never otherwise:
-// every other form is a few short fields, and the hook asks before anything has read the body
-export async function takesLargeBodies(db: Querier, user: Viewer, upload?: { tripSlug: string }) {
+// reach. An editor or co-owner gets the large limit for one upload to one trip they add to, named by its space and
+// slug on the trip page or by its id on the trip's admin page, and never otherwise: every other form is a few short
+// fields, and the hook asks before anything has read the body
+export async function takesLargeBodies(db: Querier, user: Viewer, upload?: { space?: string, tripSlug: string } | { tripId: number }) {
   if (canOwn(user))
     return true
 
   if (!user || !upload)
     return false
 
+  if ('tripId' in upload) {
+    return Number.isInteger(upload.tripId) && Boolean((await db.select({ id: trips.id })
+      .from(trips)
+      .where(and(eq(trips.id, upload.tripId), tripsEditableBy(user))))[0])
+  }
+
+  const owners = upload.space === undefined
+    ? siteOwners()
+    : spaceAt(normalizeHandle(upload.space))
   return Boolean((await db.select({ id: trips.id })
     .from(trips)
-    .where(and(eq(trips.slug, upload.tripSlug), tripsContributableBy(user))))[0])
+    .where(and(
+      eq(trips.slug, upload.tripSlug),
+      sql`${trips.ownerId} in (select ${users.id} from ${users} where ${owners})`,
+      tripsContributableBy(user),
+    )))[0])
 }
 
 // The postcard outbox holds everyone's mail, so seeing it and pushing it along is for whoever runs the site
@@ -275,15 +292,24 @@ export async function membershipOf(db: Querier, viewer: Viewer, tripId: number):
     .where(and(eq(tripMembers.tripId, tripId), eq(tripMembers.userId, viewer.id))))[0]?.kind ?? null
 }
 
-// The trip column names one this viewer is on, as an editor when editors is set
-function memberOn(tripId: Column, viewer: Viewer, editors = false): SQL {
+// The kinds of member who may add to a trip, and the one who may also run it as its owner does
+const CONTRIBUTORS: MemberKind[] = ['editor', 'coowner']
+const RUNNERS: MemberKind[] = ['coowner']
+
+// The trip column names one this viewer is on, as one of these kinds when they're given
+function memberOn(tripId: Column, viewer: Viewer, kinds?: MemberKind[]): SQL {
   if (!viewer || viewer.standIn)
     return sql`1 = 0`
 
-  const theirs = editors
-    ? and(eq(tripMembers.userId, viewer.id), eq(tripMembers.kind, 'editor'))
+  const theirs = kinds
+    ? and(eq(tripMembers.userId, viewer.id), inArray(tripMembers.kind, kinds))
     : eq(tripMembers.userId, viewer.id)
   return sql`${tripId} in (select ${tripMembers.tripId} from ${tripMembers} where ${theirs})`
+}
+
+async function isMemberAs(db: Querier, viewer: Viewer, tripId: number, kinds: MemberKind[]) {
+  const kind = await membershipOf(db, viewer, tripId)
+  return kind !== null && kinds.includes(kind)
 }
 
 // Who was on a trip and who added what to it are names, and names are for signed-in readers. A visitor sees the trip
@@ -292,9 +318,15 @@ export function canSeeNames(viewer: Viewer): viewer is Actor {
   return viewer !== null
 }
 
-// Who's on a trip is its owner's to say, like its title and visibility
+// Who's on a trip is for whoever runs it to say, like its title and visibility
 export function membersEditableBy(actor: Viewer) {
   return sql`${tripMembers.tripId} in (select ${trips.id} from ${trips} where ${tripsEditableBy(actor)})`
+}
+
+// The memberships on the actor's own trips, for showing a guest out. Those are the ones being their guest gave them.
+// Being on a trip the actor only co-owns came from that trip's owner, and stays
+export function membersOfOwnTripsOf(actor: Viewer) {
+  return sql`${tripMembers.tripId} in (select ${trips.id} from ${trips} where ${tripsOwnedBy(actor)})`
 }
 
 // Anyone put on a trip can take themselves off it, without asking its owner
@@ -302,9 +334,11 @@ export function membershipsLeavableBy(actor: Viewer) {
   return ownedBy(tripMembers.userId, actor)
 }
 
-// Only the owner's own guests can be put on a trip of theirs. The user column names one of this actor's guests
-export function taggableBy(user: Column, actor: Viewer): SQL {
-  return sql`${user} in (select ${guests.guestId} from ${guests} where ${guestsEditableBy(actor)})`
+// Only the trip owner's own guests can be put on a trip, whoever of its runners is doing it. A co-owner picks from the
+// owner's guests and never brings in their own. The user column names one of them. Whether the actor runs the trip is
+// for the caller to have asked first
+export function taggableOn(user: Column, trip: Pick<Trip, 'ownerId'>): SQL {
+  return sql`${user} in (select ${guests.guestId} from ${guests} where ${eq(guests.ownerId, trip.ownerId)})`
 }
 
 // ── Reading ──
@@ -369,9 +403,10 @@ export function destinationsReadableBy(viewer: Viewer) {
 }
 
 // A photo can be held back further than its trip, never shown wider. Both of these go next to the trip's own check,
-// not in its place. Whoever put a photo up still sees it after holding it back to the owner
-export async function canReadPhoto(db: Querier, viewer: Viewer, trip: Pick<Trip, 'ownerId'>, photo: Pick<Photo, 'visibility' | 'addedBy'>) {
-  if (photo.visibility === null || keeps(viewer, trip.ownerId) || owns(viewer, photo.addedBy))
+// not in its place. Held back to the owner, it still shows to the trip's co-owners, who may change it, and to whoever
+// put it up
+export async function canReadPhoto(db: Querier, viewer: Viewer, trip: Pick<Trip, 'id' | 'ownerId'>, photo: Pick<Photo, 'visibility' | 'addedBy'>) {
+  if (photo.visibility === null || owns(viewer, photo.addedBy) || await canEditTrip(db, viewer, trip))
     return true
 
   return photo.visibility === 'guests' && await isGuestOf(db, viewer, trip.ownerId)
@@ -384,7 +419,7 @@ export function photosReadableBy(viewer: Viewer): SQL {
 
   return or(
     open,
-    sql`${photos.tripId} in (select ${trips.id} from ${trips} where ${keptBy(trips.ownerId, viewer)})`,
+    sql`${photos.tripId} in (select ${trips.id} from ${trips} where ${tripsEditableBy(viewer)})`,
     ownedBy(photos.addedBy, viewer),
     and(eq(photos.visibility, 'guests'), sql`${photos.tripId} in (select ${trips.id} from ${trips} where ${hostedBy(trips.ownerId, viewer)})`),
   )!
@@ -397,13 +432,24 @@ export async function canSeeHomesOf(db: Querier, viewer: Viewer, ownerId: number
 
 // ── Writing ──
 
-// The trip's own row: its title, slug, dates, look and visibility, and who's on it. That stays with its owner, whoever
-// else is on it. Adding to a trip is canContributeTo
-export async function canEditTrip(_db: Querier, actor: Viewer, trip: Pick<Trip, 'ownerId'>) {
-  return keeps(actor, trip.ownerId)
+// The trip's own row: its title, slug, dates, look and visibility, and who's on it. Its owner's, and its co-owners',
+// who run the trip with them and change whatever is on it. A co-owner on a trip whose owner's space is shut runs
+// nothing. Adding to a trip is canContributeTo
+export async function canEditTrip(db: Querier, actor: Viewer, trip: Pick<Trip, 'id' | 'ownerId'>) {
+  if (keeps(actor, trip.ownerId))
+    return true
+
+  return await isMemberAs(db, actor, trip.id, RUNNERS) && await isKeeper(db, trip.ownerId)
 }
 
 export function tripsEditableBy(actor: Viewer) {
+  return or(keptBy(trips.ownerId, actor), and(memberOn(trips.id, actor, RUNNERS), keptByKeeper(trips.ownerId)))!
+}
+
+// The actor's own trips, the ones in their space. A trip a co-owner runs with someone stays in that someone's space:
+// it's never in the co-owner's lists, never planned from their Someday places, and never reached by slug through their
+// API key, since a slug only names a trip inside its owner's space
+export function tripsOwnedBy(actor: Viewer) {
   return keptBy(trips.ownerId, actor)
 }
 
@@ -414,17 +460,17 @@ export async function canContributeTo(db: Querier, actor: Viewer, trip: Pick<Tri
   if (keeps(actor, trip.ownerId))
     return true
 
-  return await membershipOf(db, actor, trip.id) === 'editor' && await isKeeper(db, trip.ownerId)
+  return await isMemberAs(db, actor, trip.id, CONTRIBUTORS) && await isKeeper(db, trip.ownerId)
 }
 
 export function tripsContributableBy(actor: Viewer) {
-  return or(keptBy(trips.ownerId, actor), and(memberOn(trips.id, actor, true), keptByKeeper(trips.ownerId)))!
+  return or(keptBy(trips.ownerId, actor), and(memberOn(trips.id, actor, CONTRIBUTORS), keptByKeeper(trips.ownerId)))!
 }
 
 // What an editor wrote or put up is theirs to change. Everyone else's on the trip, the owner's above all, isn't: an
 // editor adds to the trip and never rewrites it. Asked once for a trip, then of each entry and photo on it
 export async function canEditAdditions(db: Querier, actor: Viewer, trip: Pick<Trip, 'id' | 'ownerId'>): Promise<(row: { addedBy: number | null }) => boolean> {
-  if (keeps(actor, trip.ownerId))
+  if (await canEditTrip(db, actor, trip))
     return () => true
 
   if (!await canContributeTo(db, actor, trip))
@@ -433,20 +479,21 @@ export async function canEditAdditions(db: Querier, actor: Viewer, trip: Pick<Tr
   return row => owns(actor, row.addedBy)
 }
 
-// Deleting a trip stays with its owner, whoever else may edit it. Asked before the photo files go, which can't come back
-export function canDeleteTrip(actor: Viewer, trip: Pick<Trip, 'ownerId'>) {
-  return keeps(actor, trip.ownerId)
+// Deleting a trip is for whoever runs it, its co-owners too, and never an editor. Asked before the photo files go,
+// which can't come back
+export function canDeleteTrip(db: Querier, actor: Viewer, trip: Pick<Trip, 'id' | 'ownerId'>) {
+  return canEditTrip(db, actor, trip)
 }
 
 export function tripsDeletableBy(actor: Viewer) {
-  return keptBy(trips.ownerId, actor)
+  return tripsEditableBy(actor)
 }
 
 function editableTripIds(actor: Viewer): SQL {
   return sql`select ${trips.id} from ${trips} where ${tripsContributableBy(actor)}`
 }
 
-// An entry or photo on a trip this actor adds to, that's either their own trip or their own addition
+// An entry or photo on a trip this actor adds to, that's either a trip they run or their own addition
 function additionEditable(tripId: Column, addedBy: Column, actor: Viewer): SQL {
   return and(
     sql`${tripId} in (${editableTripIds(actor)})`,

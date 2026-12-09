@@ -264,6 +264,7 @@ export const en = {
     kinds: {
       companion: 'You were there',
       editor: 'You were there, and can add to it',
+      coowner: 'You were there, and run it with me',
     },
     roles: {
       owner: 'Owner',
@@ -365,7 +366,7 @@ export const en = {
       noFiles: 'The photos themselves aren\'t in it, only what\'s recorded about them.',
       download: 'Download it',
     },
-    photos: {
+    storage: {
       used: 'Photos in my space: {used} of {limit}',
     },
     home: {
@@ -401,7 +402,7 @@ export const en = {
       deleteTrip: 'Delete trip',
       members: {
         title: 'Who was there',
-        hint: 'Guests of mine I travelled with. A companion sees the trip whoever it\'s shown to and is named on it. An editor can also add stops, entries and photos, and change their own.',
+        hint: 'Guests of mine I travelled with. A companion sees the trip whoever it\'s shown to and is named on it. An editor can also add stops, entries and photos, and change their own. A co-owner can do everything on it I can: change any entry or photo, its settings and who\'s on it, and delete it.',
         none: 'Just me so far.',
         noGuests: 'Every guest of mine is on this trip already.',
         add: 'Put on the trip',
@@ -410,6 +411,7 @@ export const en = {
         kinds: {
           companion: 'Companion',
           editor: 'Editor',
+          coowner: 'Co-owner',
         },
         change: 'Change what {who} is on this trip',
         remove: 'Take {who} off this trip',
@@ -659,11 +661,11 @@ export const en = {
       typeHandle: 'Type {handle} to confirm',
       deleteSubmit: 'Delete everything',
       deleted: 'Deleted everything in {handle}.',
-      photos: 'Photos: {used} of {limit}',
-      photosUnlimited: 'Photos: {used}',
-      photoLimit: 'Change how many photos {handle} can keep',
-      limit: 'Photos allowed',
-      limitHint: 'Empty for the usual {limit}.',
+      storage: 'Photos: {used} of {limit}',
+      storageUnlimited: 'Photos: {used}',
+      storageLimit: 'Change how much room {handle} has for photos',
+      limit: 'Room for photos',
+      limitHint: 'A size like 2 GB or 500 MB, or empty for the usual {limit}.',
       setLimit: 'Set it',
     },
     requests: {
@@ -713,7 +715,7 @@ export const en = {
     invalidVisibility: 'That visibility doesn\'t exist.',
     invalidCoordinates: 'Latitude goes from -90 to 90 and longitude from -180 to 180, and you need both or neither.',
     slugRequired: 'The slug can\'t be empty.',
-    slugTaken: 'Another trip already uses that slug.',
+    slugTaken: 'Another trip in this space already uses that slug.',
     handleInvalid: 'A handle is 2 to 30 lowercase letters, digits and hyphens, and a few names are kept for the site.',
     handleTaken: 'Someone already has that handle.',
     handleMismatch: 'That isn\'t the handle, so nothing was deleted.',
@@ -727,8 +729,8 @@ export const en = {
     photosRequired: 'Pick at least one photo.',
     photoType: 'JPEG, PNG or WebP only, so no HEIC.',
     photoTooLarge: 'That\'s over 25 MB.',
-    photoQuota: 'That\'s as many photos as this space can hold, so it didn\'t go up.',
-    invalidPhotoLimit: 'The limit has to be a whole number, 0 or more, or empty for the usual one.',
+    storageQuota: 'There\'s no room left in this space for that one, so it didn\'t go up.',
+    invalidStorageLimit: 'Write the limit as a size like 2 GB or 500 MB, or leave it empty for the usual one.',
     photoFailed: 'I couldn\'t process that image.',
     tooLarge: 'That was too much to send at once.',
     failed: 'That didn\'t go through. Try again in a moment.',

@@ -6,7 +6,7 @@ import { admin } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { destinations, notifications, trips, users } from '#lib/server/db/schema.ts'
 import { runOutbox } from '#lib/server/notifications.ts'
-import { canRunOutbox, destinationsEditableBy, tripsEditableBy } from '#lib/server/policy.ts'
+import { canRunOutbox, destinationsEditableBy, tripsOwnedBy } from '#lib/server/policy.ts'
 
 // The outbox is the site's, so a traveller's admin has no page here
 function outbox(locals: App.Locals) {
@@ -36,7 +36,7 @@ export const load: PageServerLoad = async ({ locals }) => {
       .leftJoin(trips, eq(trips.id, notifications.tripId))
       // Postcards about my own trips and places. Who they went to is mine to know, nobody else's
       .where(or(
-        tripsEditableBy(user),
+        tripsOwnedBy(user),
         and(eq(notifications.kind, 'destination'), sql`${notifications.refId} in (select ${destinations.id} from ${destinations} where ${destinationsEditableBy(user)})`),
       ))
       .orderBy(desc(notifications.id))

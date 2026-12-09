@@ -4,8 +4,8 @@ import { createT } from '#lib/i18n/index.ts'
 import { admin } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { attempt } from '#lib/server/form.ts'
-import { canManageTravellers, defaultPhotoLimit, spacesMode } from '#lib/server/policy.ts'
-import { approveSpace, closeSpace, deleteSpace, denySpace, giveSpace, listTravellers, reopenSpace, setPhotoLimit } from '#lib/server/spaces.ts'
+import { canManageTravellers, defaultStorageLimit, spacesMode } from '#lib/server/policy.ts'
+import { approveSpace, closeSpace, deleteSpace, denySpace, giveSpace, listTravellers, reopenSpace, setStorageLimit } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { normalizeHandle } from '#lib/spaces.ts'
 
@@ -23,7 +23,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 
   return {
     mode: spacesMode(),
-    photoLimit: defaultPhotoLimit(),
+    storageLimit: defaultStorageLimit(),
     asking: travellers.filter(row => row.space === 'requested'),
     active: travellers.filter(row => row.space === 'active'),
     closed: travellers.filter(row => row.space === 'closed'),
@@ -80,7 +80,7 @@ export const actions: Actions = {
     const user = site(locals)
     return decided(locals, await request.formData(), id => reopenSpace(db, user, id))
   },
-  photoLimit: async ({ request, locals }) => {
+  storageLimit: async ({ request, locals }) => {
     const user = site(locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
@@ -90,7 +90,7 @@ export const actions: Actions = {
     }
 
     const set = await attempt(locals.locale, scope, values, () => Number.isInteger(id)
-      ? setPhotoLimit(db, user, id, values.limit)
+      ? setStorageLimit(db, user, id, values.limit)
       : undefined)
     if (!set.ok)
       return set.failure

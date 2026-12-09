@@ -10,7 +10,7 @@ import { db } from '#lib/server/db/index.ts'
 import { trips } from '#lib/server/db/schema.ts'
 import { deleteDestination, listDestinations } from '#lib/server/destinations.ts'
 import { attempt, fields, notFound } from '#lib/server/form.ts'
-import { tripsEditableBy } from '#lib/server/policy.ts'
+import { tripsOwnedBy } from '#lib/server/policy.ts'
 import { acceptSuggestion, declineSuggestion, findSuggestion, listSuggestions } from '#lib/server/suggestions.ts'
 
 const DESTINATION_FIELDS = [
@@ -41,7 +41,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   return {
     destinations: await listDestinations(db, user),
     suggestions: await listSuggestions(db, user),
-    trips: await db.select({ id: trips.id, title: trips.title }).from(trips).where(tripsEditableBy(user)).orderBy(desc(trips.startDate)),
+    trips: await db.select({ id: trips.id, title: trips.title }).from(trips).where(tripsOwnedBy(user)).orderBy(desc(trips.startDate)),
   }
 }
 

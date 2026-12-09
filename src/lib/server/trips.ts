@@ -6,7 +6,7 @@ import { and, asc, desc, eq, gt, lt, max } from 'drizzle-orm'
 import { INK_NAMES, MODES, STAMP_SHAPES } from '#lib/look.ts'
 import { VISIBILITIES } from '#lib/visibility.ts'
 import { journalEntries, stops, trips } from './db/schema.ts'
-import { entriesEditableBy, stopsEditableBy, tripsContributableBy, tripsDeletableBy, tripsEditableBy } from './policy.ts'
+import { entriesEditableBy, stopsEditableBy, tripsContributableBy, tripsDeletableBy, tripsEditableBy, tripsOwnedBy } from './policy.ts'
 import { slugify, uniqueSlug } from './slug.ts'
 
 export class ValidationError extends Error {
@@ -160,11 +160,11 @@ export async function touch(db: Pick<Db, 'update'>, tripId: number) {
   }).where(eq(trips.id, tripId))
 }
 
-async function chosenSlug(db: Db, value: Field, tripId?: number) {
+async function chosenSlug(db: Db, ownerId: number, value: Field, tripId?: number) {
   const slug = slugify(value ?? '')
   if (!slug)
     throw new ValidationError('errors.slugRequired')
-  if (await uniqueSlug(db, slug, tripId) !== slug)
+  if (await uniqueSlug(db, ownerId, slug, tripId) !== slug)
     throw new ValidationError('errors.slugTaken')
   return slug
 }
@@ -176,17 +176,17 @@ export async function editableTrip(db: Pick<Db, 'select'>, actor: Actor, id: num
 }
 
 // One of the actor's own trips by id. For what ties the trip to the rest of its owner's things, like planning a
-// Someday place into it, which an editor has no part in
+// Someday place into it, which an editor or a co-owner has no part in
 export async function ownTrip(db: Pick<Db, 'select'>, actor: Actor, id: number): Promise<Trip | undefined> {
-  return (await db.select().from(trips).where(and(eq(trips.id, id), tripsEditableBy(actor))))[0]
+  return (await db.select().from(trips).where(and(eq(trips.id, id), tripsOwnedBy(actor))))[0]
 }
 
 // Whoever creates a trip owns it. Who may create one at all is for the route to have asked the policy
 export async function createTrip(db: Db, owner: Actor, input: TripInput): Promise<Trip> {
   const values = tripValues(input)
   const slug = input.slug === undefined
-    ? await uniqueSlug(db, slugify(values.title) || 'trip')
-    : await chosenSlug(db, input.slug)
+    ? await uniqueSlug(db, owner.id, slugify(values.title) || 'trip')
+    : await chosenSlug(db, owner.id, input.slug)
 
   const [row] = await db.insert(trips)
     .values({
@@ -204,8 +204,15 @@ export async function updateTrip(db: Db, actor: Actor, id: number, input: TripIn
     ...values,
     updatedAt: new Date().toISOString(),
   }
-  if (input.slug !== undefined)
-    changes.slug = await chosenSlug(db, input.slug, id)
+  if (input.slug !== undefined) {
+    // Unique among the trip's owner's slugs, whoever is changing it
+    const [trip] = await db.select({ ownerId: trips.ownerId }).from(trips).where(and(eq(trips.id, id), tripsEditableBy(actor)))
+    if (!trip)
+      return undefined
+
+    changes.slug = await chosenSlug(db, trip.ownerId, input.slug, id)
+  }
+
   return (await db.update(trips).set(changes).where(and(eq(trips.id, id), tripsEditableBy(actor))).returning())[0]
 }
 

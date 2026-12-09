@@ -37,10 +37,10 @@ SPACES=request  # signed-in users ask from /space, the owner answers
 SPACES=open     # signed-in users make their own from /space
 ```
 
-`SPACE_PHOTO_LIMIT` is how many photos a traveller's space holds unless it's set otherwise on `/admin/travellers`, 500 when unset:
+`SPACE_STORAGE_LIMIT` is how much storage a traveller's photos may fill unless it's set otherwise on `/admin/travellers`, 1 GB when unset. A KB is 1024 bytes:
 
 ```sh
-SPACE_PHOTO_LIMIT=500
+SPACE_STORAGE_LIMIT=1GB
 ```
 
 ### CLI

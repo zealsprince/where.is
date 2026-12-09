@@ -5,7 +5,7 @@ import { actor, created, endpoint, notify, pick, readBody, TRIP_FIELDS } from '#
 import { createTripCommand } from '#lib/server/commands.ts'
 import { db } from '#lib/server/db/index.ts'
 import { trips } from '#lib/server/db/schema.ts'
-import { tripsEditableBy } from '#lib/server/policy.ts'
+import { tripsOwnedBy } from '#lib/server/policy.ts'
 
 export const GET: RequestHandler = endpoint(async ({ locals }) => {
   return json(await db.select({
@@ -18,7 +18,7 @@ export const GET: RequestHandler = endpoint(async ({ locals }) => {
     updatedAt: trips.updatedAt,
   })
     .from(trips)
-    .where(tripsEditableBy(actor(locals)))
+    .where(tripsOwnedBy(actor(locals)))
     .orderBy(desc(trips.startDate), desc(trips.id)))
 })
 

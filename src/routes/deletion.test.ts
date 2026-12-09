@@ -99,16 +99,16 @@ describe('exporting from the admin', () => {
   })
 })
 
-describe('a traveller\'s photo limit on the travellers page', () => {
+describe('a traveller\'s room for photos on the travellers page', () => {
   it('is mine to set and nobody else\'s', async () => {
-    expect((await post(travellerActions.photoLimit as Run, sam, { id: sam.id, limit: 9999 })).status).toBe(404)
-    expect((await fresh(sam)).photoLimit).toBeNull()
+    expect((await post(travellerActions.storageLimit as Run, sam, { id: sam.id, limit: '9 GB' })).status).toBe(404)
+    expect((await fresh(sam)).storageLimit).toBeNull()
 
-    expect((await post(travellerActions.photoLimit as Run, a, { id: sam.id, limit: 50 })).status).toBe(200)
-    expect((await fresh(sam)).photoLimit).toBe(50)
-    expect((await post(travellerActions.photoLimit as Run, a, { id: sam.id, limit: 'lots' })).status).toBe(400)
-    expect((await post(travellerActions.photoLimit as Run, a, { id: sam.id, limit: '' })).status).toBe(200)
-    expect((await fresh(sam)).photoLimit).toBeNull()
+    expect((await post(travellerActions.storageLimit as Run, a, { id: sam.id, limit: '50 MB' })).status).toBe(200)
+    expect((await fresh(sam)).storageLimit).toBe(50 * 1024 ** 2)
+    expect((await post(travellerActions.storageLimit as Run, a, { id: sam.id, limit: 'lots' })).status).toBe(400)
+    expect((await post(travellerActions.storageLimit as Run, a, { id: sam.id, limit: '' })).status).toBe(200)
+    expect((await fresh(sam)).storageLimit).toBeNull()
   })
 })
 

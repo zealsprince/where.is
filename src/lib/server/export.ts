@@ -3,7 +3,7 @@ import type { Actor } from './policy.ts'
 import { asc, inArray } from 'drizzle-orm'
 import { groupBy } from '#lib/group.ts'
 import { dayTripPins, dayTrips, destinations, homes, journalEntries, legs, photos, stops, trips } from './db/schema.ts'
-import { canUseAdmin, destinationsEditableBy, homesEditableBy, tripsEditableBy } from './policy.ts'
+import { canUseAdmin, destinationsEditableBy, homesEditableBy, tripsOwnedBy } from './policy.ts'
 
 type Querier = Pick<Db, 'select'>
 
@@ -15,7 +15,7 @@ export async function spaceExport(db: Querier, actor: Actor) {
   if (!canUseAdmin(actor))
     return undefined
 
-  const kept = await db.select().from(trips).where(tripsEditableBy(actor)).orderBy(asc(trips.startDate), asc(trips.id))
+  const kept = await db.select().from(trips).where(tripsOwnedBy(actor)).orderBy(asc(trips.startDate), asc(trips.id))
   const tripIds = kept.map(trip => trip.id)
 
   // Only children of the trips above, which the policy already picked

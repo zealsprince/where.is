@@ -7,8 +7,8 @@ import { admin } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { apiKeys, destinations, guests, invites, notifications, stops, trips, users } from '#lib/server/db/schema.ts'
 import { MAX_ATTEMPTS } from '#lib/server/notifications.ts'
-import { photoRoom } from '#lib/server/photos.ts'
-import { apiKeysEditableBy, canManageTravellers, canRunOutbox, destinationsEditableBy, guestsEditableBy, invitesEditableBy, tripsEditableBy } from '#lib/server/policy.ts'
+import { storageRoom } from '#lib/server/photos.ts'
+import { apiKeysEditableBy, canManageTravellers, canRunOutbox, destinationsEditableBy, guestsEditableBy, invitesEditableBy, tripsOwnedBy } from '#lib/server/policy.ts'
 
 export const load: PageServerLoad = async ({ locals }) => {
   const user = admin(locals)
@@ -25,7 +25,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     title: trips.title,
     startDate: trips.startDate,
     endDate: trips.endDate,
-  }).from(trips).where(tripsEditableBy(user)).orderBy(desc(trips.startDate))
+  }).from(trips).where(tripsOwnedBy(user)).orderBy(desc(trips.startDate))
   const dated = allTrips.length
     ? await db.select({ tripId: stops.tripId, arriveOn: stops.arriveOn, departOn: stops.departOn })
         .from(stops)
@@ -38,16 +38,16 @@ export const load: PageServerLoad = async ({ locals }) => {
 
   // Postcards about my own trips and places
   const unsent = and(isNull(notifications.sentAt), or(
-    sql`${notifications.tripId} in (select ${trips.id} from ${trips} where ${tripsEditableBy(user)})`,
+    sql`${notifications.tripId} in (select ${trips.id} from ${trips} where ${tripsOwnedBy(user)})`,
     and(eq(notifications.kind, 'destination'), sql`${notifications.refId} in (select ${destinations.id} from ${destinations} where ${destinationsEditableBy(user)})`),
   ))
 
   // A space with a limit says how close to it it is. Mine has none
-  const room = await photoRoom(db, user.id)
+  const room = await storageRoom(db, user.id)
 
   return {
     now: now.toISOString(),
-    photos: room.limit === null
+    storage: room.limit === null
       ? null
       : { used: room.used, limit: room.limit },
     trips: {

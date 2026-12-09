@@ -31,8 +31,8 @@ export const users = sqliteTable('users', {
   space: text({
     enum: SPACE_STATES,
   }),
-  // How many photos their space may hold, set by me. Null is SPACE_PHOTO_LIMIT
-  photoLimit: integer(),
+  // How many bytes of storage their space may fill, set by me. Null is SPACE_STORAGE_LIMIT
+  storageLimit: integer(),
 }, table => [
   // An index and not a column constraint. SQLite can only add that by rebuilding the table, and dropping users cascades into everything that points at it
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
@@ -42,11 +42,12 @@ export const users = sqliteTable('users', {
 // The tables with an ownerId are the roots: whoever it names owns the row and everything that hangs off it. In SQLite
 // the column was added to tables that already had rows, which can't take a NOT NULL without a rebuild, and a rebuild
 // drops the table and cascades into everything pointing at it. So the database lets a null through here and the
-// types don't, and a null owner is nobody's: the policy never matches it
+// types don't, and a null owner is nobody's: the policy never matches it. trips was rebuilt later to take slugs per
+// owner, behind the guard in migrate.ts, and kept the null so a database with no owner yet still migrates
 export const trips = sqliteTable('trips', {
   id: integer().primaryKey({ autoIncrement: true }),
   ownerId: integer().notNull().references(() => users.id),
-  slug: text().notNull().unique(),
+  slug: text().notNull(),
   title: text().notNull(),
   summary: text(),
   startDate: text().notNull(),
@@ -62,6 +63,8 @@ export const trips = sqliteTable('trips', {
   updatedAt: text().notNull().default(now),
 }, table => [
   index('trips_owner_idx').on(table.ownerId),
+  // A slug is one owner's, so /trips/porto-2026 and /@sam/trips/porto-2026 can both be there
+  uniqueIndex('trips_owner_slug_idx').on(table.ownerId, table.slug),
 ])
 
 export const stops = sqliteTable('stops', {
@@ -179,6 +182,9 @@ export const photos = sqliteTable('photos', {
   exif: text({ mode: 'json' }).$type<PhotoExif>(),
   // Its large image is a JPEG carrying the photo's gain map, so a screen that can shows it in HDR. Otherwise WebP
   hdr: integer({ mode: 'boolean' }).notNull().default(false),
+  // What its copies in storage weigh, large and thumb together, in bytes. Null for a photo from before that was
+  // counted, which counts as nothing against its space: those are all mine, and my space has no limit
+  bytes: integer(),
   // Who the photo is held back to, on top of what its trip allows. Null shows it to everyone who can see the trip
   visibility: text({
     enum: PHOTO_VISIBILITIES,

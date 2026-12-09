@@ -3,14 +3,32 @@ import { and, count, eq } from 'drizzle-orm'
 import { admin } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { accessRequests, users } from '#lib/server/db/schema.ts'
-import { canManageTravellers, canRunOutbox, canViewAs, isTraveller, requestsEditableBy } from '#lib/server/policy.ts'
+import { canManageTravellers, canRunOutbox, canUseAdmin, canViewAs, isTraveller, requestsEditableBy } from '#lib/server/policy.ts'
 import { spaceParamOf } from '#lib/server/spaces.ts'
 import { waitingSuggestions } from '#lib/server/suggestions.ts'
 
-export const load: LayoutServerLoad = async ({ locals }) => {
+export const load: LayoutServerLoad = async ({ locals, route }) => {
+  // Only a trip's own admin page lets in someone without an admin, a co-owner of that trip, and it asks the trip
+  // itself. They get the page and none of the tabs to the rest. Anywhere else this is the admin's 404
+  if (route.id === '/admin/trips/[id]' && !canUseAdmin(locals.user)) {
+    return {
+      desk: false,
+      pendingRequests: 0,
+      pendingSuggestions: 0,
+      pendingSpaces: 0,
+      space: undefined,
+      site: {
+        outbox: false,
+        viewAs: false,
+        travellers: false,
+      },
+    }
+  }
+
   const user = admin(locals)
 
   return {
+    desk: true,
     // Shown on the nav, so someone knocking gets seen from any admin page
     pendingRequests: (await db.select({
       total: count(),

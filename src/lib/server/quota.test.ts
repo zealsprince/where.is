@@ -1,6 +1,6 @@
 import type { Db } from './db/client.ts'
 import type { Trip, User } from './db/schema.ts'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { count, eq } from 'drizzle-orm'
@@ -10,9 +10,9 @@ import { addPhotosCommand } from './commands.ts'
 import { photos, users } from './db/schema.ts'
 import { testDb, testGuest, testOwner, testTraveller } from './db/testing.ts'
 import { setMember } from './members.ts'
-import { addPhoto, photoRoom } from './photos.ts'
-import { setPhotoAllowance, setSpacesMode } from './policy.ts'
-import { listTravellers, setPhotoLimit } from './spaces.ts'
+import { addPhoto, photoKey, replacePhoto, storageRoom, VARIANTS } from './photos.ts'
+import { DEFAULT_STORAGE_LIMIT, setSpacesMode, setStorageAllowance } from './policy.ts'
+import { listTravellers, setStorageLimit } from './spaces.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { createTrip, ValidationError } from './trips.ts'
 
@@ -24,7 +24,8 @@ vi.mock('$app/env/private', () => ({
   EMAIL_FROM: 'test@example.com',
 }))
 
-// How many photos a space holds. Me, A, with no limit, and Sam, a traveller, under an allowance of two
+// How much storage a space's photos fill. Me, A, with no limit, and Sam, a traveller, under an allowance of two photos'
+// worth, measured off one of mine. Every plain test photo comes out of the resize the same size
 
 let db: Db
 let root: string
@@ -33,21 +34,27 @@ let sam: User
 let editor: User
 let mine: Trip
 let theirs: Trip
+let size: number
 
 const storage = () => createLocalStorage(root)
 
-async function file() {
+async function file(name = 'a.png', { width = 40, height = 30, noisy = false } = {}) {
   return {
     buffer: await sharp({
       create: {
-        width: 40,
-        height: 30,
+        width,
+        height,
         channels: 3,
         background: '#4a7',
+        ...noisy
+          ? {
+              noise: { type: 'gaussian', mean: 128, sigma: 60 },
+            }
+          : {},
       },
     }).png().toBuffer(),
     type: 'image/png',
-    name: 'a.png',
+    name,
   }
 }
 
@@ -61,11 +68,13 @@ async function photosOn(trip: Trip) {
 
 const files = () => readdirSync(root, { recursive: true }).map(String).filter(path => path.includes('.')).length
 
+// What a photo's copies weigh on disk, every variant together
+const onDisk = (photo: Parameters<typeof photoKey>[0]) => VARIANTS.reduce((total, variant) => total + statSync(join(root, photoKey(photo, variant))).size, 0)
+
 beforeEach(async () => {
   db = await testDb()
   root = mkdtempSync(join(tmpdir(), 'quota-'))
   setSpacesMode('invite')
-  setPhotoAllowance(2)
 
   a = await testOwner(db, 'a@example.com')
   sam = await testTraveller(db, 'sam@example.com', 'sam')
@@ -73,97 +82,155 @@ beforeEach(async () => {
   mine = await createTrip(db, a, { title: 'Mine', startDate: '2026-01-01' })
   theirs = await createTrip(db, sam, { title: 'Sam\'s', startDate: '2026-02-01' })
   await setMember(db, sam, theirs.id, editor.id, 'editor')
+
+  size = (await upload(a, mine))!.bytes!
+  setStorageAllowance(2 * size)
 })
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true })
   setSpacesMode('off')
-  setPhotoAllowance(500)
+  setStorageAllowance(DEFAULT_STORAGE_LIMIT)
 })
 
 describe('a space\'s room for photos', () => {
+  it('keeps what each photo\'s copies in storage weigh, together', async () => {
+    const photo = (await upload(sam, theirs))!
+
+    expect(photo.bytes).toBe(onDisk(photo))
+    expect(photo.bytes).toBe(size)
+  })
+
   it('takes photos up to the allowance and turns the next away, leaving no row or file behind', async () => {
     await upload(sam, theirs)
     await upload(sam, theirs)
-    expect(await photoRoom(db, sam.id)).toEqual({ used: 2, limit: 2 })
+    expect(await storageRoom(db, sam.id)).toEqual({ used: 2 * size, limit: 2 * size })
 
     const filesBefore = files()
-    await expect(upload(sam, theirs)).rejects.toMatchObject({ key: 'errors.photoQuota' })
+    await expect(upload(sam, theirs)).rejects.toMatchObject({ key: 'errors.storageQuota' })
     expect(await photosOn(theirs)).toBe(2)
     expect(files()).toBe(filesBefore)
+  })
+
+  it('turns away a photo that would only just go past it', async () => {
+    setStorageAllowance(2 * size - 1)
+    await upload(sam, theirs)
+
+    await expect(upload(sam, theirs)).rejects.toMatchObject({ key: 'errors.storageQuota' })
+    expect(await storageRoom(db, sam.id)).toEqual({ used: size, limit: 2 * size - 1 })
   })
 
   it('counts an editor\'s photos against the space they fill, and holds them to it', async () => {
     await upload(editor, theirs)
     await upload(sam, theirs)
     await expect(upload(editor, theirs)).rejects.toThrow(ValidationError)
-    expect(await photoRoom(db, sam.id)).toEqual({ used: 2, limit: 2 })
+    expect(await storageRoom(db, sam.id)).toEqual({ used: 2 * size, limit: 2 * size })
   })
 
   it('says so for each file in a batch, and keeps the ones that fit', async () => {
-    const files = await Promise.all([1, 2, 3].map(async (index) => {
-      const { buffer } = await file()
-      return new File([buffer], `${index}.png`, { type: 'image/png' })
-    }))
-    const result = await addPhotosCommand(db, sam, storage(), theirs.id, files, {}, { notify: false })
+    setStorageAllowance(2 * size + 1)
+    const sent = await Promise.all([
+      file('1.png'),
+      file('big.png', { width: 400, height: 300, noisy: true }),
+      file('2.png'),
+      file('3.png'),
+    ])
+    const result = await addPhotosCommand(db, sam, storage(), theirs.id, sent.map(({ buffer, name }) => new File([buffer], name, { type: 'image/png' })), {}, { notify: false })
+
+    // The big one doesn't fit after the first, the next small one still does, and then the space is full
     expect(result).toEqual({
       added: 2,
       failures: [
-        { name: '3.png', key: 'errors.photoQuota' },
+        { name: 'big.png', key: 'errors.storageQuota' },
+        { name: '3.png', key: 'errors.storageQuota' },
       ],
     })
   })
 
+  it('weighs a replaced photo by its new copies, and holds the new ones to the room', async () => {
+    const photo = (await upload(sam, theirs))!
+    await upload(sam, theirs)
+
+    // Full, but the same weight again fits where the old copies were
+    const same = (await replacePhoto(db, sam, storage(), photo.id, await file('again.png')))!
+    expect(same.bytes).toBe(size)
+
+    const before = onDisk(photo)
+    await expect(replacePhoto(db, sam, storage(), photo.id, await file('big.png', { width: 400, height: 300, noisy: true }))).rejects.toMatchObject({ key: 'errors.storageQuota' })
+    expect(onDisk(photo)).toBe(before)
+    expect((await db.select({ bytes: photos.bytes }).from(photos).where(eq(photos.id, photo.id)))[0].bytes).toBe(size)
+
+    // With room, the new weight is what's kept
+    await setStorageLimit(db, a, sam.id, '1 GB')
+    const big = (await replacePhoto(db, sam, storage(), photo.id, await file('big.png', { width: 400, height: 300, noisy: true })))!
+    expect(big.bytes).toBe(onDisk(big))
+    expect(big.bytes).toBeGreaterThan(size)
+    expect((await storageRoom(db, sam.id)).used).toBe(big.bytes! + size)
+  })
+
+  it('counts a photo from before sizes were kept as nothing', async () => {
+    await upload(sam, theirs)
+    await db.insert(photos).values({
+      tripId: theirs.id,
+      position: 9,
+      width: 4,
+      height: 3,
+    })
+
+    expect(await storageRoom(db, sam.id)).toEqual({ used: size, limit: 2 * size })
+    await upload(sam, theirs)
+  })
+
   it('has no limit for me', async () => {
-    setPhotoAllowance(0)
+    setStorageAllowance(0)
     await upload(a, mine)
     await upload(a, mine)
-    await upload(a, mine)
-    expect(await photoRoom(db, a.id)).toEqual({ used: 3, limit: null })
+    expect(await storageRoom(db, a.id)).toEqual({ used: 3 * size, limit: null })
   })
 
   it('lets me raise or lower one traveller\'s, and put it back', async () => {
     await upload(sam, theirs)
     await upload(sam, theirs)
 
-    expect(await setPhotoLimit(db, a, sam.id, '3')).toMatchObject({ photoLimit: 3 })
+    expect(await setStorageLimit(db, a, sam.id, String(3 * size))).toMatchObject({ storageLimit: 3 * size })
     await upload(sam, theirs)
     await expect(upload(sam, theirs)).rejects.toThrow(ValidationError)
 
     // Lowered under what they have, they keep it all and take nothing more
-    await setPhotoLimit(db, a, sam.id, '1')
-    expect(await photoRoom(db, sam.id)).toEqual({ used: 3, limit: 1 })
+    expect(await setStorageLimit(db, a, sam.id, `${size} B`)).toMatchObject({ storageLimit: size })
+    expect(await storageRoom(db, sam.id)).toEqual({ used: 3 * size, limit: size })
     await expect(upload(sam, theirs)).rejects.toThrow(ValidationError)
 
-    await setPhotoLimit(db, a, sam.id, ' ')
-    expect(await photoRoom(db, sam.id)).toEqual({ used: 3, limit: 2 })
+    expect(await setStorageLimit(db, a, sam.id, '1,5 GB')).toMatchObject({ storageLimit: 1.5 * 1024 ** 3 })
+    await setStorageLimit(db, a, sam.id, ' ')
+    expect(await storageRoom(db, sam.id)).toEqual({ used: 3 * size, limit: 2 * size })
 
-    await expect(setPhotoLimit(db, a, sam.id, '-1')).rejects.toMatchObject({ key: 'errors.invalidPhotoLimit' })
-    await expect(setPhotoLimit(db, a, sam.id, '2.5')).rejects.toMatchObject({ key: 'errors.invalidPhotoLimit' })
+    for (const value of ['-1', '2.5', 'lots', '5 PB'])
+      await expect(setStorageLimit(db, a, sam.id, value)).rejects.toMatchObject({ key: 'errors.invalidStorageLimit' })
   })
 
   it('is mine alone to change, and never for an owner', async () => {
-    expect(await setPhotoLimit(db, sam, sam.id, '1000')).toBeUndefined()
-    expect(await setPhotoLimit(db, editor, sam.id, '1000')).toBeUndefined()
-    expect(await setPhotoLimit(db, a, a.id, '1')).toBeUndefined()
-    expect(await setPhotoLimit(db, a, editor.id, '1')).toBeUndefined()
+    expect(await setStorageLimit(db, sam, sam.id, '1000 GB')).toBeUndefined()
+    expect(await setStorageLimit(db, editor, sam.id, '1000 GB')).toBeUndefined()
+    expect(await setStorageLimit(db, a, a.id, '1 MB')).toBeUndefined()
+    expect(await setStorageLimit(db, a, editor.id, '1 MB')).toBeUndefined()
 
     setSpacesMode('off')
-    expect(await setPhotoLimit(db, a, sam.id, '1000')).toBeUndefined()
+    expect(await setStorageLimit(db, a, sam.id, '1000 GB')).toBeUndefined()
 
-    expect((await db.select({ photoLimit: users.photoLimit }).from(users)).map(row => row.photoLimit)).toEqual([null, null, null])
+    expect((await db.select({ storageLimit: users.storageLimit }).from(users)).map(row => row.storageLimit)).toEqual([null, null, null])
   })
 
   it('shows me each space\'s usage on the travellers list', async () => {
     await upload(sam, theirs)
     await upload(a, mine)
-    await setPhotoLimit(db, a, sam.id, '10')
+    await setStorageLimit(db, a, sam.id, '10 MB')
 
     const { travellers } = await listTravellers(db, a)
-    expect(travellers.map(row => [row.handle, row.photos])).toEqual([
+    expect(travellers.map(row => [row.handle, row.storage])).toEqual([
       [
         'sam',
-        { used: 1, limit: 10 },
+        { used: size, limit: 10 * 1024 ** 2 },
       ],
     ])
   })

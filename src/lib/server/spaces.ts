@@ -3,11 +3,12 @@ import type { Db } from './db/client.ts'
 import type { User } from './db/schema.ts'
 import type { Actor, Viewer } from './policy.ts'
 import type { Storage } from './storage/client.ts'
-import { and, asc, count, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
+import { parseBytes } from '../bytes.ts'
 import { isHandle, normalizeHandle, spaceParam } from '../spaces.ts'
 import { accessRequests, apiKeys, destinations, guests, homes, invites, photos, subscriptions, suggestions, trips, users } from './db/schema.ts'
-import { photoKey, VARIANTS } from './photos.ts'
-import { canAskForSpace, canManageTravellers, canOpenSpace, canRenameSpace, canWithdrawSpaceRequest, isSiteOwner, openSpaces, photoLimitOf, siteOwners, spaceAt, spaceHolders, spacesDeletableBy } from './policy.ts'
+import { bytesUsed, photoKey, VARIANTS } from './photos.ts'
+import { canAskForSpace, canManageTravellers, canOpenSpace, canRenameSpace, canWithdrawSpaceRequest, isSiteOwner, openSpaces, siteOwners, spaceAt, spaceHolders, spacesDeletableBy, storageLimitOf } from './policy.ts'
 import { followsAll, followsEverything } from './subscriptions.ts'
 import { ValidationError } from './trips.ts'
 
@@ -90,12 +91,30 @@ export function spaceParamOf(handle: string | null) {
     : spaceParam(handle)
 }
 
-// The address of whoever keeps a row, for sending a reader who came in through the wrong space to the right one
-export async function spaceParamFor(db: Querier, ownerId: number) {
-  const [owner] = await db.select({ id: users.id, role: users.role, handle: users.handle }).from(users).where(eq(users.id, ownerId))
+function ownerSpaceParam(owner: Pick<User, 'id' | 'role' | 'handle'> | undefined) {
   return owner && !isSiteOwner(owner)
     ? spaceParamOf(owner.handle)
     : undefined
+}
+
+// The address of whoever keeps a row
+export async function spaceParamFor(db: Querier, ownerId: number) {
+  const [owner] = await db.select({ id: users.id, role: users.role, handle: users.handle }).from(users).where(eq(users.id, ownerId))
+  return ownerSpaceParam(owner)
+}
+
+// The same for each of these owners at once, for a list of trips from more than one space. A slug only means a trip
+// inside its owner's space, so every link to one carries that space
+export async function spaceParamsFor(db: Querier, ownerIds: number[]) {
+  const owners = ownerIds.length
+    ? await db.select({ id: users.id, role: users.role, handle: users.handle }).from(users).where(inArray(users.id, [
+        ...new Set(ownerIds),
+      ]))
+    : []
+  const byId = new Map(owners.map(owner => [owner.id, owner]))
+  return (ownerId: number | null) => ownerId === null
+    ? undefined
+    : ownerSpaceParam(byId.get(ownerId))
 }
 
 // The same as a path to land on after signing in, null for mine, which is where a sign-in lands anyway
@@ -181,7 +200,7 @@ export async function listTravellers(db: Querier, actor: Actor) {
     name: users.name,
     handle: users.handle,
     space: users.space,
-    photoLimit: users.photoLimit,
+    storageLimit: users.storageLimit,
   }).from(users).where(spaceHolders()).orderBy(asc(users.email))
 
   // How full each space is, in one pass over the photos of everyone listed
@@ -189,7 +208,7 @@ export async function listTravellers(db: Querier, actor: Actor) {
   const used = new Map(ids.length
     ? (await db.select({
         ownerId: trips.ownerId,
-        used: count(),
+        used: bytesUsed(),
       })
         .from(photos)
         .innerJoin(trips, eq(trips.id, photos.tripId))
@@ -201,30 +220,30 @@ export async function listTravellers(db: Querier, actor: Actor) {
   return {
     travellers: everyone.filter(user => user.space !== null).map(user => ({
       ...user,
-      photos: {
+      storage: {
         used: used.get(user.id) ?? 0,
-        limit: photoLimitOf(user),
+        limit: storageLimitOf(user),
       },
     })),
     others: everyone.filter(user => user.space === null),
   }
 }
 
-// How many photos one traveller's space may hold. Empty puts them back on SPACE_PHOTO_LIMIT. A space already past a
-// lower limit keeps what it has and takes nothing more
-export async function setPhotoLimit(db: Db, actor: Actor, userId: number, value: string) {
+// How many bytes one traveller's space may fill, written like 2 GB. Empty puts them back on SPACE_STORAGE_LIMIT. A
+// space already past a lower limit keeps what it has and takes nothing more
+export async function setStorageLimit(db: Db, actor: Actor, userId: number, value: string) {
   if (!canManageTravellers(actor))
     return undefined
 
   const text = value.trim()
   const limit = text === ''
     ? null
-    : Number(text)
-  if (limit !== null && (!Number.isInteger(limit) || limit < 0))
-    throw new ValidationError('errors.invalidPhotoLimit')
+    : parseBytes(text)
+  if (text !== '' && limit === null)
+    throw new ValidationError('errors.invalidStorageLimit')
 
   return (await db.update(users)
-    .set({ photoLimit: limit })
+    .set({ storageLimit: limit })
     .where(and(eq(users.id, userId), spaceHolders(), isNotNull(users.space)))
     .returning())[0]
 }
@@ -317,7 +336,7 @@ export async function deleteSpace(db: Db, actor: Actor, storage: Storage, userId
     await tx.delete(trips).where(theirs(trips.ownerId))
     await tx.delete(homes).where(theirs(homes.ownerId))
 
-    await tx.update(users).set({ space: null, photoLimit: null }).where(theirs(users.id))
+    await tx.update(users).set({ space: null, storageLimit: null }).where(theirs(users.id))
     return { id: target.id, handle: target.handle, files }
   })
   if (!deleted)

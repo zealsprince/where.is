@@ -50,8 +50,7 @@
     },
   ])
 
-  // The forms post to /me wherever the passport is shown. Its trips span every space, and a trip link without one
-  // goes on to the space the trip lives in
+  // The forms post to /me wherever the passport is shown. Its trips span every space, so each link carries its own
   const me = resolve('/me')
 
   const submit: SubmitFunction = () => ({ result, update }) => result.type === 'success' && saved
@@ -85,7 +84,7 @@
       <ul class="plain-list followed">
         {#each data.tagged as trip (trip.id)}
           <li>
-            <span><a href={resolve('/[[space=space]]/trips/[slug]', { slug: trip.slug })}>{trip.title}</a><span class="country">, {t(`passport.kinds.${trip.kind}`)}</span></span>
+            <span><a href={resolve('/[[space=space]]/trips/[slug]', { space: trip.space, slug: trip.slug })}>{trip.title}</a><span class="country">, {t(`passport.kinds.${trip.kind}`)}</span></span>
             <form method="POST" action="{me}?/leave" use:enhance={submit}>
               <input type="hidden" name="tripId" value={trip.id} />
               <button type="submit" onclick={confirmLeave(trip.title)}>{t('passport.leave')}</button>
@@ -136,7 +135,7 @@
         <ul class="plain-list followed">
           {#each data.followed as trip (trip.id)}
             <li>
-              <a href={resolve('/[[space=space]]/trips/[slug]', { slug: trip.slug })}>{trip.title}</a>
+              <a href={resolve('/[[space=space]]/trips/[slug]', { space: trip.space, slug: trip.slug })}>{trip.title}</a>
               <form method="POST" action="{me}?/unfollow" use:enhance={submit}>
                 <input type="hidden" name="tripId" value={trip.id} />
                 <button type="submit">{t('follow.stop')}</button>
@@ -153,7 +152,7 @@
         <ul class="plain-list followed">
           {#each data.someday as place (place.id)}
             <li>
-              <span>{#if place.plannedSlug}<a href={resolve('/[[space=space]]/trips/[slug]', { slug: place.plannedSlug })}>{place.name}</a>{:else}{place.name}{/if}{#if place.country}<span class="country">, {place.country}</span>{/if}</span>
+              <span>{#if place.plannedSlug}<a href={resolve('/[[space=space]]/trips/[slug]', { space: place.plannedSpace, slug: place.plannedSlug })}>{place.name}</a>{:else}{place.name}{/if}{#if place.country}<span class="country">, {place.country}</span>{/if}</span>
               <form method="POST" action="{me}?/unfollowSomeday" use:enhance={submit}>
                 <input type="hidden" name="destinationId" value={place.id} />
                 <button type="submit">{t('follow.stop')}</button>

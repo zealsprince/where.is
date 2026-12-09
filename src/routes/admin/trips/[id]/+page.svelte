@@ -439,7 +439,9 @@
 {/snippet}
 
 <main class="page">
-  <p class="back"><a href={resolve('/admin/trips')}>{t('admin.trips.back')}</a></p>
+  {#if data.desk}
+    <p class="back"><a href={resolve('/admin/trips')}>{t('admin.trips.back')}</a></p>
+  {/if}
 
   <header class="head">
     <div>
@@ -451,7 +453,7 @@
       </p>
       <p class="facts">
         <VisibilityStamp visibility={data.trip.visibility} />
-        <span class="slug">/trips/{data.trip.slug}</span>
+        <span class="slug">{tripPage}</span>
       </p>
       <p class="links">
         <a class="action" href={tripPage}>{t('admin.trips.openTrip')}</a>

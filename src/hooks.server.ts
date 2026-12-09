@@ -1,7 +1,7 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks'
 import process from 'node:process'
 import { building, dev } from '$app/env'
-import { OWNER_EMAIL, SPACE_PHOTO_LIMIT, SPACES } from '$app/env/private'
+import { OWNER_EMAIL, SPACE_STORAGE_LIMIT, SPACES } from '$app/env/private'
 import { error, json } from '@sveltejs/kit'
 import { createT, isLocale } from '#lib/i18n/index.ts'
 import { pickLocale } from '#lib/i18n/negotiate.ts'
@@ -17,11 +17,15 @@ import { runMigrations } from '#lib/server/db/migrate.ts'
 import { seed } from '#lib/server/db/seed.ts'
 import { LOCALE_COOKIE } from '#lib/server/locale.ts'
 import { startTicker } from '#lib/server/notifications.ts'
-import { canUseAdmin, setPhotoAllowance, setSpacesMode, takesLargeBodies } from '#lib/server/policy.ts'
+import { canUseAdmin, DEFAULT_STORAGE_LIMIT, setSpacesMode, setStorageAllowance, takesLargeBodies } from '#lib/server/policy.ts'
 import { THEME_COOKIE } from '#lib/theme.ts'
 
 // A bare startsWith('/api') would also catch a route like /apiary
 const API_ROUTE = /^\/api(?:\/|$)/
+
+// A trip's own admin page opens to its co-owners too, who may have no admin of their own. It asks the trip and 404s
+// for anyone who doesn't run it. Every other admin page stays shut to them
+const TRIP_DESK = '/admin/trips/[id]'
 
 // What still works while I'm looking as someone else: getting back, signing out and switching language or theme
 const PREVIEW_WRITES = new Set([
@@ -33,7 +37,7 @@ const PREVIEW_WRITES = new Set([
 
 export const init: ServerInit = async () => {
   setSpacesMode(SPACES ?? 'off')
-  setPhotoAllowance(SPACE_PHOTO_LIMIT ?? 500)
+  setStorageAllowance(SPACE_STORAGE_LIMIT ?? DEFAULT_STORAGE_LIMIT)
   await runMigrations(db)
 
   // src/env.ts lets it through empty while building, never at boot. The owner comes first, the demo trip is theirs
@@ -95,7 +99,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.theme = theme
 
   // Matched on the route id, since the raw pathname can be percent-encoded past a string check
-  if (event.route.id?.startsWith('/admin') && !canUseAdmin(event.locals.user))
+  if (event.route.id?.startsWith('/admin') && event.route.id !== TRIP_DESK && !canUseAdmin(event.locals.user))
     error(404, createT(locale)('errors.notFound'))
 
   // The stand-in guest is my own row, so a follow made in disguise would be mine. Looking changes nothing
@@ -104,11 +108,16 @@ export const handle: Handle = async ({ event, resolve }) => {
     error(403, createT(locale)('errors.previewOnly'))
 
   // Photo uploads are why the site takes large bodies at all: in admin, on a trip page, my passport photo. Everyone
-  // the policy doesn't trust with them gets the small limit. A trip page's upload names its trip, so an editor of that
-  // one trip can be let through for that one form
-  const upload = event.route.id === '/[[space=space]]/trips/[slug]' && event.url.searchParams.has('/addPhotos') && event.params.slug
-    ? { tripSlug: event.params.slug }
-    : undefined
+  // the policy doesn't trust with them gets the small limit. A trip's upload names its trip, so an editor or co-owner
+  // of that one trip can be let through for that one form
+  const uploading = event.url.searchParams.has('/addPhotos')
+  const upload = uploading && event.route.id === '/[[space=space]]/trips/[slug]' && event.params.slug
+    ? { space: event.params.space, tripSlug: event.params.slug }
+    : uploading && event.route.id === TRIP_DESK && event.params.id
+      ? {
+          tripId: Number(event.params.id),
+        }
+      : undefined
   const capped = !reading && !await takesLargeBodies(db, event.locals.user, upload)
     ? {
         ...event,

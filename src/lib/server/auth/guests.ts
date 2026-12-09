@@ -3,7 +3,7 @@ import type { Actor } from '../policy.ts'
 import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
 import { accessRequests, destinations, guests, invites, loginTokens, subscriptions, tripMembers, trips, users } from '../db/schema.ts'
 import { forgetTags } from '../members.ts'
-import { guestsEditableBy, invitesEditableBy, membersEditableBy, requestsEditableBy } from '../policy.ts'
+import { guestsEditableBy, invitesEditableBy, membersOfOwnTripsOf, requestsEditableBy } from '../policy.ts'
 import { followsAll } from '../subscriptions.ts'
 
 // Someone this actor has let in
@@ -95,7 +95,7 @@ export async function removeGuest(db: Db, actor: Actor, id: number) {
 
     // Only my guests can be on my trips, and the policy trusts that: a membership left behind would keep a private
     // trip open to someone I've shown out
-    const tagged = await tx.delete(tripMembers).where(and(eq(tripMembers.userId, id), membersEditableBy(actor))).returning({ tripId: tripMembers.tripId })
+    const tagged = await tx.delete(tripMembers).where(and(eq(tripMembers.userId, id), membersOfOwnTripsOf(actor))).returning({ tripId: tripMembers.tripId })
     await forgetTags(tx, id, tagged.map(row => row.tripId))
 
     // The invite keeps its place in the list, it just forgets who used it

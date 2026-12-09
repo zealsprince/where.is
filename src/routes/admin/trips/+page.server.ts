@@ -7,7 +7,7 @@ import { createTripCommand } from '#lib/server/commands.ts'
 import { db } from '#lib/server/db/index.ts'
 import { stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
-import { tripsEditableBy } from '#lib/server/policy.ts'
+import { tripsOwnedBy } from '#lib/server/policy.ts'
 
 export const load: PageServerLoad = async ({ locals }) => {
   return {
@@ -21,7 +21,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     })
       .from(trips)
       .leftJoin(stops, eq(stops.tripId, trips.id))
-      .where(tripsEditableBy(admin(locals)))
+      .where(tripsOwnedBy(admin(locals)))
       .groupBy(trips.id)
       .orderBy(desc(trips.startDate)),
   }

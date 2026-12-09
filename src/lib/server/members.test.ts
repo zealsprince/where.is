@@ -7,19 +7,23 @@ import { join } from 'node:path'
 import { and, asc, eq } from 'drizzle-orm'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { removeGuest } from './auth/guests.ts'
+import { createApiKey, revokeApiKey } from './auth/apikeys.ts'
+import { removeGuest, renameGuest } from './auth/guests.ts'
+import { createInvite } from './auth/invites.ts'
 import { addJournalEntryCommand, addPhotosCommand, updateTripCommand } from './commands.ts'
 import { addDayTrip, addDayTripPin, deleteDayTripPin, updateDayTrip, updateDayTripPin } from './daytrips.ts'
-import { dayTripPins, dayTrips, destinations, guests, journalEntries, legs, notifications, photos, stops, tripMembers, trips, users } from './db/schema.ts'
+import { apiKeys, dayTripPins, dayTrips, destinations, guests, homes, invites, journalEntries, legs, notifications, photos, stops, tripMembers, trips, users } from './db/schema.ts'
 import { testDb, testGuest, testOwner, testTraveller } from './db/testing.ts'
+import { createDestination, deleteDestination, planDestination, updateDestination } from './destinations.ts'
+import { createHome, deleteHome, updateHome } from './homes.ts'
 import { addLeg, deleteLeg, updateLeg } from './legs.ts'
 import { leaveTrip, listMembers, namesOn, removeMember, setMember, taggable, tripsOn } from './members.ts'
 import { processOutbox } from './notifications.ts'
 import { addPhoto, assignEntryPhotos, deletePhoto, movePhoto, replacePhoto, updatePhoto } from './photos.ts'
-import { canContributeTo, canDeleteTrip, canEditAdditions, canEditTrip, canReadPhoto, canReadTrip, entriesEditableBy, photosEditableBy, photosReadableBy, setSpacesMode, takesLargeBodies, tripsContributableBy, tripsReadableBy } from './policy.ts'
+import { apiKeysEditableBy, canContributeTo, canDeleteTrip, canEditAdditions, canEditTrip, canReadPhoto, canReadTrip, entriesEditableBy, guestsEditableBy, invitesEditableBy, photosEditableBy, photosReadableBy, setSpacesMode, takesLargeBodies, tripsContributableBy, tripsDeletableBy, tripsEditableBy, tripsOwnedBy, tripsReadableBy } from './policy.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { followEverything } from './subscriptions.ts'
-import { addJournalEntry, addStop, createTrip, deleteJournalEntry, deleteStop, deleteTrip, moveStop, updateJournalEntry, updateStop, updateTrip } from './trips.ts'
+import { addJournalEntry, addStop, createTrip, deleteJournalEntry, deleteStop, deleteTrip, moveStop, ownTrip, updateJournalEntry, updateStop, updateTrip } from './trips.ts'
 
 // On here, so a postcard about being put on a trip has somewhere to go
 vi.mock('#lib/postcards.ts', () => ({ POSTCARDS: true }))
@@ -121,6 +125,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true })
+  setSpacesMode('off')
 })
 
 async function everything() {
@@ -262,7 +267,7 @@ describe('an editor', () => {
     const before = await everything()
 
     expect(await canEditTrip(db, editor, mine.trip)).toBe(false)
-    expect(canDeleteTrip(editor, mine.trip)).toBe(false)
+    expect(await canDeleteTrip(db, editor, mine.trip)).toBe(false)
     await ownersOnly(editor, mine)
 
     expect(await everything()).toEqual(before)
@@ -285,6 +290,8 @@ describe('an editor', () => {
 
   it('gets the large body limit only for an upload to the trip they edit', async () => {
     expect(await takesLargeBodies(db, editor, { tripSlug: mine.trip.slug })).toBe(true)
+    // The same slug in another space is another trip
+    expect(await takesLargeBodies(db, editor, { space: '@someone', tripSlug: mine.trip.slug })).toBe(false)
     expect(await takesLargeBodies(db, editor, { tripSlug: elsewhere.trip.slug })).toBe(false)
     expect(await takesLargeBodies(db, editor, { tripSlug: theirs.trip.slug })).toBe(false)
     expect(await takesLargeBodies(db, editor)).toBe(false)
@@ -342,6 +349,7 @@ describe('taking someone off', () => {
     expect(await tripsOn(db, companion)).toEqual([
       {
         id: mine.trip.id,
+        ownerId: mine.trip.ownerId,
         slug: mine.trip.slug,
         title: mine.trip.title,
         kind: 'companion',
@@ -360,6 +368,177 @@ describe('taking someone off', () => {
 
     expect(await db.select().from(tripMembers).where(eq(tripMembers.userId, editor.id))).toEqual([])
     expect(await canReadTrip(db, editor, mine.trip)).toBe(false)
+  })
+})
+
+// Kim is a guest of mine I made co-owner of the private trip. They run it as I do and reach nothing else of mine
+describe('a co-owner', () => {
+  let coowner: User
+
+  beforeEach(async () => {
+    coowner = await testGuest(db, a.id, 'coowner@example.com')
+    await db.update(users).set({ name: 'Kim' }).where(eq(users.id, coowner.id))
+    expect(await setMember(db, a, mine.trip.id, coowner.id, 'coowner')).toMatchObject({ kind: 'coowner' })
+  })
+
+  it('does everything I can on the trip, to what I and an editor put there too', async () => {
+    const sams = (await addJournalEntry(db, editor, mine.trip.id, { date: '2026-05-03', body: 'Sam wrote this' }))!
+    const samsPhoto = (await addPhoto(db, editor, storage(), mine.trip.id, await file('s.png'), { visibility: 'private' }))!
+
+    expect(await canEditTrip(db, coowner, mine.trip)).toBe(true)
+    expect(await canDeleteTrip(db, coowner, mine.trip)).toBe(true)
+    expect(await canContributeTo(db, coowner, mine.trip)).toBe(true)
+    expect(await takesLargeBodies(db, coowner, { tripSlug: mine.trip.slug })).toBe(true)
+    expect(await takesLargeBodies(db, coowner, { tripId: mine.trip.id })).toBe(true)
+
+    // Settings, visibility included, and the slug, which stays unique among my trips
+    const saved = await updateTripCommand(db, coowner, mine.trip.id, {
+      title: 'Run by Kim',
+      slug: 'run-by-kim',
+      startDate: '2026-05-01',
+      visibility: 'guests',
+    }, { notify: false })
+    expect(saved).toMatchObject({
+      title: 'Run by Kim',
+      slug: 'run-by-kim',
+      visibility: 'guests',
+      ownerId: a.id,
+    })
+    await expect(updateTrip(db, coowner, mine.trip.id, { title: 'Run by Kim', slug: elsewhere.trip.slug, startDate: '2026-05-01' })).rejects.toThrow('errors.slugTaken')
+
+    // Every entry and photo, mine and Sam's, held back or not
+    expect(await canReadPhoto(db, coowner, mine.trip, mine.held)).toBe(true)
+    expect(await canReadPhoto(db, coowner, mine.trip, samsPhoto)).toBe(true)
+    expect(await updateJournalEntry(db, coowner, mine.entry.id, { date: '2026-05-02', body: 'Kim rewrote mine' })).toMatchObject({ body: 'Kim rewrote mine' })
+    expect(await updateJournalEntry(db, coowner, sams.id, { date: '2026-05-03', body: 'Kim rewrote Sam\'s' })).toMatchObject({ body: 'Kim rewrote Sam\'s' })
+    expect(await updatePhoto(db, coowner, mine.photo.id, { caption: 'Kim captioned', visibility: '' })).toMatchObject({ caption: 'Kim captioned' })
+    expect(await replacePhoto(db, coowner, storage(), mine.held.id, await file('r.png'))).toBeDefined()
+    expect(await movePhoto(db, coowner, mine.held.id, 'up')).toBe(true)
+    expect(await deletePhoto(db, coowner, storage(), samsPhoto.id)).toBe(true)
+    expect(await deleteJournalEntry(db, coowner, sams.id)).toBe(true)
+
+    // Who's on it, from my guests: put on, changed, taken off
+    expect(await setMember(db, coowner, mine.trip.id, stranger.id, 'editor')).toMatchObject({ kind: 'editor' })
+    expect(await setMember(db, coowner, mine.trip.id, companion.id, 'coowner')).toMatchObject({ kind: 'coowner' })
+    expect(await removeMember(db, coowner, mine.trip.id, editor.id)).toMatchObject({ userId: editor.id })
+    expect((await listMembers(db, coowner, mine.trip.id)).map(row => row.id).sort()).toEqual([companion.id, stranger.id, coowner.id].sort())
+
+    // And the trip itself
+    expect(await deleteTrip(db, coowner, mine.trip.id)).toBe(true)
+    expect(await db.select().from(stops).where(eq(stops.tripId, mine.trip.id))).toEqual([])
+  })
+
+  it('leaves the trip mine, in my space, against my room for photos', async () => {
+    await updateTrip(db, coowner, mine.trip.id, { title: 'Kim\'s now', startDate: '2026-05-01', visibility: 'public' })
+    const photo = (await addPhoto(db, coowner, storage(), mine.trip.id, await file('q.png')))!
+
+    const [trip] = await db.select().from(trips).where(eq(trips.id, mine.trip.id))
+    expect(trip.ownerId).toBe(a.id)
+    expect(photo.tripId).toBe(mine.trip.id)
+
+    // Theirs to run, never theirs to list, plan into or reach by slug as their own
+    expect((await db.select({ id: trips.id }).from(trips).where(tripsOwnedBy(coowner)))).toEqual([])
+    expect(await ownTrip(db, coowner, mine.trip.id)).toBeUndefined()
+  })
+
+  it('can\'t take me off the trip or put anyone on it but my guests', async () => {
+    const theirOwnGuest = await testGuest(db, coowner.id, 'kims-friend@example.com')
+    const before = await everything()
+
+    await nothingThere(() => setMember(db, coowner, mine.trip.id, a.id, 'companion'))
+    await nothingThere(() => removeMember(db, coowner, mine.trip.id, a.id))
+    await nothingThere(() => setMember(db, coowner, mine.trip.id, theirOwnGuest.id, 'coowner'))
+    await nothingThere(() => setMember(db, coowner, mine.trip.id, guestOfB.id, 'editor'))
+    await nothingThere(() => setMember(db, coowner, mine.trip.id, b.id, 'companion'))
+    expect((await taggable(db, coowner, mine.trip.id)).map(row => row.id)).toEqual([stranger.id])
+
+    expect(await everything()).toEqual(before)
+    expect(await canEditTrip(db, a, mine.trip)).toBe(true)
+  })
+
+  it('reaches nothing on my other trips, another owner\'s, or anything else of mine', async () => {
+    const place = await createDestination(db, a, { name: 'Kyoto' })
+    const home = await createHome(db, a, { name: 'Calgary', since: '2020-01-01' })
+    const key = await createApiKey(db, a.id, 'laptop')
+    await createInvite(db, a.id, 'for a friend')
+    const before = await everything()
+    const others = async () => ({
+      destinations: await db.select().from(destinations).orderBy(asc(destinations.id)),
+      homes: await db.select().from(homes).orderBy(asc(homes.id)),
+      apiKeys: await db.select().from(apiKeys).orderBy(asc(apiKeys.id)),
+      invites: await db.select().from(invites).orderBy(asc(invites.id)),
+      users: await db.select().from(users).orderBy(asc(users.id)),
+    })
+    const othersBefore = await others()
+
+    for (const t of [elsewhere, theirs]) {
+      expect(await canEditTrip(db, coowner, t.trip)).toBe(false)
+      expect(await canReadTrip(db, coowner, t.trip)).toBe(false)
+      await contentWrites(coowner, t)
+    }
+    expect(await takesLargeBodies(db, coowner, { tripId: elsewhere.trip.id })).toBe(false)
+
+    // Someday places, homes, guests, invites and keys stay mine alone
+    await nothingThere(() => updateDestination(db, coowner, place.id, { name: 'Osaka' }))
+    await nothingThere(() => deleteDestination(db, coowner, place.id))
+    await expect(planDestination(db, coowner, place.id, mine.trip.id)).rejects.toThrow('errors.tripNotFound')
+    await nothingThere(() => updateHome(db, coowner, home.id, { name: 'Bonn', since: '2020-01-01' }))
+    await nothingThere(() => deleteHome(db, coowner, home.id))
+    await nothingThere(() => renameGuest(db, coowner, companion.id, 'Renamed'))
+    await nothingThere(() => removeGuest(db, coowner, companion.id))
+    await revokeApiKey(db, coowner, key.row.id)
+    expect(await db.select().from(guests).where(guestsEditableBy(coowner))).toEqual([])
+    expect(await db.select().from(invites).where(invitesEditableBy(coowner))).toEqual([])
+    expect(await db.select().from(apiKeys).where(apiKeysEditableBy(coowner))).toEqual([])
+
+    expect(await everything()).toEqual(before)
+    expect(await others()).toEqual(othersBefore)
+  })
+
+  it('loses all of it at once when I take them off', async () => {
+    const theirs = (await addJournalEntry(db, coowner, mine.trip.id, { date: '2026-05-03', body: 'Kim wrote this' }))!
+    expect(await removeMember(db, a, mine.trip.id, coowner.id)).toMatchObject({ userId: coowner.id })
+    const before = await everything()
+
+    expect(await canEditTrip(db, coowner, mine.trip)).toBe(false)
+    expect(await canDeleteTrip(db, coowner, mine.trip)).toBe(false)
+    expect(await canReadTrip(db, coowner, mine.trip)).toBe(false)
+    expect(await canReadPhoto(db, coowner, mine.trip, mine.held)).toBe(false)
+    expect(await takesLargeBodies(db, coowner, { tripId: mine.trip.id })).toBe(false)
+    await contentWrites(coowner, mine)
+    await nothingThere(() => updateJournalEntry(db, coowner, theirs.id, { date: '2026-05-03', body: 'Again' }))
+
+    expect(await everything()).toEqual(before)
+  })
+
+  it('stays when I show out a guest of mine who is on their trip', async () => {
+    // Kim has a space of their own here, with a trip I'm co-owner of and my guest Sam on it
+    setSpacesMode('invite')
+    const [kim] = await db.update(users).set({ handle: 'kim', space: 'active' }).where(eq(users.id, coowner.id)).returning()
+    await db.insert(guests).values({ ownerId: kim.id, guestId: a.id })
+    await db.insert(guests).values({ ownerId: kim.id, guestId: editor.id })
+    const kims = await createTrip(db, kim, { title: 'Kim\'s trip', startDate: '2026-06-01' })
+    await setMember(db, kim, kims.id, a.id, 'coowner')
+    expect(await setMember(db, a, kims.id, editor.id, 'editor')).toMatchObject({ kind: 'editor' })
+
+    await removeGuest(db, a, editor.id)
+
+    expect(await canContributeTo(db, editor, kims)).toBe(true)
+    expect(await canContributeTo(db, editor, mine.trip)).toBe(false)
+  })
+
+  it('runs nothing while the owner\'s space is shut', async () => {
+    setSpacesMode('invite')
+    const traveller = await testTraveller(db, 'traveller@example.com', 'traveller')
+    const friend = await testGuest(db, traveller.id, 'friend@example.com')
+    const trip = await createTrip(db, traveller, { title: 'Traveller trip', startDate: '2026-06-01' })
+    await setMember(db, traveller, trip.id, friend.id, 'coowner')
+    expect(await canEditTrip(db, friend, trip)).toBe(true)
+
+    await db.update(users).set({ space: 'closed' }).where(eq(users.id, traveller.id))
+    expect(await canEditTrip(db, friend, trip)).toBe(false)
+    expect((await db.select({ id: trips.id }).from(trips).where(tripsEditableBy(friend)))).toEqual([])
+    await nothingThere(() => updateTrip(db, friend, trip.id, { title: 'Still mine', startDate: '2026-06-01' }))
   })
 })
 
@@ -435,6 +614,58 @@ function describeViewer(viewer: Viewer) {
     : `user ${viewer.id}`
 }
 
+// Each rule's yes or no for every row has to match its query, for every one of these viewers
+async function agreeOnReading(viewers: Viewer[]) {
+  await addPhoto(db, editor, storage(), mine.trip.id, await file('g.png'), { visibility: 'private' })
+  const allTrips = await db.select().from(trips)
+  const allPhotos: Photo[] = await db.select().from(photos)
+
+  for (const viewer of viewers) {
+    const who = describeViewer(viewer)
+
+    const listed = new Set((await db.select({ id: trips.id }).from(trips).where(tripsReadableBy(viewer))).map(row => row.id))
+    for (const trip of allTrips)
+      expect(await canReadTrip(db, viewer, trip), `${who} reading ${trip.title}`).toBe(listed.has(trip.id))
+
+    const shown = new Set((await db.select({ id: photos.id }).from(photos).innerJoin(trips, eq(trips.id, photos.tripId)).where(and(tripsReadableBy(viewer), photosReadableBy(viewer)))).map(row => row.id))
+    for (const photo of allPhotos) {
+      const trip = allTrips.find(row => row.id === photo.tripId)!
+      expect(await canReadTrip(db, viewer, trip) && await canReadPhoto(db, viewer, trip, photo), `${who} seeing photo ${photo.id}`).toBe(shown.has(photo.id))
+    }
+  }
+}
+
+async function agreeOnChanging(viewers: Viewer[]) {
+  await addJournalEntry(db, editor, mine.trip.id, { date: '2026-05-03', body: 'Sam wrote this' })
+  await addPhoto(db, editor, storage(), mine.trip.id, await file('h.png'))
+  const allTrips = await db.select().from(trips)
+  const entries = await db.select().from(journalEntries)
+  const allPhotos = await db.select().from(photos)
+
+  for (const viewer of viewers) {
+    const who = describeViewer(viewer)
+
+    const adds = new Set((await db.select({ id: trips.id }).from(trips).where(tripsContributableBy(viewer))).map(row => row.id))
+    const runs = new Set((await db.select({ id: trips.id }).from(trips).where(tripsEditableBy(viewer))).map(row => row.id))
+    const deletes = new Set((await db.select({ id: trips.id }).from(trips).where(tripsDeletableBy(viewer))).map(row => row.id))
+    for (const trip of allTrips) {
+      expect(await canContributeTo(db, viewer, trip), `${who} adding to ${trip.title}`).toBe(adds.has(trip.id))
+      expect(await canEditTrip(db, viewer, trip), `${who} running ${trip.title}`).toBe(runs.has(trip.id))
+      expect(await canDeleteTrip(db, viewer, trip), `${who} deleting ${trip.title}`).toBe(deletes.has(trip.id))
+    }
+
+    const editableEntries = new Set((await db.select({ id: journalEntries.id }).from(journalEntries).where(entriesEditableBy(viewer))).map(row => row.id))
+    const editablePhotos = new Set((await db.select({ id: photos.id }).from(photos).where(photosEditableBy(viewer))).map(row => row.id))
+    for (const trip of allTrips) {
+      const editable = await canEditAdditions(db, viewer, trip)
+      for (const entry of entries.filter(row => row.tripId === trip.id))
+        expect(editable(entry), `${who} changing entry ${entry.id}`).toBe(editableEntries.has(entry.id))
+      for (const photo of allPhotos.filter(row => row.tripId === trip.id))
+        expect(editable(photo), `${who} changing photo ${photo.id}`).toBe(editablePhotos.has(photo.id))
+    }
+  }
+}
+
 describe('the policy\'s two answers with members in play', () => {
   const viewers = (): Viewer[] => [
     null,
@@ -448,49 +679,41 @@ describe('the policy\'s two answers with members in play', () => {
   ]
 
   it('agree on reading every trip and photo', async () => {
-    await addPhoto(db, editor, storage(), mine.trip.id, await file('g.png'), { visibility: 'private' })
-    const allTrips = await db.select().from(trips)
-    const allPhotos: Photo[] = await db.select().from(photos)
-
-    for (const viewer of viewers()) {
-      const who = describeViewer(viewer)
-
-      const listed = new Set((await db.select({ id: trips.id }).from(trips).where(tripsReadableBy(viewer))).map(row => row.id))
-      for (const trip of allTrips)
-        expect(await canReadTrip(db, viewer, trip), `${who} reading ${trip.title}`).toBe(listed.has(trip.id))
-
-      const shown = new Set((await db.select({ id: photos.id }).from(photos).innerJoin(trips, eq(trips.id, photos.tripId)).where(and(tripsReadableBy(viewer), photosReadableBy(viewer)))).map(row => row.id))
-      for (const photo of allPhotos) {
-        const trip = allTrips.find(row => row.id === photo.tripId)!
-        expect(await canReadTrip(db, viewer, trip) && await canReadPhoto(db, viewer, trip, photo), `${who} seeing photo ${photo.id}`).toBe(shown.has(photo.id))
-      }
-    }
+    await agreeOnReading(viewers())
   })
 
   it('agree on adding to every trip and changing every entry and photo', async () => {
-    await addJournalEntry(db, editor, mine.trip.id, { date: '2026-05-03', body: 'Sam wrote this' })
-    await addPhoto(db, editor, storage(), mine.trip.id, await file('h.png'))
-    const allTrips = await db.select().from(trips)
-    const entries = await db.select().from(journalEntries)
-    const allPhotos = await db.select().from(photos)
+    await agreeOnChanging(viewers())
+  })
+})
 
-    for (const viewer of viewers()) {
-      const who = describeViewer(viewer)
+describe('the policy\'s two answers with a co-owner in play', () => {
+  let coowner: User
 
-      const adds = new Set((await db.select({ id: trips.id }).from(trips).where(tripsContributableBy(viewer))).map(row => row.id))
-      for (const trip of allTrips)
-        expect(await canContributeTo(db, viewer, trip), `${who} adding to ${trip.title}`).toBe(adds.has(trip.id))
+  beforeEach(async () => {
+    coowner = await testGuest(db, a.id, 'coowner@example.com')
+    await setMember(db, a, mine.trip.id, coowner.id, 'coowner')
+    await addJournalEntry(db, coowner, mine.trip.id, { date: '2026-05-05', body: 'Kim wrote this' })
+    await addPhoto(db, coowner, storage(), mine.trip.id, await file('k.png'), { visibility: 'private' })
+  })
 
-      const editableEntries = new Set((await db.select({ id: journalEntries.id }).from(journalEntries).where(entriesEditableBy(viewer))).map(row => row.id))
-      const editablePhotos = new Set((await db.select({ id: photos.id }).from(photos).where(photosEditableBy(viewer))).map(row => row.id))
-      for (const trip of allTrips) {
-        const editable = await canEditAdditions(db, viewer, trip)
-        for (const entry of entries.filter(row => row.tripId === trip.id))
-          expect(editable(entry), `${who} changing entry ${entry.id}`).toBe(editableEntries.has(entry.id))
-        for (const photo of allPhotos.filter(row => row.tripId === trip.id))
-          expect(editable(photo), `${who} changing photo ${photo.id}`).toBe(editablePhotos.has(photo.id))
-      }
-    }
+  const viewers = (): Viewer[] => [
+    null,
+    a,
+    b,
+    companion,
+    editor,
+    coowner,
+    stranger,
+    { ...coowner, standIn: true },
+  ]
+
+  it('agree on reading every trip and photo', async () => {
+    await agreeOnReading(viewers())
+  })
+
+  it('agree on adding to, running and deleting every trip and changing every entry and photo', async () => {
+    await agreeOnChanging(viewers())
   })
 })
 

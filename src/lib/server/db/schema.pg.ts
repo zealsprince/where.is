@@ -1,6 +1,6 @@
 import type { PhotoExif } from '../../exif.ts'
 import { sql } from 'drizzle-orm'
-import { boolean, doublePrecision, index, integer, json, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core'
+import { bigint, boolean, doublePrecision, index, integer, json, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core'
 import { INK_NAMES, MODES, STAMP_SHAPES } from '../../look.ts'
 import { SPACE_STATES } from '../../spaces.ts'
 import { MEMBER_KINDS, PHOTO_VISIBILITIES, VISIBILITIES } from '../../visibility.ts'
@@ -33,7 +33,8 @@ export const users = pgTable('users', {
   space: text({
     enum: SPACE_STATES,
   }),
-  photoLimit: integer(),
+  // Past what an integer holds once it's more than 2 GB
+  storageLimit: bigint({ mode: 'number' }),
 }, table => [
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
   uniqueIndex('users_handle_idx').on(table.handle),
@@ -42,7 +43,7 @@ export const users = pgTable('users', {
 export const trips = pgTable('trips', {
   id: id(),
   ownerId: integer().notNull().references(() => users.id),
-  slug: text().notNull().unique(),
+  slug: text().notNull(),
   title: text().notNull(),
   summary: text(),
   startDate: text().notNull(),
@@ -57,6 +58,8 @@ export const trips = pgTable('trips', {
   updatedAt: text().notNull().default(now),
 }, table => [
   index('trips_owner_idx').on(table.ownerId),
+  // A slug is one owner's, so /trips/porto-2026 and /@sam/trips/porto-2026 can both be there
+  uniqueIndex('trips_owner_slug_idx').on(table.ownerId, table.slug),
 ])
 
 export const stops = pgTable('stops', {
@@ -155,6 +158,7 @@ export const photos = pgTable('photos', {
   takenAt: text(),
   exif: json().$type<PhotoExif>(),
   hdr: boolean().notNull().default(false),
+  bytes: integer(),
   visibility: text({
     enum: PHOTO_VISIBILITIES,
   }),

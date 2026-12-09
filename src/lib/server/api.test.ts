@@ -140,7 +140,7 @@ describe('endpoint', () => {
   it('maps a ValidationError to a 400 with its key and the English message', async () => {
     const { status, body } = await caught(Promise.reject(new ValidationError('errors.slugTaken')))
     expect(status).toBe(400)
-    expect(body).toEqual({ error: 'errors.slugTaken', message: 'Another trip already uses that slug.' })
+    expect(body).toEqual({ error: 'errors.slugTaken', message: 'Another trip in this space already uses that slug.' })
   })
 
   it('passes a successful response through', async () => {

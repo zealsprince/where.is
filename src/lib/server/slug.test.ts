@@ -49,12 +49,12 @@ describe('uniqueSlug', () => {
   })
 
   it('appends the next free number', async () => {
-    expect(await uniqueSlug(db, 'porto')).toBe('porto')
-    expect(await uniqueSlug(db, 'lisbon')).toBe('lisbon-3')
+    expect(await uniqueSlug(db, ownerId, 'porto')).toBe('porto')
+    expect(await uniqueSlug(db, ownerId, 'lisbon')).toBe('lisbon-3')
   })
 
   it('ignores the excluded trip', async () => {
-    expect(await uniqueSlug(db, 'lisbon', first.id)).toBe('lisbon')
+    expect(await uniqueSlug(db, ownerId, 'lisbon', first.id)).toBe('lisbon')
   })
 
   it('keeps suffixed slugs within 64 characters', async () => {
@@ -65,6 +65,12 @@ describe('uniqueSlug', () => {
       title: 'Long',
       startDate: '2026-03-01',
     })
-    expect(await uniqueSlug(db, long)).toBe(`${'y'.repeat(62)}-2`)
+    expect(await uniqueSlug(db, ownerId, long)).toBe(`${'y'.repeat(62)}-2`)
+  })
+
+  it('only counts the same owner\'s trips', async () => {
+    const other = (await testOwner(db, 'other@example.com')).id
+
+    expect(await uniqueSlug(db, other, 'lisbon')).toBe('lisbon')
   })
 })

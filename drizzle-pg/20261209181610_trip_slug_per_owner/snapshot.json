@@ -1,0 +1,92 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "de871209-e1c4-4447-b55e-cca540384389",
+  "prevIds": [
+    "ec52fb2b-5ae1-45d0-8341-acbf2f070ef3"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "trips"
+      ],
+      "writes": [
+        "s|uq|public.trips.trips_slug_key",
+        "n|uq|public.trips.trips_slug_key",
+        "e|uq|public.trips.trips_slug_key",
+        "n|con|public.trips.trips_slug_key",
+        "n|rel|public.trips_slug_key"
+      ],
+      "reads": [
+        "n|tbl|public.trips",
+        "n|sch|public",
+        "e|col|public.trips.slug"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|public.trips.slug"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "trips",
+        "trips_owner_slug_idx"
+      ],
+      "writes": [
+        "s|idx|public.trips_owner_slug_idx",
+        "n|idx|public.trips_owner_slug_idx",
+        "e|idx|public.trips_owner_slug_idx",
+        "n|rel|public.trips_owner_slug_idx"
+      ],
+      "reads": [
+        "n|tbl|public.trips",
+        "n|sch|public",
+        "n|col|public.trips.ownerId",
+        "n|col|public.trips.slug"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trips",
+        "name": "trips_owner_slug_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "ownerId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "slug",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "uniques\u0000[\"public\",\"trips\",\"trips_slug_key\"]"
+    }
+  ]
+}

@@ -18,12 +18,17 @@ export function slugify(title: string) {
     .replace(/-+$/, '')
 }
 
-export async function uniqueSlug(db: Db, base: string, excludeTripId?: number) {
+// A slug is unique among one owner's trips, so only theirs are asked. Another space having it tells nobody anything
+export async function uniqueSlug(db: Pick<Db, 'select'>, ownerId: number, base: string, excludeTripId?: number) {
   const taken = async (slug: string) => Boolean((await db.select({ id: trips.id })
     .from(trips)
-    .where(excludeTripId === undefined
-      ? eq(trips.slug, slug)
-      : and(eq(trips.slug, slug), ne(trips.id, excludeTripId))))[0])
+    .where(and(
+      eq(trips.ownerId, ownerId),
+      eq(trips.slug, slug),
+      excludeTripId === undefined
+        ? undefined
+        : ne(trips.id, excludeTripId),
+    )))[0])
 
   let slug = base
   for (let n = 2; await taken(slug); n++) {

@@ -12,6 +12,9 @@ import { testGuest, testOwner } from '#lib/server/db/testing.ts'
 import { setMember } from '#lib/server/members.ts'
 import { addJournalEntry, addStop, createTrip } from '#lib/server/trips.ts'
 import { actions as tripActions, load as tripLoad } from './[[space=space]]/trips/[slug]/+page.server.ts'
+import { load as adminLayoutLoad } from './admin/+layout.server.ts'
+import { load as adminGuestsLoad } from './admin/guests/+page.server.ts'
+import { load as adminTripsLoad } from './admin/trips/+page.server.ts'
 import { actions as adminTripActions, load as adminTripLoad } from './admin/trips/[id]/+page.server.ts'
 import { actions as meActions, load as meLoad } from './me/+page.server.ts'
 
@@ -284,6 +287,125 @@ describe('managing who was there', () => {
 
     expect(await post(a, adminTripActions.removeMember as Action, params, { userId: lee.id })).toBe('ok')
     expect(await opens(lee, tripLoad as Action, { slug: hidden.slug })).toBe(404)
+  })
+})
+
+// Max is a guest of mine I made co-owner of a trip of its own, so the rest of this file keeps its rows
+describe('a co-owner', () => {
+  let max: User
+  let run: Awaited<ReturnType<typeof createTrip>>
+  let samOnRun: number
+  let heldOnRun: number
+
+  beforeAll(async () => {
+    max = await testGuest(db, a.id, 'max@example.com')
+    run = await createTrip(db, a, { title: 'Run together', startDate: '2026-07-01', visibility: 'private' })
+    await setMember(db, a, run.id, max.id, 'coowner')
+    await setMember(db, a, run.id, sam.id, 'editor')
+    samOnRun = (await addJournalEntry(db, sam, run.id, { date: '2026-07-02', body: 'Sam on the road' }))!.id
+    ;[{ id: heldOnRun }] = await db.insert(photos).values({
+      tripId: run.id,
+      position: 1,
+      width: 4,
+      height: 3,
+      visibility: 'private',
+      addedBy: a.id,
+    }).returning({ id: photos.id })
+  })
+
+  it('gets the owner\'s tools on the trip page, every entry and photo included', async () => {
+    const data = await tripData(max, run.slug)
+
+    expect(data.owner).toBe(true)
+    expect(data.contributes).toBe(true)
+    expect(data.entries.map(entry => [entry.id, entry.editable, entry.body !== null])).toEqual([
+      [samOnRun, true, true],
+    ])
+    expect(data.photos.map(photo => [photo.id, photo.editable])).toEqual([
+      [heldOnRun, true],
+    ])
+
+    const params = { slug: run.slug }
+    expect(await post(max, tripActions.saveTrip as Action, params, { title: 'Run together', startDate: '2026-07-01', visibility: 'guests' })).toBe('ok')
+    expect(await post(max, tripActions.updateEntry as Action, params, { id: samOnRun, date: '2026-07-02', body: 'Max tidied this' })).toBe('ok')
+    expect(await post(max, tripActions.photoVisibility as Action, params, { id: heldOnRun, visibility: 'guests' })).toBe('ok')
+
+    const [trip] = await db.select().from(trips).where(eq(trips.id, run.id))
+    expect([trip.visibility, trip.ownerId]).toEqual(['guests', a.id])
+  })
+
+  it('runs the trip from its admin page, in my space, with my guests to pick from', async () => {
+    const params = {
+      id: String(run.id),
+    }
+    const data = await (adminTripLoad as Action)(event(max, params) as never) as AdminTripData
+
+    // My trips sit at the site's root, which has no space to name
+    expect(data.space).toBeUndefined()
+    expect(data.members.map(member => member.id).sort()).toEqual([max.id, sam.id].sort())
+    expect(data.taggable.map(guest => guest.id).sort()).toEqual([kim.id, lee.id].sort())
+
+    expect(await post(max, adminTripActions.saveTrip as Action, params, {
+      slug: 'run-together',
+      visibility: 'guests',
+      ink: '',
+      stamp: '',
+    })).toBe('ok')
+    expect(await post(max, adminTripActions.setMember as Action, params, { userId: lee.id, kind: 'companion' })).toBe('ok')
+    expect(await post(max, adminTripActions.removeMember as Action, params, { userId: lee.id })).toBe('ok')
+    expect(await post(max, adminTripActions.setMember as Action, params, { userId: a.id, kind: 'companion' })).toBe(404)
+    expect(await post(max, adminTripActions.removeMember as Action, params, { userId: a.id })).toBe(404)
+
+    // Anyone else on the trip, and anyone on none, gets the admin's 404 for it
+    expect(await opens(sam, adminTripLoad as Action, params)).toBe(404)
+    expect(await opens(kim, adminTripLoad as Action, params)).toBe(404)
+    expect(await opens(null, adminTripLoad as Action, params)).toBe(404)
+    expect(await opens(max, adminTripLoad as Action, {
+      id: String(hidden.id),
+    })).toBe(404)
+  })
+
+  it('gets the trip\'s admin page without the rest of the admin', async () => {
+    const layout = async (route: string) => {
+      try {
+        return await (adminLayoutLoad as Action)({
+          ...event(max, {}),
+          route: { id: route },
+        } as never) as { desk: boolean }
+      }
+      catch (thrown) {
+        return (thrown as { status: number }).status
+      }
+    }
+
+    expect(await layout('/admin/trips/[id]')).toMatchObject({ desk: false, pendingRequests: 0, pendingSuggestions: 0 })
+    expect(await layout('/admin/guests')).toBe(404)
+    expect(await layout('/admin')).toBe(404)
+    expect(await opens(max, adminTripsLoad as Action, {})).toBe(404)
+    expect(await opens(max, adminGuestsLoad as Action, {})).toBe(404)
+  })
+
+  it('has their own entries go out as text, like an editor\'s', async () => {
+    const theirs = (await addJournalEntry(db, max, run.id, { date: '2026-07-03', body: '<script>alert(1)</script>' }))!
+    const { entries } = await tripData(a, run.slug)
+
+    expect(entries.find(entry => entry.id === theirs.id)?.html).not.toContain('<script')
+  })
+
+  it('deletes the trip and lands back in my space', async () => {
+    const doomed = await createTrip(db, a, { title: 'Doomed', startDate: '2026-08-01' })
+    await setMember(db, a, doomed.id, max.id, 'coowner')
+
+    try {
+      await (adminTripActions.deleteTrip as Action)(event(max, {
+        id: String(doomed.id),
+      }) as never)
+      expect.unreachable()
+    }
+    catch (thrown) {
+      expect(thrown).toMatchObject({ status: 303, location: '/' })
+    }
+    expect(await db.select().from(trips).where(eq(trips.id, doomed.id))).toEqual([])
   })
 })
 

@@ -4,7 +4,6 @@ import { error, fail, redirect } from '@sveltejs/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { DAY_TRIP_FIELDS, LEG_FIELDS, PHOTO_FIELDS, PIN_FIELDS } from '#lib/server/api.ts'
-import { admin } from '#lib/server/auth/guard.ts'
 import {
   addDayTripCommand,
   addDayTripPinCommand,
@@ -32,18 +31,27 @@ import { homeIn, listHomes } from '#lib/server/homes.ts'
 import { addLeg, deleteLeg, legInTrip, legsOf, moveLeg, updateLeg } from '#lib/server/legs.ts'
 import { listMembers, removeMember, setMember, taggable } from '#lib/server/members.ts'
 import { deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
-import { canDeleteTrip, tripsEditableBy } from '#lib/server/policy.ts'
+import { canDeleteTrip, canUseAdmin, tripsEditableBy } from '#lib/server/policy.ts'
+import { spaceParamFor } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { deleteTrip } from '#lib/server/trips.ts'
 
 // The title, dates and the way I travelled are edited on the trip page, so only these stay here
 const SETTINGS = ['slug', 'visibility', 'ink', 'stamp'] as const
 
-// Someone else's trip reads the same as one that isn't there
+// This one admin page is also for a trip's co-owners, who may have no admin of their own: the hook lets the route
+// through and the trip decides. Anyone who doesn't run this trip gets the same 404 as for one that isn't there, so
+// nothing past this reaches anyone else
+function runner(locals: App.Locals) {
+  if (!locals.user)
+    error(404, createT(locals.locale)('errors.notFound'))
+  return locals.user
+}
+
 async function tripId(params: { id: string }, locals: App.Locals) {
   const id = Number(params.id)
   const trip = Number.isInteger(id)
-    ? (await db.select({ id: trips.id }).from(trips).where(and(eq(trips.id, id), tripsEditableBy(admin(locals)))))[0]
+    ? (await db.select({ id: trips.id }).from(trips).where(and(eq(trips.id, id), tripsEditableBy(runner(locals)))))[0]
     : undefined
   if (!trip)
     error(404, createT(locals.locale)('errors.tripNotFound'))
@@ -67,6 +75,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
   return {
     trip,
+    // The trip lives in its owner's space, whoever is running it from here
+    space: await spaceParamFor(db, trip.ownerId),
     stops: await db.select().from(stops).where(eq(stops.tripId, id)).orderBy(asc(stops.position)),
     entries: await db.select({
       id: journalEntries.id,
@@ -80,9 +90,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     photos: await photosForTrip(db, id, locals.user),
     dayTrips: await dayTripsForTrip(db, id),
     legs: await legsOf(db, [id]),
-    members: await listMembers(db, admin(locals), id),
-    // My guests not on the trip yet, the only people I can put on it
-    taggable: await taggable(db, admin(locals), id),
+    members: await listMembers(db, runner(locals), id),
+    // My guests not on the trip yet, the only people anyone can put on it
+    taggable: await taggable(db, runner(locals), id),
     home: {
       from: homeAt(trip.startDate),
       to: homeAt(trip.endDate),
@@ -96,7 +106,7 @@ export const actions: Actions = {
     const id = await tripId(params, locals)
     const trip = (await db.select().from(trips).where(eq(trips.id, id)))[0]!
     const values = fields(await request.formData(), SETTINGS)
-    const saved = await attempt(locals.locale, 'trip', values, () => updateTripCommand(db, admin(locals), id, {
+    const saved = await attempt(locals.locale, 'trip', values, () => updateTripCommand(db, runner(locals), id, {
       ...values,
       title: trip.title,
       summary: trip.summary,
@@ -110,13 +120,18 @@ export const actions: Actions = {
   },
   deleteTrip: async ({ params, locals }) => {
     const id = await tripId(params, locals)
-    const [trip] = await db.select({ ownerId: trips.ownerId }).from(trips).where(eq(trips.id, id))
-    if (!canDeleteTrip(admin(locals), trip))
+    const [trip] = await db.select({ id: trips.id, ownerId: trips.ownerId }).from(trips).where(eq(trips.id, id))
+    if (!await canDeleteTrip(db, runner(locals), trip))
       error(404, createT(locals.locale)('errors.tripNotFound'))
 
-    await deleteTripPhotos(db, admin(locals), storage, id)
-    await deleteTrip(db, admin(locals), id)
-    redirect(303, resolve('/admin/trips'))
+    const space = await spaceParamFor(db, trip.ownerId)
+    await deleteTripPhotos(db, runner(locals), storage, id)
+    await deleteTrip(db, runner(locals), id)
+
+    // A co-owner without an admin of their own goes back to the space the trip was in
+    redirect(303, canUseAdmin(runner(locals))
+      ? resolve('/admin/trips')
+      : resolve('/[[space=space]]', { space }))
   },
   addLeg: async ({ request, params, locals }) => {
     const id = await tripId(params, locals)
@@ -125,8 +140,8 @@ export const actions: Actions = {
     const scope = `newLeg-${values.segment}-${values.stopId}`
     // Routed like a leg from the API, so it follows the roads or rails its mode takes instead of a straight line
     const added = await attempt(locals.locale, scope, values, async () => {
-      const leg = await addLeg(db, admin(locals), id, values)
-      return leg && await routeLeg(db, admin(locals), leg)
+      const leg = await addLeg(db, runner(locals), id, values)
+      return leg && await routeLeg(db, runner(locals), leg)
     })
     return added.ok
       ? { scope, saved: true }
@@ -141,8 +156,8 @@ export const actions: Actions = {
 
     const values = fields(form, LEG_FIELDS)
     const updated = await attempt(locals.locale, scope, values, async () => {
-      const leg = await updateLeg(db, admin(locals), Number(form.get('id')), values)
-      return leg && await routeLeg(db, admin(locals), leg)
+      const leg = await updateLeg(db, runner(locals), Number(form.get('id')), values)
+      return leg && await routeLeg(db, runner(locals), leg)
     })
     if (!updated.ok)
       return updated.failure
@@ -158,12 +173,12 @@ export const actions: Actions = {
 
     const direction = form.get('direction')
     if (direction === 'up' || direction === 'down')
-      await moveLeg(db, admin(locals), Number(form.get('id')), direction)
+      await moveLeg(db, runner(locals), Number(form.get('id')), direction)
   },
   deleteLeg: async ({ request, params, locals }) => {
     const id = await tripId(params, locals)
     const form = await request.formData()
-    if (!await legInTrip(db, Number(form.get('id')), id) || !await deleteLeg(db, admin(locals), Number(form.get('id'))))
+    if (!await legInTrip(db, Number(form.get('id')), id) || !await deleteLeg(db, runner(locals), Number(form.get('id'))))
       return notFound(locals.locale, `leg-${form.get('id')}`, 'errors.legNotFound')
   },
   addPhotos: async ({ request, params, locals }) => {
@@ -180,7 +195,7 @@ export const actions: Actions = {
       })
     }
 
-    const uploaded = await addPhotosCommand(db, admin(locals), storage, id, files, { stopId, visibility })
+    const uploaded = await addPhotosCommand(db, runner(locals), storage, id, files, { stopId, visibility })
     if (!uploaded)
       error(404, t('errors.tripNotFound'))
 
@@ -205,7 +220,7 @@ export const actions: Actions = {
       return notFound(locals.locale, scope, 'errors.photoNotFound')
 
     const values = fields(form, PHOTO_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updatePhoto(db, admin(locals), Number(form.get('id')), values))
+    const updated = await attempt(locals.locale, scope, values, () => updatePhoto(db, runner(locals), Number(form.get('id')), values))
     if (!updated.ok)
       return updated.failure
     return updated.result
@@ -220,12 +235,12 @@ export const actions: Actions = {
 
     const direction = form.get('direction')
     if (direction === 'up' || direction === 'down')
-      await movePhoto(db, admin(locals), Number(form.get('id')), direction)
+      await movePhoto(db, runner(locals), Number(form.get('id')), direction)
   },
   deletePhoto: async ({ request, params, locals }) => {
     const id = await tripId(params, locals)
     const form = await request.formData()
-    if (!await photoInTrip(db, Number(form.get('id')), id) || !await deletePhoto(db, admin(locals), storage, Number(form.get('id'))))
+    if (!await photoInTrip(db, Number(form.get('id')), id) || !await deletePhoto(db, runner(locals), storage, Number(form.get('id'))))
       return notFound(locals.locale, `photo-${form.get('id')}`, 'errors.photoNotFound')
   },
   addDayTrip: async ({ request, params, locals }) => {
@@ -236,7 +251,7 @@ export const actions: Actions = {
     if (!await stopInTrip(db, stopId, id))
       return notFound(locals.locale, scope, 'errors.stopNotFound')
     const values = fields(form, DAY_TRIP_FIELDS)
-    const added = await attempt(locals.locale, scope, values, () => addDayTripCommand(db, admin(locals), stopId, values))
+    const added = await attempt(locals.locale, scope, values, () => addDayTripCommand(db, runner(locals), stopId, values))
     return added.ok
       ? { scope, saved: true }
       : added.failure
@@ -249,7 +264,7 @@ export const actions: Actions = {
     if (!await dayTripInTrip(db, dayTripId, id))
       return notFound(locals.locale, scope, 'errors.dayTripNotFound')
     const values = fields(form, DAY_TRIP_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updateDayTripCommand(db, admin(locals), dayTripId, values))
+    const updated = await attempt(locals.locale, scope, values, () => updateDayTripCommand(db, runner(locals), dayTripId, values))
     return updated.ok
       ? { scope, saved: true }
       : updated.failure
@@ -262,7 +277,7 @@ export const actions: Actions = {
       return notFound(locals.locale, `daytrip-${form.get('id')}`, 'errors.dayTripNotFound')
     const direction = form.get('direction')
     if (direction === 'up' || direction === 'down')
-      await moveDayTrip(db, admin(locals), dayTripId, direction)
+      await moveDayTrip(db, runner(locals), dayTripId, direction)
   },
   deleteDayTrip: async ({ request, params, locals }) => {
     const id = await tripId(params, locals)
@@ -270,18 +285,18 @@ export const actions: Actions = {
     const dayTripId = Number(form.get('id'))
     if (!await dayTripInTrip(db, dayTripId, id))
       return notFound(locals.locale, `daytrip-${form.get('id')}`, 'errors.dayTripNotFound')
-    await deleteDayTrip(db, admin(locals), dayTripId)
+    await deleteDayTrip(db, runner(locals), dayTripId)
   },
   addPin: async ({ request, params, locals }) => {
     const id = await tripId(params, locals)
     const form = await request.formData()
     const dayTripId = Number(form.get('dayTripId'))
     const scope = `newPin-${form.get('dayTripId')}`
-    const base = await dayTripBase(db, dayTripId, admin(locals))
+    const base = await dayTripBase(db, dayTripId, runner(locals))
     if (base?.tripId !== id)
       return notFound(locals.locale, scope, 'errors.dayTripNotFound')
     const values = fields(form, PIN_FIELDS)
-    const added = await attempt(locals.locale, scope, values, () => addDayTripPinCommand(db, admin(locals), dayTripId, values))
+    const added = await attempt(locals.locale, scope, values, () => addDayTripPinCommand(db, runner(locals), dayTripId, values))
     return added.ok
       ? { scope, saved: true }
       : added.failure
@@ -294,7 +309,7 @@ export const actions: Actions = {
     if (!await pinInTrip(db, pinId, id))
       return notFound(locals.locale, scope, 'errors.pinNotFound')
     const values = fields(form, PIN_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updateDayTripPinCommand(db, admin(locals), pinId, values))
+    const updated = await attempt(locals.locale, scope, values, () => updateDayTripPinCommand(db, runner(locals), pinId, values))
     return updated.ok
       ? { scope, saved: true }
       : updated.failure
@@ -307,7 +322,7 @@ export const actions: Actions = {
       return notFound(locals.locale, `pin-${form.get('id')}`, 'errors.pinNotFound')
     const direction = form.get('direction')
     if (direction === 'up' || direction === 'down')
-      await moveDayTripPinCommand(db, admin(locals), pinId, direction)
+      await moveDayTripPinCommand(db, runner(locals), pinId, direction)
   },
   deletePin: async ({ request, params, locals }) => {
     const id = await tripId(params, locals)
@@ -315,7 +330,7 @@ export const actions: Actions = {
     const pinId = Number(form.get('id'))
     if (!await pinInTrip(db, pinId, id))
       return notFound(locals.locale, `pin-${form.get('id')}`, 'errors.pinNotFound')
-    await deleteDayTripPinCommand(db, admin(locals), pinId)
+    await deleteDayTripPinCommand(db, runner(locals), pinId)
   },
   // Puts one of my guests on the trip, or changes what they are on it
   setMember: async ({ request, params, locals }) => {
@@ -325,7 +340,7 @@ export const actions: Actions = {
     const scope = form.has('change')
       ? `member-${form.get('userId')}`
       : 'newMember'
-    if (!await setMember(db, admin(locals), id, userId, form.get('kind')))
+    if (!await setMember(db, runner(locals), id, userId, form.get('kind')))
       return notFound(locals.locale, scope, 'errors.guestNotFound')
 
     return { scope, saved: true }
@@ -333,7 +348,7 @@ export const actions: Actions = {
   removeMember: async ({ request, params, locals }) => {
     const id = await tripId(params, locals)
     const form = await request.formData()
-    if (!await removeMember(db, admin(locals), id, Number(form.get('userId'))))
+    if (!await removeMember(db, runner(locals), id, Number(form.get('userId'))))
       return notFound(locals.locale, `member-${form.get('userId')}`, 'errors.memberNotFound')
   },
 }

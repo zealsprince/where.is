@@ -410,7 +410,7 @@ describe.each(MATCHUPS)('$a against $b', (matchup) => {
       expect(await canReadTrip(db, a, t.trip)).toBe(false)
       expect(await canReadTrip(db, a, t.hidden)).toBe(false)
       expect(await canEditTrip(db, a, t.open)).toBe(false)
-      expect(canDeleteTrip(a, t.open)).toBe(false)
+      expect(await canDeleteTrip(db, a, t.open)).toBe(false)
 
       expect(await canReadDestination(db, a, t.shared)).toBe(false)
       expect(canEditDestination(a, t.shared)).toBe(false)

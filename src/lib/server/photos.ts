@@ -6,12 +6,12 @@ import type { Photo } from './db/schema.ts'
 import type { Actor, Viewer } from './policy.ts'
 import type { Storage } from './storage/client.ts'
 import type { Field } from './trips.ts'
-import { and, asc, count, desc, eq, gt, inArray, lt, max } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, lt, max, sql } from 'drizzle-orm'
 import exifReader from 'exif-reader'
 import sharp from 'sharp'
 import { PHOTO_VISIBILITIES } from '#lib/visibility.ts'
 import { journalEntries, photos, stops, trips, users } from './db/schema.ts'
-import { entriesEditableBy, photoLimitOf, photosEditableBy, photosReadableBy } from './policy.ts'
+import { entriesEditableBy, photosEditableBy, photosReadableBy, storageLimitOf } from './policy.ts'
 import { choice, editableTrip, touch, tripEntryId, tripStopId, ValidationError } from './trips.ts'
 
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
@@ -239,27 +239,40 @@ async function photoValues(db: Pick<Db, 'select'>, tripId: number, input: PhotoI
   }
 }
 
-// How many photos a space holds and how many it may, null for no limit. Counted over the owner's trips, whoever put
+// The bytes a set of photos fill in storage. A photo from before sizes were kept counts as nothing. Postgres sums
+// into a bigint, which comes back as text
+export function bytesUsed() {
+  return sql<number>`coalesce(sum(${photos.bytes}), 0)`.mapWith(Number)
+}
+
+// What a photo's copies in storage weigh, every variant together
+function storedBytes(image: Record<Variant, Buffer>) {
+  return VARIANTS.reduce((total, variant) => total + image[variant].length, 0)
+}
+
+// How many bytes a space fills and how many it may, null for no limit. Counted over the owner's trips, whoever put
 // each photo up
-export async function photoRoom(db: Pick<Db, 'select'>, ownerId: number) {
-  const [owner] = await db.select({ id: users.id, role: users.role, photoLimit: users.photoLimit }).from(users).where(eq(users.id, ownerId))
+export async function storageRoom(db: Pick<Db, 'select'>, ownerId: number) {
+  const [owner] = await db.select({ id: users.id, role: users.role, storageLimit: users.storageLimit }).from(users).where(eq(users.id, ownerId))
   const [{ used }] = await db.select({
-    used: count(),
+    used: bytesUsed(),
   }).from(photos).innerJoin(trips, eq(trips.id, photos.tripId)).where(eq(trips.ownerId, ownerId))
 
   return {
     used,
     limit: owner
-      ? photoLimitOf(owner)
+      ? storageLimitOf(owner)
       : 0,
   }
 }
 
-// A full space takes no more, so one traveller can't fill the storage for everyone
-async function makeRoom(db: Pick<Db, 'select'>, ownerId: number) {
-  const { used, limit } = await photoRoom(db, ownerId)
-  if (limit !== null && used >= limit)
-    throw new ValidationError('errors.photoQuota')
+// A space takes nothing that would fill it past its limit, so one traveller can't fill the storage for everyone.
+// Before the image is worked on there's no size yet, and a byte stands in for it: a full space turns it away all the
+// same. freed is what a photo being replaced gives back
+async function makeRoom(db: Pick<Db, 'select'>, ownerId: number, bytes = 1, freed = 0) {
+  const { used, limit } = await storageRoom(db, ownerId)
+  if (limit !== null && used - freed + bytes > limit)
+    throw new ValidationError('errors.storageQuota')
 }
 
 // Undefined for a trip that isn't there or isn't the actor's to add to. That's asked before the image is worked on,
@@ -284,7 +297,7 @@ export async function addPhoto(db: Db, actor: Actor, storage: Storage, tripId: n
     if (!trip)
       return undefined
 
-    await makeRoom(tx, trip.ownerId)
+    await makeRoom(tx, trip.ownerId, storedBytes(image))
 
     const { last } = (await tx.select({
       last: max(photos.position),
@@ -298,6 +311,7 @@ export async function addPhoto(db: Db, actor: Actor, storage: Storage, tripId: n
       takenAt: image.takenAt,
       exif: image.exif,
       hdr: image.hdr,
+      bytes: storedBytes(image),
       addedBy: actor.id,
     }).returning()
     return row
@@ -334,7 +348,11 @@ export async function replacePhoto(db: Db, actor: Actor, storage: Storage, id: n
   if (!old)
     return undefined
 
+  // The new copies overwrite the old ones in storage before the row changes, so the room is asked first
   const image = await processImage(file.buffer)
+  const [trip] = await db.select({ ownerId: trips.ownerId }).from(trips).where(eq(trips.id, old.tripId))
+  await makeRoom(db, trip.ownerId, storedBytes(image), old.bytes ?? 0)
+
   const next = { ...old, hdr: image.hdr }
   try {
     await storage.put(photoKey(next, 'large'), image.large, photoType(next, 'large'))
@@ -349,6 +367,7 @@ export async function replacePhoto(db: Db, actor: Actor, storage: Storage, id: n
       width: image.width,
       height: image.height,
       hdr: image.hdr,
+      bytes: storedBytes(image),
       takenAt: old.takenAt ?? image.takenAt,
       exif: {
         ...old.exif,

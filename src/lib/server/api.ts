@@ -9,7 +9,7 @@ import { and, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { db } from './db/index.ts'
 import { dayTripPins, dayTrips, destinations, journalEntries, legs, photos, stops, trips } from './db/schema.ts'
-import { canUseApi, dayTripsEditableBy, destinationsEditableBy, entriesEditableBy, legsEditableBy, photosEditableBy, pinsEditableBy, stopsEditableBy, tripsEditableBy } from './policy.ts'
+import { canUseApi, dayTripsEditableBy, destinationsEditableBy, entriesEditableBy, legsEditableBy, photosEditableBy, pinsEditableBy, stopsEditableBy, tripsOwnedBy } from './policy.ts'
 import { ValidationError } from './trips.ts'
 
 export type Value = string | number | boolean | null
@@ -226,7 +226,7 @@ export function direction(body: Body): Direction {
 
 // The API only ever reaches the key holder's own things. Anything else is a 404, the same as if it weren't there
 export async function findTrip(actor: Actor, slug: string) {
-  return (await db.select().from(trips).where(and(eq(trips.slug, slug), tripsEditableBy(actor))))[0]
+  return (await db.select().from(trips).where(and(eq(trips.slug, slug), tripsOwnedBy(actor))))[0]
 }
 
 export async function tripBySlug(actor: Actor, slug: string) {

@@ -1,11 +1,13 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import { formatBytes } from '#lib/bytes.ts'
   import Stamp from '#lib/components/Stamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data }: PageProps = $props()
-  const { t } = useI18n()
+  const i18n = useI18n()
+  const { t } = i18n
 
   // One pigeonhole per corner of the admin: how much is in it, and one line about what's on top
   const holes = $derived([
@@ -98,8 +100,11 @@
     </p>
   </header>
 
-  {#if data.photos}
-    <p class="muted room">{t('admin.photos.used', { used: data.photos.used, limit: data.photos.limit })}</p>
+  {#if data.storage}
+    <p class="muted room">{t('admin.storage.used', {
+      used: formatBytes(data.storage.used, i18n.locale),
+      limit: formatBytes(data.storage.limit, i18n.locale),
+    })}</p>
   {/if}
 
   <!-- Looks through someone else's eyes until I switch back from the strip that appears under the header -->

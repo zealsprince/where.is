@@ -7,7 +7,7 @@ import { db } from '#lib/server/db/index.ts'
 import { alias, destinations, stops, subscriptions, trips } from '#lib/server/db/schema.ts'
 import { leaveTrip, tripsOn } from '#lib/server/members.ts'
 import { destinationsReadableBy, hasSpacePage, isSiteOwner, isTraveller, tripsReadableBy } from '#lib/server/policy.ts'
-import { followableSpaces, spaceOf } from '#lib/server/spaces.ts'
+import { followableSpaces, spaceOf, spaceParamsFor } from '#lib/server/spaces.ts'
 import { followEverything, unfollow, unfollowDestination, unfollowEverything } from '#lib/server/subscriptions.ts'
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -20,6 +20,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   const subscribed = await db.select({
     trip: {
       id: trips.id,
+      ownerId: trips.ownerId,
       slug: trips.slug,
       title: trips.title,
     },
@@ -29,6 +30,7 @@ export const load: PageServerLoad = async ({ locals }) => {
       country: destinations.country,
     },
     plannedSlug: planned.slug,
+    plannedOwnerId: planned.ownerId,
   })
     .from(subscriptions)
     .leftJoin(trips, eq(trips.id, subscriptions.tripId))
@@ -53,6 +55,12 @@ export const load: PageServerLoad = async ({ locals }) => {
         .from(stops)
         .where(inArray(stops.tripId, visible.map(trip => trip.id)))
     : []
+  const tagged = await tripsOn(db, user)
+  const spaceOfOwner = await spaceParamsFor(db, [
+    ...subscribed.flatMap(row => [row.trip?.ownerId ?? null, row.plannedOwnerId]),
+    ...tagged.map(trip => trip.ownerId),
+  ].filter(id => id !== null))
+
   const countriesOf = groupBy(rows.filter(row => row.country), row => row.tripId, row => row.country!)
   const visited = visible.map(trip => ({ startDate: trip.startDate, countries: countriesOf.get(trip.id) ?? [] }))
 
@@ -71,7 +79,10 @@ export const load: PageServerLoad = async ({ locals }) => {
     // A follow of everything is one space's: mine, or a traveller's
     everything: await followableSpaces(db, user),
     // The trips someone put me on, which I can take myself off
-    tagged: await tripsOn(db, user),
+    tagged: tagged.map(({ ownerId, ...trip }) => ({
+      ...trip,
+      space: spaceOfOwner(ownerId),
+    })),
     // A space of their own, had or to be had. Nothing at all while spaces are off
     space: hasSpacePage(user)
       ? {
@@ -81,11 +92,22 @@ export const load: PageServerLoad = async ({ locals }) => {
         }
       : null,
     followed: subscribed.flatMap(({ trip }) => trip
-      ? [trip]
-      : []),
-    someday: subscribed.flatMap(({ destination, plannedSlug }) => destination
       ? [
-          { ...destination, plannedSlug },
+          {
+            id: trip.id,
+            slug: trip.slug,
+            title: trip.title,
+            space: spaceOfOwner(trip.ownerId),
+          },
+        ]
+      : []),
+    someday: subscribed.flatMap(({ destination, plannedSlug, plannedOwnerId }) => destination
+      ? [
+          {
+            ...destination,
+            plannedSlug,
+            plannedSpace: spaceOfOwner(plannedOwnerId),
+          },
         ]
       : []),
   }

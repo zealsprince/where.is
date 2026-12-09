@@ -36,7 +36,7 @@ export const GET: RequestHandler = endpoint(async ({ params, locals }) => {
   return json(await details(await tripBySlug(me, params.slug), me))
 })
 
-// A slug that's taken by someone else's trip fails as taken when the create tries it, the same as on the admin
+// The slug is the key holder's own. Another space having the same one makes no difference, and isn't found out here
 export const PUT: RequestHandler = endpoint(async ({ params, request, locals }) => {
   const me = actor(locals)
   const body = await readBody(request)
@@ -73,7 +73,7 @@ export const PATCH: RequestHandler = endpoint(async ({ params, request, locals }
 export const DELETE: RequestHandler = endpoint(async ({ params, locals }) => {
   const me = actor(locals)
   const trip = await tripBySlug(me, params.slug)
-  if (!canDeleteTrip(me, trip))
+  if (!await canDeleteTrip(db, me, trip))
     notFound()
 
   await deleteTripPhotos(db, me, storage, trip.id)

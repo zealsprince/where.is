@@ -78,6 +78,7 @@ function event(user: User | null, { params = {}, form, url = 'https://where.exam
       ? new Request(url, { method: 'POST', body })
       : new Request(url),
     params,
+    route: { id: null },
     url: new URL(url),
     locals: { user, locale: 'en' },
     cookies: {
@@ -246,7 +247,7 @@ describe('a space I hand out', () => {
     }))).data.mine).toBe(true)
   })
 
-  it('keeps their trip pages in their space and sends the old address on', async () => {
+  it('keeps their trip pages in their space, and a slug inside the space it\'s in', async () => {
     mode('invite')
     const [oslo] = await db.select().from(trips).where(eq(trips.title, 'Ines in Oslo'))
     const [mine] = await db.select().from(trips).where(eq(trips.title, 'Mine open'))
@@ -260,12 +261,13 @@ describe('a space I hand out', () => {
     expect((await run(tripLoad as Run, event(null, {
       params: { slug: mine.slug },
     }))).data.space).toBeNull()
-    expect(await run(tripLoad as Run, event(null, {
+    // A slug only means something in its own space, so the wrong one is a 404 and goes nowhere else
+    expect((await run(tripLoad as Run, event(null, {
       params: { slug: oslo.slug },
-    }))).toEqual({ status: 307, location: `/@ines/trips/${oslo.slug}` })
-    expect(await run(tripLoad as Run, event(null, {
+    }))).status).toBe(404)
+    expect((await run(tripLoad as Run, event(null, {
       params: { space: '@ines', slug: mine.slug },
-    }))).toEqual({ status: 307, location: `/trips/${mine.slug}` })
+    }))).status).toBe(404)
 
     // A guests trip goes nowhere for someone who can't see it, whichever way they come
     const [kept] = await db.select().from(trips).where(eq(trips.title, 'Ines for friends'))
@@ -290,6 +292,27 @@ describe('a space I hand out', () => {
         id: String(oslo.id),
       },
     }))).status).toBe(404)
+  })
+
+  it('lets their trip and mine share a slug, each at its own address', async () => {
+    mode('invite')
+    const ours = await createTrip(db, a, { title: 'Shared name', startDate: '2026-06-01', visibility: 'public' })
+    const theirs = await createTrip(db, await fresh(ines), { title: 'Shared name', startDate: '2026-07-01', visibility: 'public' })
+    expect(theirs.slug).toBe(ours.slug)
+
+    const atMine = await run(tripLoad as Run, event(null, {
+      params: { slug: ours.slug },
+    }))
+    const atTheirs = await run(tripLoad as Run, event(null, {
+      params: { space: '@ines', slug: ours.slug },
+    }))
+    expect(atMine.data.trip.id).toBe(ours.id)
+    expect(atTheirs.data.trip.id).toBe(theirs.id)
+
+    // Taking one's slug for another of their own is still taken
+    await expect(createTrip(db, a, { title: 'Again', slug: ours.slug, startDate: '2026-08-01' })).rejects.toThrow('errors.slugTaken')
+
+    await db.delete(trips).where(eq(trips.title, 'Shared name'))
   })
 
   it('lets their API key reach their own trips alone', async () => {

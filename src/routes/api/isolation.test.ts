@@ -393,16 +393,22 @@ describe.each(MATCHUPS)('$a against $b', (matchup) => {
       expect(await everything()).toEqual(before)
     })
 
-    it('won\'t take over B\'s slug with a PUT', async () => {
+    // Slugs are each owner's own, so B's slug is free for A. The PUT makes A a trip and leaves B's be, and answers
+    // as it would for a slug nobody has, so it tells A nothing about B
+    it('won\'t take over B\'s slug with a PUT, nor say B has it', async () => {
       const before = await everything()
 
-      const taken = await call(trip.PUT, { slug: theirs.kept.slug }, { title: 'Mine now', startDate: '2026-05-01', notify: false })
-      expect(taken).toMatchObject({
-        status: 400,
-        body: { error: 'errors.slugTaken' },
-      })
+      const put = await call(trip.PUT, { slug: theirs.kept.slug }, { title: 'Mine now', startDate: '2026-05-01', notify: false })
+      expect(put.status).toBe(201)
+      expect(put.body).toMatchObject({ slug: theirs.kept.slug, ownerId: a.id, title: 'Mine now' })
 
-      expect(await everything()).toEqual(before)
+      const after = await everything()
+      expect(after.trips.filter(row => (row as { id: number }).id !== put.body.id)).toEqual(before.trips)
+      expect({ ...after, trips: [] }).toEqual({ ...before, trips: [] })
+
+      const fresh = await call(trip.PUT, { slug: 'nobody-has-this' }, { title: 'Mine now', startDate: '2026-05-01', notify: false })
+      expect(fresh.status).toBe(put.status)
+      expect(Object.keys(fresh.body).sort()).toEqual(Object.keys(put.body).sort())
     })
 
     it('turns away B\'s guest and anyone who can\'t own things', async () => {

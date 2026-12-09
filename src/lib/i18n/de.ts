@@ -265,6 +265,7 @@ export const de: Messages = {
     kinds: {
       companion: 'Du warst dabei',
       editor: 'Du warst dabei und kannst mitschreiben',
+      coowner: 'Du warst dabei und führst die Reise mit mir',
     },
     roles: {
       owner: 'Besitzer',
@@ -366,7 +367,7 @@ export const de: Messages = {
       noFiles: 'Die Fotos selbst sind nicht drin, nur was über sie festgehalten ist.',
       download: 'Herunterladen',
     },
-    photos: {
+    storage: {
       used: 'Fotos in meinem Bereich: {used} von {limit}',
     },
     home: {
@@ -402,7 +403,7 @@ export const de: Messages = {
       deleteTrip: 'Reise löschen',
       members: {
         title: 'Wer dabei war',
-        hint: 'Gäste von mir, mit denen ich unterwegs war. Wer mitreist, sieht die Reise, egal wem sie gezeigt wird, und steht mit Namen darauf. Wer mitschreibt, kann auch Stationen, Einträge und Fotos hinzufügen und die eigenen ändern.',
+        hint: 'Gäste von mir, mit denen ich unterwegs war. Wer mitreist, sieht die Reise, egal wem sie gezeigt wird, und steht mit Namen darauf. Wer mitschreibt, kann auch Stationen, Einträge und Fotos hinzufügen und die eigenen ändern. Wer mitführt, kann darauf alles, was ich kann: jeden Eintrag und jedes Foto ändern, die Einstellungen und wer dabei ist, und die Reise löschen.',
         none: 'Bisher nur ich.',
         noGuests: 'Alle meine Gäste sind schon auf dieser Reise.',
         add: 'Auf die Reise setzen',
@@ -411,6 +412,7 @@ export const de: Messages = {
         kinds: {
           companion: 'Mitreisend',
           editor: 'Mitschreibend',
+          coowner: 'Mitführend',
         },
         change: 'Ändern, was {who} auf dieser Reise ist',
         remove: '{who} von dieser Reise nehmen',
@@ -660,11 +662,11 @@ export const de: Messages = {
       typeHandle: 'Zum Bestätigen {handle} eintippen',
       deleteSubmit: 'Alles löschen',
       deleted: 'Alles in {handle} ist gelöscht.',
-      photos: 'Fotos: {used} von {limit}',
-      photosUnlimited: 'Fotos: {used}',
-      photoLimit: 'Ändern, wie viele Fotos {handle} behalten kann',
-      limit: 'Erlaubte Fotos',
-      limitHint: 'Leer für die üblichen {limit}.',
+      storage: 'Fotos: {used} von {limit}',
+      storageUnlimited: 'Fotos: {used}',
+      storageLimit: 'Ändern, wie viel Platz {handle} für Fotos hat',
+      limit: 'Platz für Fotos',
+      limitHint: 'Eine Größe wie 2 GB oder 500 MB, oder leer für die üblichen {limit}.',
       setLimit: 'Festlegen',
     },
     requests: {
@@ -714,7 +716,7 @@ export const de: Messages = {
     invalidVisibility: 'Diese Sichtbarkeit gibt es nicht.',
     invalidCoordinates: 'Der Breitengrad geht von -90 bis 90 und der Längengrad von -180 bis 180, und du brauchst entweder beide oder keinen.',
     slugRequired: 'Der Slug darf nicht leer sein.',
-    slugTaken: 'Diesen Slug hat schon eine andere Reise.',
+    slugTaken: 'Diesen Slug hat schon eine andere Reise in diesem Bereich.',
     handleInvalid: 'Ein Name hat 2 bis 30 Kleinbuchstaben, Ziffern und Bindestriche, und ein paar Namen bleiben der Seite vorbehalten.',
     handleTaken: 'Diesen Namen hat schon jemand.',
     handleMismatch: 'Das ist nicht der Name, also ist nichts gelöscht.',
@@ -728,8 +730,8 @@ export const de: Messages = {
     photosRequired: 'Such dir mindestens ein Foto aus.',
     photoType: 'Nur JPEG, PNG oder WebP, also kein HEIC.',
     photoTooLarge: 'Das ist größer als 25 MB.',
-    photoQuota: 'Mehr Fotos passen nicht in diesen Bereich, also ist es nicht hochgeladen.',
-    invalidPhotoLimit: 'Die Grenze muss eine ganze Zahl sein, 0 oder mehr, oder leer für die übliche.',
+    storageQuota: 'Dafür ist in diesem Bereich kein Platz mehr, also ist es nicht hochgeladen.',
+    invalidStorageLimit: 'Die Grenze bitte als Größe wie 2 GB oder 500 MB angeben, oder leer lassen für die übliche.',
     photoFailed: 'Das Bild konnte ich nicht verarbeiten.',
     tooLarge: 'Das war zu viel auf einmal.',
     failed: 'Das hat nicht geklappt. Versuch es gleich noch mal.',

@@ -35,6 +35,7 @@
 
 <!-- Index tabs on every admin page: down the left edge where there's room, along the top where there isn't -->
 <div class="office">
+  {#if data.desk}
   <nav class="tabs" aria-label={t('admin.title')} bind:this={strip}>
     <a href={resolve('/admin')} aria-current={current('/admin') && page.route.id === '/admin'
       ? 'page'
@@ -52,6 +53,7 @@
       </a>
     {/each}
   </nav>
+  {/if}
 
   <div class="desk">
     {@render children()}
