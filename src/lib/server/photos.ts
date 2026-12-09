@@ -1,5 +1,6 @@
 import type { Buffer } from 'node:buffer'
 import type { Metadata, Sharp } from 'sharp'
+import type { PhotoExif } from '#lib/exif.ts'
 import type { Db } from './db/client.ts'
 import type { Photo } from './db/schema.ts'
 import type { Storage } from './storage/client.ts'
@@ -68,18 +69,90 @@ export function photoType(photo: Stored, variant: Variant) {
     : 'image/webp'
 }
 
-function takenAt(exif: Buffer | undefined) {
+type Tags = ReturnType<typeof exifReader>
+
+function readTags(exif: Buffer | undefined): Tags | null {
   if (!exif)
     return null
+
   try {
-    const date = exifReader(exif).Photo?.DateTimeOriginal
-    return date instanceof Date && !Number.isNaN(date.getTime())
-      ? date.toISOString()
-      : null
+    return exifReader(exif)
   }
   catch {
     return null
   }
+}
+
+// The camera's clock as it read, kept as if it were UTC, so the time shows the same wherever it's looked at
+function takenAt(tags: Tags | null) {
+  const date = tags?.Photo?.DateTimeOriginal
+  return date instanceof Date && !Number.isNaN(date.getTime())
+    ? date.toISOString()
+    : null
+}
+
+// Cameras pad their strings with spaces and nulls
+function text(value: unknown) {
+  return typeof value === 'string'
+    ? value.replaceAll('\0', '').trim() || undefined
+    : undefined
+}
+
+function positive(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : undefined
+}
+
+// Degrees, minutes and seconds, south and west below zero
+function degrees(dms: unknown, ref: unknown, negative: 'S' | 'W') {
+  if (!Array.isArray(dms) || dms.length !== 3 || !dms.every(part => typeof part === 'number' && Number.isFinite(part)))
+    return undefined
+
+  const value = dms[0] + dms[1] / 60 + dms[2] / 3600
+  return typeof ref === 'string' && ref.trim().toUpperCase() === negative
+    ? -value
+    : value
+}
+
+export function photoExif(metadata: Metadata, tags: Tags | null, bytes: number): PhotoExif {
+  const photo = tags?.Photo
+  const gps = tags?.GPSInfo
+  const lat = degrees(gps?.GPSLatitude, gps?.GPSLatitudeRef, 'S')
+  const lng = degrees(gps?.GPSLongitude, gps?.GPSLongitudeRef, 'W')
+  const altitude = typeof gps?.GPSAltitude === 'number' && Number.isFinite(gps.GPSAltitude)
+    ? gps.GPSAltitudeRef === 1
+      ? -gps.GPSAltitude
+      : gps.GPSAltitude
+    : undefined
+  const offset = text(photo?.OffsetTimeOriginal)
+
+  // The size it's seen at, so a portrait shot stored on its side still reads as tall
+  const upright = metadata.autoOrient ?? metadata
+
+  const exif: PhotoExif = {
+    make: text(tags?.Image?.Make),
+    model: text(tags?.Image?.Model),
+    lens: text(photo?.LensModel),
+    focalLength: positive(photo?.FocalLength),
+    focalLength35: positive(photo?.FocalLengthIn35mmFilm),
+    aperture: positive(photo?.FNumber),
+    exposure: positive(photo?.ExposureTime),
+    iso: positive(photo?.ISOSpeedRatings),
+    // A phone that never got a fix writes zeroes, which is a spot in the Atlantic
+    ...lat !== undefined && lng !== undefined && (lat !== 0 || lng !== 0)
+      ? { lat, lng, altitude }
+      : {},
+    offset: offset && /^[+-]\d{2}:\d{2}$/.test(offset)
+      ? offset
+      : undefined,
+    width: positive(upright.width),
+    height: positive(upright.height),
+    format: metadata.format,
+    bytes,
+  }
+
+  return Object.fromEntries(Object.entries(exif).filter(([, value]) => value !== undefined)) as PhotoExif
 }
 
 // The gain map pass fails now and then on a photo it managed a moment before, and every time on an older iPhone's
@@ -114,7 +187,10 @@ export async function processImage(buffer: Buffer) {
   if (!FORMATS.has(metadata.format))
     throw new ValidationError('errors.photoType')
 
-  // The colour profile stays, so a photo shot in Display P3 keeps its colours. No EXIF goes along, so no location
+  const tags = readTags(metadata.exif)
+
+  // The colour profile stays, so a photo shot in Display P3 keeps its colours. No EXIF goes along in the images
+  // themselves: what's worth keeping of it is read out above and kept with the photo, where its visibility applies
   const variant = (size: number, quality: number) => sharp(buffer, SHARP_OPTIONS)
     .autoOrient()
     .resize(size, size, { fit: 'inside', withoutEnlargement: true })
@@ -144,7 +220,8 @@ export async function processImage(buffer: Buffer) {
       thumb: thumb.data,
       width: large.info.width,
       height: large.info.height,
-      takenAt: takenAt(metadata.exif),
+      takenAt: takenAt(tags),
+      exif: photoExif(metadata, tags, buffer.length),
       hdr: hdr !== null,
     }
   }
@@ -182,6 +259,7 @@ export async function addPhoto(db: Db, storage: Storage, tripId: number, file: P
       width: image.width,
       height: image.height,
       takenAt: image.takenAt,
+      exif: image.exif,
       hdr: image.hdr,
     }).returning().get()
   })
@@ -201,7 +279,8 @@ export async function addPhoto(db: Db, storage: Storage, tripId: number, file: P
 }
 
 // A new image for a photo already on the site, say a better render of the same shot. Its place, caption, entry and
-// who sees it all stay. The capture time stays too, unless it had none
+// who sees it all stay. The capture time stays too, unless it had none. What the new file says about itself goes
+// over what the old one did, so sending the original fills in what an export left out
 export async function replacePhoto(db: Db, storage: Storage, id: number, file: PhotoFile): Promise<Photo | undefined> {
   if (!(PHOTO_TYPES as readonly string[]).includes(file.type))
     throw new ValidationError('errors.photoType')
@@ -228,6 +307,10 @@ export async function replacePhoto(db: Db, storage: Storage, id: number, file: P
       height: image.height,
       hdr: image.hdr,
       takenAt: old.takenAt ?? image.takenAt,
+      exif: {
+        ...old.exif,
+        ...image.exif,
+      },
     })
     .where(eq(photos.id, id))
     .returning()
@@ -331,6 +414,7 @@ export function photosForTrip(db: Db, tripId: number, viewer: Viewer) {
     width: photos.width,
     height: photos.height,
     takenAt: photos.takenAt,
+    exif: photos.exif,
     visibility: photos.visibility,
   })
     .from(photos)

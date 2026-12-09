@@ -1,3 +1,4 @@
+import type { PhotoExif } from '../../exif.ts'
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { INK_NAMES, MODES, STAMP_SHAPES } from '../../look.ts'
@@ -132,6 +133,8 @@ export const photos = sqliteTable('photos', {
   width: integer().notNull(),
   height: integer().notNull(),
   takenAt: text(),
+  // Camera, settings, place and file, as the uploaded file had them
+  exif: text({ mode: 'json' }).$type<PhotoExif>(),
   // Its large image is a JPEG carrying the photo's gain map, so a screen that can shows it in HDR. Otherwise WebP
   hdr: integer({ mode: 'boolean' }).notNull().default(false),
   // Who the photo is held back to, on top of what its trip allows. Null shows it to everyone who can see the trip

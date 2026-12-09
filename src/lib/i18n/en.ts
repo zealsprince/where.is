@@ -161,6 +161,16 @@ export const en = {
     strip: 'Every photo',
     delete: 'Delete photo',
     confirmDelete: 'Delete this photo for good?',
+    lab: {
+      title: 'From the camera',
+      taken: 'Taken',
+      where: 'Where',
+      openMap: 'Open in a map',
+      camera: 'Camera',
+      lens: 'Lens',
+      settings: 'Settings',
+      file: 'File',
+    },
   },
   follow: {
     follow: 'Follow this trip',

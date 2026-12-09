@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { SubmitFunction } from '$app/forms'
+  import type { PhotoExif } from '#lib/exif.ts'
   import { enhance } from '$app/forms'
   import { cubicIn, cubicOut } from 'svelte/easing'
+  import { cameraName, coordinatesText, mapLink, settingsText, sizeText, takenText } from '#lib/exif.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { photoUrl, stackPrint } from '#lib/photos.ts'
   import { PHOTO_VISIBILITIES } from '#lib/visibility.ts'
@@ -11,6 +13,7 @@
     caption: string | null
     stopName: string | null
     takenAt: string | null
+    exif?: PhotoExif | null
     width: number
     height: number
     stopId?: number | null
@@ -29,7 +32,8 @@
   }
 
   let { photos, index = $bindable(), owner = false, stops = [], entries = [] }: Props = $props()
-  const { t, formatDate } = useI18n()
+  const i18n = useI18n()
+  const { t, formatDate } = i18n
 
   // The print on top and two under it, enough for their corners to show
   const DEPTH = 3
@@ -82,6 +86,51 @@
         photo.takenAt && formatDate(photo.takenAt),
       ].filter(Boolean).join(', ')
     : '')
+
+  interface Fact {
+    label: string
+    text: string
+    href?: string
+  }
+
+  // A photo lab's label for the back of the print: when to the minute, the exact spot, and what took it how
+  function facts(shot: Shot): Fact[] {
+    const exif = shot.exif ?? {}
+    const where = exif.lat !== undefined && exif.lng !== undefined
+      ? {
+          label: t('viewer.lab.where'),
+          text: [
+            coordinatesText(exif.lat, exif.lng),
+            exif.altitude !== undefined && `${Math.round(exif.altitude)} m`,
+          ].filter(Boolean).join(', '),
+          href: mapLink(exif.lat, exif.lng),
+        }
+      : null
+
+    return [
+      shot.takenAt && {
+        label: t('viewer.lab.taken'),
+        text: takenText(i18n.locale, shot.takenAt, exif.offset),
+      },
+      where,
+      {
+        label: t('viewer.lab.camera'),
+        text: cameraName(exif),
+      },
+      {
+        label: t('viewer.lab.lens'),
+        text: exif.lens,
+      },
+      {
+        label: t('viewer.lab.settings'),
+        text: settingsText(exif),
+      },
+      {
+        label: t('viewer.lab.file'),
+        text: sizeText(exif),
+      },
+    ].filter((fact): fact is Fact => Boolean(fact && fact.text))
+  }
 
   $effect(() => {
     if (photo && !dialog?.open)
@@ -364,6 +413,7 @@
           {/if}
           {#if top}
             <!-- What's written on the back. Out of reach until it's turned over, so tabbing never lands in it unseen -->
+            {@const lab = facts(shot)}
             <div class="back" inert={!turned}>
               <button type="button" class="turn-back" aria-label={t('viewer.turnBack')} title={t('viewer.turnBack')} onclick={() => turned = false}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -422,8 +472,26 @@
                 </form>
               {:else if shot.caption}
                 <p class="written">{shot.caption}</p>
-              {:else if !details}
+              {:else if !details && !lab.length}
                 <p class="blank">{t('viewer.blank')}</p>
+              {/if}
+              {#if lab.length}
+                <section class="lab" aria-label={t('viewer.lab.title')}>
+                  <p class="lab-title">{t('viewer.lab.title')}</p>
+                  <dl>
+                    {#each lab as fact (fact.label)}
+                      <dt>{fact.label}</dt>
+                      <dd>
+                        {#if fact.href}
+                          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- off the site, to a map of the spot -->
+                          <a href={fact.href} target="_blank" rel="noopener noreferrer" title={t('viewer.lab.openMap')}>{fact.text}</a>
+                        {:else}
+                          {fact.text}
+                        {/if}
+                      </dd>
+                    {/each}
+                  </dl>
+                </section>
               {/if}
             </div>
           {/if}
@@ -649,6 +717,46 @@
     .blank {
       color: var(--ink-soft);
       font-style: italic;
+    }
+
+    // Rubber-stamped by the lab in a box of its own, on the back of every print it develops
+    .lab {
+      margin-top: 0.5rem;
+      padding: 0.35rem 0.75rem 0.5rem;
+      border: 1.5px solid color-mix(in srgb, var(--sepia) 55%, transparent);
+      border-radius: 4px;
+      color: var(--sepia);
+      font-size: 0.78rem;
+      line-height: 1.35;
+      rotate: -0.4deg;
+    }
+
+    .lab-title {
+      margin-bottom: 0.35rem;
+      font-size: 0.7rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    dl {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 0.25rem 0.75rem;
+      margin: 0;
+    }
+
+    dt {
+      opacity: 0.75;
+    }
+
+    dd {
+      margin: 0;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+
+      a {
+        color: inherit;
+      }
     }
 
     form {

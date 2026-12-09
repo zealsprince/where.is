@@ -45,6 +45,41 @@ function jpeg(width: number, height: number) {
     .toBuffer()
 }
 
+// What a phone writes: maker and model, lens, how it was set, where it was and the offset of its clock
+function shot() {
+  return sharp({
+    create: {
+      width: 400,
+      height: 300,
+      channels: 3,
+      background: '#47a',
+    },
+  })
+    .withExif({
+      IFD0: { Make: 'Apple', Model: 'iPhone 15 Pro' },
+      IFD2: {
+        DateTimeOriginal: '2026:05:03 14:22:10',
+        OffsetTimeOriginal: '+01:00',
+        LensModel: 'iPhone 15 Pro back camera 6.765mm f/1.78',
+        FNumber: '178/100',
+        ExposureTime: '1/120',
+        ISOSpeedRatings: '50',
+        FocalLength: '6765/1000',
+        FocalLengthIn35mmFilm: '24',
+      },
+      IFD3: {
+        GPSLatitudeRef: 'N',
+        GPSLatitude: '41/1 8/1 5856/100',
+        GPSLongitudeRef: 'W',
+        GPSLongitude: '8/1 36/1 3960/100',
+        GPSAltitudeRef: '0',
+        GPSAltitude: '85/1',
+      },
+    })
+    .jpeg()
+    .toBuffer()
+}
+
 function png(size: number) {
   return sharp({
     create: {
@@ -93,6 +128,41 @@ describe('processImage', () => {
     expect(thumb.format).toBe('webp')
     expect(Math.max(thumb.width, thumb.height)).toBe(480)
     expect(thumb.exif).toBeUndefined()
+  })
+
+  it('reads the camera, its settings, where it was and the file', async () => {
+    const buffer = await shot()
+    const { exif } = await processImage(buffer)
+
+    expect(exif).toMatchObject({
+      make: 'Apple',
+      model: 'iPhone 15 Pro',
+      lens: 'iPhone 15 Pro back camera 6.765mm f/1.78',
+      focalLength: 6.765,
+      focalLength35: 24,
+      aperture: 1.78,
+      iso: 50,
+      altitude: 85,
+      offset: '+01:00',
+      width: 400,
+      height: 300,
+      format: 'jpeg',
+      bytes: buffer.length,
+    })
+    expect(exif.exposure).toBeCloseTo(1 / 120)
+    expect(exif.lat).toBeCloseTo(41.149600, 5)
+    expect(exif.lng).toBeCloseTo(-8.611000, 5)
+  })
+
+  it('measures an image without EXIF upright and leaves the rest out', async () => {
+    expect((await processImage(await png(300))).exif).toEqual({
+      width: 300,
+      height: 300,
+      format: 'png',
+      bytes: expect.any(Number),
+    })
+    // Stored on its side with orientation 6, the 3000 by 2000 original stands 2000 wide
+    expect((await processImage(await jpeg(3000, 2000))).exif).toMatchObject({ width: 2000, height: 3000 })
   })
 
   it('doesn\'t enlarge small images', async () => {
@@ -251,6 +321,7 @@ describe('photos', () => {
     // The original had no capture time, so it takes the new image's
     expect(replaced?.takenAt).toBe('2026-05-03T14:22:10.000Z')
     expect([replaced?.width, replaced?.height]).toEqual([1600, 2400])
+    expect(replaced?.exif).toMatchObject({ width: 2000, height: 3000, format: 'jpeg' })
     expect(files()).toEqual([`${photo.id}-large.webp`, `${photo.id}-thumb.webp`])
 
     const large = await storage().get(photoKey(photo, 'large'))

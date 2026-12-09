@@ -163,6 +163,16 @@ export const de: Messages = {
     strip: 'Alle Fotos',
     delete: 'Foto löschen',
     confirmDelete: 'Dieses Foto endgültig löschen?',
+    lab: {
+      title: 'Aus der Kamera',
+      taken: 'Aufgenommen',
+      where: 'Wo',
+      openMap: 'Auf einer Karte öffnen',
+      camera: 'Kamera',
+      lens: 'Objektiv',
+      settings: 'Einstellungen',
+      file: 'Datei',
+    },
   },
   follow: {
     follow: 'Dieser Reise folgen',
