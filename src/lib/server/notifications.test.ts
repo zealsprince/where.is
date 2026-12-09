@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { guests, notifications, trips, users } from './db/schema.ts'
 import { testDb, testOwner } from './db/testing.ts'
 import { DEBOUNCE_MS, enqueue, MAX_ATTEMPTS, notifyTripPublished, processOutbox, recipientsFor } from './notifications.ts'
-import { follow } from './subscriptions.ts'
+import { follow, followEverything } from './subscriptions.ts'
 import { addJournalEntry } from './trips.ts'
 
 // Postcards are switched off on the site. These tests keep them working for when they're back
@@ -60,9 +60,9 @@ describe('recipientsFor', () => {
     const elsewhere = await user('elsewhere@example.com')
 
     await follow(db, follower.id, portugal.id)
-    await follow(db, everything.id, null)
+    await followEverything(db, everything.id, owner.id)
     await follow(db, everything.id, portugal.id)
-    await follow(db, owner.id, null)
+    await followEverything(db, owner.id, owner.id)
     await follow(db, owner.id, portugal.id)
     await follow(db, elsewhere.id, other.id)
 

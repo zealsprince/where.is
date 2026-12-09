@@ -37,6 +37,12 @@ SPACES=request  # signed-in users ask from /space, the owner answers
 SPACES=open     # signed-in users make their own from /space
 ```
 
+`SPACE_PHOTO_LIMIT` is how many photos a traveller's space holds unless it's set otherwise on `/admin/travellers`, 500 when unset:
+
+```sh
+SPACE_PHOTO_LIMIT=500
+```
+
 ### CLI
 
 `npm run where` drives the JSON API from a shell. It needs two variables: `WHERE_API_URL` is the site origin and `WHERE_API_KEY` is a key from `/admin/keys`. Locally they live in `.env.cli`.

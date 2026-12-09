@@ -6,12 +6,12 @@ import type { Photo } from './db/schema.ts'
 import type { Actor, Viewer } from './policy.ts'
 import type { Storage } from './storage/client.ts'
 import type { Field } from './trips.ts'
-import { and, asc, desc, eq, gt, inArray, lt, max } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, inArray, lt, max } from 'drizzle-orm'
 import exifReader from 'exif-reader'
 import sharp from 'sharp'
 import { PHOTO_VISIBILITIES } from '#lib/visibility.ts'
-import { journalEntries, photos, stops } from './db/schema.ts'
-import { entriesEditableBy, photosEditableBy, photosReadableBy } from './policy.ts'
+import { journalEntries, photos, stops, trips, users } from './db/schema.ts'
+import { entriesEditableBy, photoLimitOf, photosEditableBy, photosReadableBy } from './policy.ts'
 import { choice, editableTrip, touch, tripEntryId, tripStopId, ValidationError } from './trips.ts'
 
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
@@ -239,11 +239,37 @@ async function photoValues(db: Pick<Db, 'select'>, tripId: number, input: PhotoI
   }
 }
 
+// How many photos a space holds and how many it may, null for no limit. Counted over the owner's trips, whoever put
+// each photo up
+export async function photoRoom(db: Pick<Db, 'select'>, ownerId: number) {
+  const [owner] = await db.select({ id: users.id, role: users.role, photoLimit: users.photoLimit }).from(users).where(eq(users.id, ownerId))
+  const [{ used }] = await db.select({
+    used: count(),
+  }).from(photos).innerJoin(trips, eq(trips.id, photos.tripId)).where(eq(trips.ownerId, ownerId))
+
+  return {
+    used,
+    limit: owner
+      ? photoLimitOf(owner)
+      : 0,
+  }
+}
+
+// A full space takes no more, so one traveller can't fill the storage for everyone
+async function makeRoom(db: Pick<Db, 'select'>, ownerId: number) {
+  const { used, limit } = await photoRoom(db, ownerId)
+  if (limit !== null && used >= limit)
+    throw new ValidationError('errors.photoQuota')
+}
+
 // Undefined for a trip that isn't there or isn't the actor's to add to. That's asked before the image is worked on,
-// and again in the transaction that adds the row
+// and again in the transaction that adds the row. So is whether the trip's space has room
 export async function addPhoto(db: Db, actor: Actor, storage: Storage, tripId: number, file: PhotoFile, input: PhotoInput = {}): Promise<Photo | undefined> {
-  if (!await editableTrip(db, actor, tripId))
+  const trip = await editableTrip(db, actor, tripId)
+  if (!trip)
     return undefined
+
+  await makeRoom(db, trip.ownerId)
 
   if (!(PHOTO_TYPES as readonly string[]).includes(file.type))
     throw new ValidationError('errors.photoType')
@@ -254,8 +280,11 @@ export async function addPhoto(db: Db, actor: Actor, storage: Storage, tripId: n
   const image = await processImage(file.buffer)
 
   const photo = await db.transaction(async (tx) => {
-    if (!await editableTrip(tx, actor, tripId))
+    const trip = await editableTrip(tx, actor, tripId)
+    if (!trip)
       return undefined
+
+    await makeRoom(tx, trip.ownerId)
 
     const { last } = (await tx.select({
       last: max(photos.position),

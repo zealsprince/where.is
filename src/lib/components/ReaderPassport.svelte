@@ -7,7 +7,7 @@
   import Postcard from '#lib/components/Postcard.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { POSTCARDS } from '#lib/postcards.ts'
-  import { spaceParam } from '#lib/spaces.ts'
+  import { spaceName, spaceParam } from '#lib/spaces.ts'
 
   interface Props {
     data: PageData
@@ -113,12 +113,23 @@
   {#if !data.profile.owner && POSTCARDS}
     <Postcard tag="section" tilt={false} airmail class="postcards">
       <h2>{t('follow.postcards')}</h2>
-      <form method="POST" action="{me}?/{data.followsEverything ? 'unfollowAll' : 'followAll'}" use:enhance={submit}>
-        <button type="submit" class="check" aria-pressed={data.followsEverything}>
-          <span class="box" aria-hidden="true"></span>
-          {t('follow.all')}
-        </button>
-      </form>
+      <!-- One box for each space, since following everything is everything in the one it names. Mine comes first and
+           reads as it always has -->
+      {#each data.everything as space (space.handle ?? '')}
+        <form method="POST" action="{me}?/{space.following ? 'unfollowAll' : 'followAll'}" use:enhance={submit}>
+          {#if space.handle}
+            <input type="hidden" name="space" value={space.handle} />
+          {/if}
+          <button type="submit" class="check" aria-pressed={space.following}>
+            <span class="box" aria-hidden="true"></span>
+            {space.handle
+              ? t('follow.allIn', {
+                  who: spaceName({ handle: space.handle, name: space.name }),
+                })
+              : t('follow.all')}
+          </button>
+        </form>
+      {/each}
 
       <h3>{t('follow.trips')}</h3>
       {#if data.followed.length}

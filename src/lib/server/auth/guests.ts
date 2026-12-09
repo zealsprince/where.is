@@ -1,17 +1,18 @@
 import type { Db } from '../db/client.ts'
 import type { Actor } from '../policy.ts'
-import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
 import { accessRequests, destinations, guests, invites, loginTokens, subscriptions, tripMembers, trips, users } from '../db/schema.ts'
 import { forgetTags } from '../members.ts'
 import { guestsEditableBy, invitesEditableBy, membersEditableBy, requestsEditableBy } from '../policy.ts'
+import { followsAll } from '../subscriptions.ts'
 
 // Someone this actor has let in
 const guestOf = (actor: Actor) => sql`${users.id} in (select ${guests.guestId} from ${guests} where ${guestsEditableBy(actor)})`
 
-// Of a guest's follows, the ones that are anything to me: my trips, my places, and the follow of everything
+// Of a guest's follows, the ones that are anything to me: my trips, my places, and the follow of everything of mine
 function followsOf(actor: Actor) {
   return or(
-    and(isNull(subscriptions.tripId), isNull(subscriptions.destinationId)),
+    followsAll(actor.id),
     eq(trips.ownerId, actor.id),
     eq(destinations.ownerId, actor.id),
   )
@@ -83,6 +84,7 @@ export async function removeGuest(db: Db, actor: Actor, id: number) {
       email: users.email,
       name: users.name,
       role: users.role,
+      space: users.space,
     })
       .from(users)
       .where(and(eq(users.id, id), guestOf(actor)))
@@ -103,8 +105,10 @@ export async function removeGuest(db: Db, actor: Actor, id: number) {
     await tx.delete(accessRequests).where(and(eq(accessRequests.email, user.email), requestsEditableBy(actor)))
 
     const [elsewhere] = await tx.select({ id: guests.id }).from(guests).where(eq(guests.guestId, id)).limit(1)
-    if (elsewhere || user.role !== 'guest') {
-      const mine = sql`(${subscriptions.tripId} in (select ${trips.id} from ${trips} where ${trips.ownerId} = ${actor.id}) or ${subscriptions.destinationId} in (select ${destinations.id} from ${destinations} where ${destinations.ownerId} = ${actor.id}))`
+    // Someone with a space of their own, open, closed or asked for, keeps their account whoever shows them out. Their
+    // trips name them as owner, and the account is theirs to sign in with, not mine to delete
+    if (elsewhere || user.role !== 'guest' || user.space) {
+      const mine = sql`(${subscriptions.tripId} in (select ${trips.id} from ${trips} where ${trips.ownerId} = ${actor.id}) or ${subscriptions.destinationId} in (select ${destinations.id} from ${destinations} where ${destinations.ownerId} = ${actor.id}) or ${followsAll(actor.id)})`
       await tx.delete(subscriptions).where(and(eq(subscriptions.userId, id), mine))
       return { id: user.id, email: user.email, name: user.name }
     }

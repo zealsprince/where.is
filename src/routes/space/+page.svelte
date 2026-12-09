@@ -45,7 +45,7 @@
         <input name="handle" required minlength="2" maxlength="30" pattern="[a-z0-9\-]+" autocomplete="off" value={form?.handle ?? data.handle ?? ''} />
       </label>
       <p class="hint">{t('space.handleHint')}</p>
-      {#if form?.error}
+      {#if form?.error && form.scope !== 'delete'}
         <p role="alert">{form.error}</p>
       {:else if form?.saved}
         <p role="status">{t('space.saved')}</p>
@@ -53,11 +53,39 @@
       <button type="submit">{t(`space.${action}`)}</button>
     </form>
   {/if}
+
+  {#if data.traveller && data.handle}
+    <!-- Can't be undone, so it stays folded away and wants the handle typed back -->
+    <details class="delete" open={form?.scope === 'delete'}>
+      <summary>{t('space.delete')}</summary>
+      <form method="POST" action="?/delete" class="form">
+        <p class="hint">{t('space.deleteIntro')}</p>
+        <label>
+          {t('space.typeHandle', { handle: data.handle })}
+          <input name="handle" required autocomplete="off" pattern={data.handle} />
+        </label>
+        {#if form?.scope === 'delete' && form.error}
+          <p role="alert">{form.error}</p>
+        {/if}
+        <button type="submit" class="danger">{t('space.deleteSubmit')}</button>
+      </form>
+    </details>
+  {/if}
 </main>
 
 <style lang="scss">
   .hint {
     margin: 0;
     color: var(--ink-soft);
+  }
+
+  .delete {
+    margin-top: 2.5rem;
+    padding-top: 1rem;
+    border-top: 1px dashed var(--line);
+
+    form {
+      margin-top: 0.75rem;
+    }
   }
 </style>

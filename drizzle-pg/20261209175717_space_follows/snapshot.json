@@ -1,0 +1,90 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "ec52fb2b-5ae1-45d0-8341-acbf2f070ef3",
+  "prevIds": [
+    "d79a4a6d-b919-4839-a511-804f11f4ff06"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "subscriptions",
+        "spaceId"
+      ],
+      "writes": [
+        "s|col|public.subscriptions.spaceId",
+        "n|col|public.subscriptions.spaceId",
+        "e|col|public.subscriptions.spaceId"
+      ],
+      "reads": [
+        "n|tbl|public.subscriptions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "subscriptions"
+      ],
+      "writes": [
+        "s|fk|public.subscriptions.subscriptions_spaceId_users_id_fkey",
+        "n|fk|public.subscriptions.subscriptions_spaceId_users_id_fkey",
+        "e|fk|public.subscriptions.subscriptions_spaceId_users_id_fkey",
+        "n|con|public.subscriptions.subscriptions_spaceId_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.subscriptions",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.subscriptions.spaceId",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subscriptions",
+        "name": "spaceId",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subscriptions",
+        "name": "subscriptions_spaceId_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "spaceId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    }
+  ]
+}

@@ -36,7 +36,7 @@ import { createDestination } from './destinations.ts'
 import { addLeg, legsOf, setLegRoute, updateLeg } from './legs.ts'
 import { processOutbox } from './notifications.ts'
 import { createLocalStorage } from './storage/client.ts'
-import { follow, followDestination } from './subscriptions.ts'
+import { followDestination, followEverything } from './subscriptions.ts'
 import { addStop, createTrip, ValidationError } from './trips.ts'
 
 // Postcards are switched off on the site. These tests keep them working for when they're back
@@ -58,7 +58,7 @@ beforeEach(async () => {
 
   // Following everything puts the guest on the list for every trip that isn't private
   const guest = await testGuest(db, owner.id, 'guest@example.com')
-  await follow(db, guest.id, null)
+  await followEverything(db, guest.id, owner.id)
 })
 
 const outbox = async () => await db.select({ kind: notifications.kind, refId: notifications.refId, count: notifications.count }).from(notifications)

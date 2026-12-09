@@ -5,7 +5,7 @@ import type { Viewer } from '#lib/server/policy.ts'
 import type { Actions, PageServerLoad } from './$types'
 import { Buffer } from 'node:buffer'
 import { error, fail } from '@sveltejs/kit'
-import { and, asc, desc, eq, not } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, not } from 'drizzle-orm'
 import { groupBy } from '#lib/group.ts'
 import { createT } from '#lib/i18n/index.ts'
 import { byPhase, currentStop, PHASES, today, tripPhase } from '#lib/itinerary.ts'
@@ -22,7 +22,7 @@ import { homeOn, listHomes, placedHome } from '#lib/server/homes.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
 import { canEditDestination, canSeeHomesOf, isGuestOf, isSiteOwner, isSpaceOwner, photosReadableBy, tripsReadableBy } from '#lib/server/policy.ts'
 import { clearPortrait, portraitStamp, setPortrait } from '#lib/server/portrait.ts'
-import { inSpace, spaceOf } from '#lib/server/spaces.ts'
+import { inSpace, spaceOf, spaceShown } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
@@ -40,7 +40,7 @@ async function somedayFollowFor(user: Viewer, ownerId: number) {
     return 'anonymous'
   if (isSpaceOwner(user, ownerId))
     return 'owner'
-  if (await followsEverything(db, user.id))
+  if (await followsEverything(db, user.id, ownerId))
     return 'everything'
   return 'reader'
 }
@@ -147,7 +147,11 @@ export const load: PageServerLoad = async ({ locals, params }) => {
   const hidden = await db.select({ id: trips.id, startDate: trips.startDate, endDate: trips.endDate })
     .from(trips)
     .where(and(eq(trips.ownerId, owner.id), not(visible)))
-  const hiddenStops = await db.select({ tripId: stops.tripId, arriveOn: stops.arriveOn, departOn: stops.departOn }).from(stops)
+  const hiddenStops = hidden.length
+    ? await db.select({ tripId: stops.tripId, arriveOn: stops.arriveOn, departOn: stops.departOn })
+        .from(stops)
+        .where(inArray(stops.tripId, hidden.map(trip => trip.id)))
+    : []
   const hiddenUnderway = hidden.some(trip => tripPhase(trip, day, hiddenStops.filter(stop => stop.tripId === trip.id)) === 'now')
 
   const follow = await somedayFollowFor(locals.user, owner.id)
@@ -224,10 +228,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
       : null,
     // For display only, every action asks the policy again
     mine: isSpaceOwner(locals.user, owner.id),
-    // Whose space this is, for the page to say so and keep its links inside it
-    space: space.handle === null
-      ? null
-      : { handle: space.handle, name: owner.name },
+    space: spaceShown(space),
     // What this guest has put forward. I have the admin for that, and a visitor has to sign in first
     suggested: locals.user && (follow === 'reader' || follow === 'everything')
       ? await suggestionsBy(db, locals.user.id, owner.id)

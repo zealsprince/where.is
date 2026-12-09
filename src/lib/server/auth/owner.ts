@@ -1,7 +1,7 @@
 import type { Column } from 'drizzle-orm'
 import type { Db } from '../db/client.ts'
-import { and, asc, eq, inArray, isNull, ne, or } from 'drizzle-orm'
-import { accessRequests, destinations, guests, homes, invites, suggestions, trips, users } from '../db/schema.ts'
+import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm'
+import { accessRequests, destinations, guests, homes, invites, subscriptions, suggestions, trips, users } from '../db/schema.ts'
 import { normalizeEmail } from './login.ts'
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -41,6 +41,7 @@ async function handOver(tx: Tx, from: number[], to: number) {
   await tx.update(homes).set({ ownerId: to }).where(previous(homes.ownerId))
   await tx.update(accessRequests).set({ ownerId: to }).where(previous(accessRequests.ownerId))
   await tx.update(suggestions).set({ ownerId: to }).where(previous(suggestions.ownerId))
+  await tx.update(subscriptions).set({ spaceId: to }).where(and(isNull(subscriptions.tripId), isNull(subscriptions.destinationId), previous(subscriptions.spaceId)))
   if (!from.length)
     return
 
@@ -60,9 +61,4 @@ async function handOver(tx: Tx, from: number[], to: number) {
       .values([...guestIds].map(guestId => ({ ownerId: to, guestId })))
       .onConflictDoNothing()
   }
-}
-
-// Whoever runs the site, the person the home page, the login form and the suggestion box belong to
-export async function siteOwner(db: Pick<Db, 'select'>) {
-  return (await db.select().from(users).where(eq(users.role, 'owner')).orderBy(asc(users.id)).limit(1))[0]
 }

@@ -2,10 +2,13 @@ import type { Column, SQL } from 'drizzle-orm'
 import type { Db } from './db/client.ts'
 import type { User } from './db/schema.ts'
 import type { Actor, Viewer } from './policy.ts'
-import { and, asc, eq, isNotNull, ne, sql } from 'drizzle-orm'
+import type { Storage } from './storage/client.ts'
+import { and, asc, count, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
 import { isHandle, normalizeHandle, spaceParam } from '../spaces.ts'
-import { users } from './db/schema.ts'
-import { canAskForSpace, canManageTravellers, canOpenSpace, canRenameSpace, canWithdrawSpaceRequest, isSiteOwner, siteOwners, spaceAt, spaceHolders } from './policy.ts'
+import { accessRequests, apiKeys, destinations, guests, homes, invites, photos, subscriptions, suggestions, trips, users } from './db/schema.ts'
+import { photoKey, VARIANTS } from './photos.ts'
+import { canAskForSpace, canManageTravellers, canOpenSpace, canRenameSpace, canWithdrawSpaceRequest, isSiteOwner, openSpaces, photoLimitOf, siteOwners, spaceAt, spaceHolders, spacesDeletableBy } from './policy.ts'
+import { followsAll, followsEverything } from './subscriptions.ts'
 import { ValidationError } from './trips.ts'
 
 type Querier = Pick<Db, 'select'>
@@ -45,6 +48,39 @@ export function inSpace(space: Space, ownerId: Column): SQL {
   return space.handle === null
     ? sql`${ownerId} in (select ${users.id} from ${users} where ${siteOwners()})`
     : eq(ownerId, space.owner.id)
+}
+
+// Whose space a page is in, for the page to say so and keep its links inside it. Null for mine, which needs no saying
+export function spaceShown(space: Space) {
+  return space.handle === null
+    ? null
+    : { handle: space.handle, name: space.owner.name }
+}
+
+// The spaces a reader could hear everything from, and whether they do: mine, and each open traveller's they're a guest
+// of or already follow. Never their own. Under off that's mine alone, as it always was
+export async function followableSpaces(db: Querier, reader: Actor) {
+  const site = await spaceOf(db, undefined)
+  const travellers = await db.select().from(users).where(and(
+    openSpaces(),
+    ne(users.id, reader.id),
+    or(
+      sql`${users.id} in (select ${guests.ownerId} from ${guests} where ${guests.guestId} = ${reader.id})`,
+      sql`${users.id} in (select ${subscriptions.spaceId} from ${subscriptions} where ${subscriptions.userId} = ${reader.id} and ${followsAll()})`,
+    ),
+  )).orderBy(asc(users.handle))
+
+  const spaces = [
+    ...site && site.owner.id !== reader.id
+      ? [site]
+      : [],
+    ...travellers.map(owner => ({ owner, handle: owner.handle })),
+  ]
+  return Promise.all(spaces.map(async space => ({
+    handle: space.handle,
+    name: space.owner.name,
+    following: await followsEverything(db, reader.id, space.owner.id),
+  })))
 }
 
 // What resolve() takes for the [[space]] part of an address: nothing for mine, @handle for a traveller's
@@ -140,16 +176,57 @@ export async function listTravellers(db: Querier, actor: Actor) {
 
   const everyone = await db.select({
     id: users.id,
+    role: users.role,
     email: users.email,
     name: users.name,
     handle: users.handle,
     space: users.space,
+    photoLimit: users.photoLimit,
   }).from(users).where(spaceHolders()).orderBy(asc(users.email))
 
+  // How full each space is, in one pass over the photos of everyone listed
+  const ids = everyone.filter(user => user.space !== null).map(user => user.id)
+  const used = new Map(ids.length
+    ? (await db.select({
+        ownerId: trips.ownerId,
+        used: count(),
+      })
+        .from(photos)
+        .innerJoin(trips, eq(trips.id, photos.tripId))
+        .where(inArray(trips.ownerId, ids))
+        .groupBy(trips.ownerId))
+        .map(row => [row.ownerId, row.used])
+    : [])
+
   return {
-    travellers: everyone.filter(user => user.space !== null),
+    travellers: everyone.filter(user => user.space !== null).map(user => ({
+      ...user,
+      photos: {
+        used: used.get(user.id) ?? 0,
+        limit: photoLimitOf(user),
+      },
+    })),
     others: everyone.filter(user => user.space === null),
   }
+}
+
+// How many photos one traveller's space may hold. Empty puts them back on SPACE_PHOTO_LIMIT. A space already past a
+// lower limit keeps what it has and takes nothing more
+export async function setPhotoLimit(db: Db, actor: Actor, userId: number, value: string) {
+  if (!canManageTravellers(actor))
+    return undefined
+
+  const text = value.trim()
+  const limit = text === ''
+    ? null
+    : Number(text)
+  if (limit !== null && (!Number.isInteger(limit) || limit < 0))
+    throw new ValidationError('errors.invalidPhotoLimit')
+
+  return (await db.update(users)
+    .set({ photoLimit: limit })
+    .where(and(eq(users.id, userId), spaceHolders(), isNotNull(users.space)))
+    .returning())[0]
 }
 
 export async function giveSpace(db: Db, actor: Actor, userId: number, value: string) {
@@ -200,4 +277,60 @@ export async function reopenSpace(db: Db, actor: Actor, userId: number) {
     .set({ space: 'active' })
     .where(and(eq(users.id, userId), spaceHolders(), eq(users.space, 'closed'), isNotNull(users.handle)))
     .returning())[0]
+}
+
+// ── Deleting one ──
+
+// Everything in a space, for good: its trips with all that hangs off them, its Someday places and homes, the guests it
+// let in, its invites, the requests and suggestions put to it, its API keys and everyone's follow of all of it. The account stays, an ordinary guest
+// again, and keeps its handle the way a space taken away does, so an old link never lands on someone new.
+// The handle has to be typed back as the confirmation. Undefined when the policy says no, which reads the same as
+// nobody being there. A handle that doesn't match is a ValidationError, said only to someone the policy let through
+export async function deleteSpace(db: Db, actor: Actor, storage: Storage, userId: number, typed: string) {
+  // Every statement names its rows through this, not through an id I looked up, so none of them can reach a row
+  // outside a space this actor may delete. It stops matching once the user row is put back to no space, so that goes last
+  const doomed = sql`(select ${users.id} from ${users} where ${and(eq(users.id, userId), spacesDeletableBy(actor))})`
+  const theirs = (column: Column) => sql`${column} in ${doomed}`
+
+  const deleted = await db.transaction(async (tx) => {
+    const [target] = await tx.select({ id: users.id, handle: users.handle }).from(users).where(theirs(users.id))
+    if (!target?.handle)
+      return undefined
+
+    if (normalizeHandle(typed) !== target.handle)
+      throw new ValidationError('errors.handleMismatch')
+
+    const files = await tx.select({ id: photos.id, tripId: photos.tripId, hdr: photos.hdr })
+      .from(photos)
+      .where(sql`${photos.tripId} in (select ${trips.id} from ${trips} where ${theirs(trips.ownerId)})`)
+
+    await tx.delete(subscriptions).where(theirs(subscriptions.spaceId))
+    await tx.delete(suggestions).where(theirs(suggestions.ownerId))
+    await tx.delete(accessRequests).where(theirs(accessRequests.ownerId))
+    await tx.delete(invites).where(theirs(invites.createdBy))
+    await tx.delete(guests).where(theirs(guests.ownerId))
+    await tx.delete(apiKeys).where(theirs(apiKeys.userId))
+
+    // Places first, so a planned one never holds up its trip. The trips take their stops, legs, day trips, pins,
+    // entries, photo rows, members, follows and queued postcards with them through the cascade
+    await tx.delete(destinations).where(theirs(destinations.ownerId))
+    await tx.delete(trips).where(theirs(trips.ownerId))
+    await tx.delete(homes).where(theirs(homes.ownerId))
+
+    await tx.update(users).set({ space: null, photoLimit: null }).where(theirs(users.id))
+    return { id: target.id, handle: target.handle, files }
+  })
+  if (!deleted)
+    return undefined
+
+  // Storage is slow outside I/O, so the files go once the rows are gone for certain. A file left behind by a failure
+  // here is only dead weight: nothing points at it any more
+  try {
+    await storage.delete(deleted.files.flatMap(photo => VARIANTS.map(variant => photoKey(photo, variant))))
+  }
+  catch (problem) {
+    console.error(`[spaces] the photo files of @${deleted.handle} didn't all go:`, problem)
+  }
+
+  return { id: deleted.id, handle: deleted.handle, photos: deleted.files.length }
 }

@@ -371,8 +371,14 @@ export async function setStretchCommand(db: Db, actor: Actor, tripId: number, in
 export async function addJournalEntryCommand(db: Db, actor: Actor, tripId: number, input: JournalInput, { notify = true }: NotifyOptions = {}) {
   const entry = await addJournalEntry(db, actor, tripId, input)
 
-  if (entry && notify)
-    await enqueue(db, { kind: 'journal', tripId, refId: entry.id })
+  if (entry && notify) {
+    await enqueue(db, {
+      kind: 'journal',
+      tripId,
+      refId: entry.id,
+      by: actor.id,
+    })
+  }
   return entry
 }
 
@@ -406,8 +412,14 @@ export async function addPhotosCommand(db: Db, actor: Actor, storage: Storage, t
 
   // Followers hear about the photos they can go and look at. One kept private isn't news to anyone but me
   const shown = added.filter(photo => photo.visibility !== 'private').length
-  if (notify && shown)
-    await enqueue(db, { kind: 'photos', tripId, count: shown })
+  if (notify && shown) {
+    await enqueue(db, {
+      kind: 'photos',
+      tripId,
+      count: shown,
+      by: actor.id,
+    })
+  }
   return { added: added.length, failures }
 }
 

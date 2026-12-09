@@ -3,39 +3,57 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { generateToken } from './auth/tokens.ts'
 import { notifications, subscriptions, users } from './db/schema.ts'
 
-// A null trip id is the "every trip" subscription, as long as it isn't a destination one
-function matches(userId: number, tripId: number | null) {
+function matches(userId: number, tripId: number) {
+  return and(eq(subscriptions.userId, userId), eq(subscriptions.tripId, tripId))
+}
+
+// The row with neither a trip nor a place follows everything in one space, the one spaceId names. A space is its
+// owner's user id, mine included
+export function followsAll(spaceId?: number) {
   return and(
-    eq(subscriptions.userId, userId),
+    isNull(subscriptions.tripId),
     isNull(subscriptions.destinationId),
-    tripId === null
-      ? isNull(subscriptions.tripId)
-      : eq(subscriptions.tripId, tripId),
-  )
+    spaceId === undefined
+      ? undefined
+      : eq(subscriptions.spaceId, spaceId),
+  )!
+}
+
+function matchesAll(userId: number, spaceId: number) {
+  return and(eq(subscriptions.userId, userId), followsAll(spaceId))
 }
 
 function matchesDestination(userId: number, destinationId: number) {
   return and(eq(subscriptions.userId, userId), eq(subscriptions.destinationId, destinationId))
 }
 
-export async function isFollowing(db: Db, userId: number, tripId: number | null) {
+export async function isFollowing(db: Db, userId: number, tripId: number) {
   return Boolean((await db.select({ id: subscriptions.id }).from(subscriptions).where(matches(userId, tripId)))[0])
 }
 
-export async function follow(db: Db, userId: number, tripId: number | null) {
-  await db.transaction(async (tx) => {
-    if ((await tx.select({ id: subscriptions.id }).from(subscriptions).where(matches(userId, tripId)))[0])
-      return
-    await tx.insert(subscriptions).values({ userId, tripId })
-  })
+export async function follow(db: Db, userId: number, tripId: number) {
+  await db.insert(subscriptions).values({ userId, tripId }).onConflictDoNothing()
 }
 
-export async function unfollow(db: Db, userId: number, tripId: number | null) {
+export async function unfollow(db: Db, userId: number, tripId: number) {
   await db.delete(subscriptions).where(matches(userId, tripId))
 }
 
-export async function followsEverything(db: Db, userId: number) {
-  return isFollowing(db, userId, null)
+export async function followsEverything(db: Pick<Db, 'select'>, userId: number, spaceId: number) {
+  return Boolean((await db.select({ id: subscriptions.id }).from(subscriptions).where(matchesAll(userId, spaceId)))[0])
+}
+
+// SQLite lets more than one null through a unique index, so the code keeps it to one row a space
+export async function followEverything(db: Db, userId: number, spaceId: number) {
+  await db.transaction(async (tx) => {
+    if (await followsEverything(tx, userId, spaceId))
+      return
+    await tx.insert(subscriptions).values({ userId, spaceId })
+  })
+}
+
+export async function unfollowEverything(db: Db, userId: number, spaceId: number) {
+  await db.delete(subscriptions).where(matchesAll(userId, spaceId))
 }
 
 export async function isFollowingDestination(db: Db, userId: number, destinationId: number) {

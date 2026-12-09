@@ -31,6 +31,7 @@
   import { buildThreads, exactStretch } from '#lib/map/threads.ts'
   import { photosByEntry, photoUrl } from '#lib/photos.ts'
   import { POSTCARDS } from '#lib/postcards.ts'
+  import { spaceName } from '#lib/spaces.ts'
   import { StretchDraft } from '#lib/stretch.svelte.ts'
   import { failureText, toast } from '#lib/toast.svelte.ts'
   import { VISIBILITIES } from '#lib/visibility.ts'
@@ -384,6 +385,12 @@
     data.stops.map(stop => stop.name).join(', '),
   ].filter(Boolean).join('. '))
 
+  // A traveller's trip says whose it is, in the tab and on the way back. Mine says nothing
+  const whose = $derived(data.space && spaceName(data.space))
+  const title = $derived(whose
+    ? t('theirs.tripTitle', { title: data.trip.title, name: whose })
+    : data.trip.title)
+
   const cover = $derived(data.photos.length
     ? {
         path: photoUrl(data.photos[0].id, 'large'),
@@ -395,13 +402,15 @@
 </script>
 
 <svelte:head>
-  <title>{data.trip.title}</title>
+  <title>{title}</title>
 </svelte:head>
 
-<LinkPreview title={data.trip.title} description={blurb} image={cover} />
+<LinkPreview {title} description={blurb} image={cover} />
 
 <main class="page wide">
-  <p class="back"><a class="return" href={resolve('/[[space=space]]', { space: page.params.space })}>{t('trip.allTrips')}</a></p>
+  <p class="back"><a class="return" href={resolve('/[[space=space]]', { space: page.params.space })}>{whose
+    ? t('theirs.allTrips', { name: whose })
+    : t('trip.allTrips')}</a></p>
 
   <Postcard tag="header" tilt={false} class="trip-header">
     {#if editingTrip}

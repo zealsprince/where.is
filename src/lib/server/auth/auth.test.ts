@@ -198,7 +198,7 @@ describe('guests', () => {
       },
     ])
 
-    await db.insert(subscriptions).values({ userId: guest.id })
+    await db.insert(subscriptions).values({ userId: guest.id, spaceId: owner.id })
     expect((await listGuests(db, owner))[0].followsEverything).toBe(true)
   })
 
@@ -215,7 +215,7 @@ describe('guests', () => {
     const guest = await sam()
     const session = await createSession(db, guest.id)
     const link = await issueLoginToken(db, guest.email)
-    await db.insert(subscriptions).values({ userId: guest.id })
+    await db.insert(subscriptions).values({ userId: guest.id, spaceId: owner.id })
 
     expect(await removeGuest(db, owner, guest.id)).toMatchObject({ email: 'sam@example.com' })
 

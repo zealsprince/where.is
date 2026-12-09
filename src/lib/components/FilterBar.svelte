@@ -11,10 +11,12 @@
   interface Props {
     trips: readonly Filterable[]
     filter: TripFilter
+    /** What the mode filter is called, in the words of whose trips these are */
+    modeLabel?: string
   }
 
-  const { trips, filter }: Props = $props()
   const { t } = useI18n()
+  const { trips, filter, modeLabel = t('home.filters.mode') }: Props = $props()
 
   const options = $derived(filterOptions(trips))
 
@@ -70,11 +72,11 @@
 <nav class="filters" aria-label={t('home.filters.label')} {@attach dropdowns}>
   {#if options.modes.length > 1}
     <details class="filter" class:on={filter.mode}>
-      <summary title={t('home.filters.mode')}>
+      <summary title={modeLabel}>
         {#if filter.mode}
           <ModeGlyph mode={filter.mode} label={t(`look.modes.${filter.mode}`)} />
         {:else}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label={t('home.filters.mode')}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label={modeLabel}>
             <rect x="4" y="7" width="16" height="12" rx="2" /><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M9 11v4M15 11v4" />
           </svg>
         {/if}

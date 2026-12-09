@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { spaceParam } from '#lib/spaces.ts'
 
@@ -29,7 +30,54 @@
 
   {#if form?.error && form.scope !== 'give'}
     <p role="alert">{form.error}</p>
+  {:else if form?.deleted}
+    <p role="status">{t('admin.travellers.deleted', {
+      handle: spaceParam(form.deleted),
+    })}</p>
   {/if}
+
+  <!-- How full a space is, under its name -->
+  {#snippet usage(row: { photos: { used: number, limit: number | null } })}
+    <p class="muted">{row.photos.limit === null
+      ? t('admin.travellers.photosUnlimited', { used: row.photos.used })
+      : t('admin.travellers.photos', { used: row.photos.used, limit: row.photos.limit })}</p>
+  {/snippet}
+
+  <!-- A card's two tools, one open at a time. Deleting can't be undone, so it sits folded away behind its own glyph and
+       wants the handle typed back -->
+  {#snippet tools(row: { id: number, handle: string | null, photoLimit: number | null })}
+    {#if row.handle}
+      {@const handle = spaceParam(row.handle)}
+      <details class="card-panel" name="traveller-{row.id}">
+        <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.travellers.photoLimit', { handle })} aria-label={t('admin.travellers.photoLimit', { handle })}>
+          <ToolGlyph tool="edit" />
+        </summary>
+        <form method="POST" action="?/photoLimit" class="form">
+          <input type="hidden" name="id" value={row.id} />
+          <label>
+            {t('admin.travellers.limit')}
+            <input name="limit" type="number" min="0" step="1" inputmode="numeric" value={row.photoLimit ?? ''} placeholder={String(data.photoLimit)} />
+          </label>
+          <p class="muted">{t('admin.travellers.limitHint', { limit: data.photoLimit })}</p>
+          <button type="submit">{t('admin.travellers.setLimit')}</button>
+        </form>
+      </details>
+      <details class="card-panel" name="traveller-{row.id}">
+        <summary class="glyph-button danger card-tool" title={t('admin.travellers.deleteSpace', { handle })} aria-label={t('admin.travellers.deleteSpace', { handle })}>
+          <ToolGlyph tool="remove" />
+        </summary>
+        <form method="POST" action="?/deleteSpace" class="form">
+          <input type="hidden" name="id" value={row.id} />
+          <p class="muted">{t('admin.travellers.deleteIntro')}</p>
+          <label>
+            {t('admin.travellers.typeHandle', { handle: row.handle })}
+            <input name="handle" required autocomplete="off" pattern={row.handle} />
+          </label>
+          <button type="submit" class="danger">{t('admin.travellers.deleteSubmit')}</button>
+        </form>
+      </details>
+    {/if}
+  {/snippet}
 
   {#if data.mode === 'request' || data.asking.length}
     <h2>{t('admin.travellers.asking')}</h2>
@@ -62,15 +110,17 @@
     <ul class="ledger cards">
       {#each data.active as row (row.id)}
         {@const handle = spaceParam(row.handle ?? '')}
-        <li>
+        <li style:--tools={2}>
           <p><a href={resolve('/[[space=space]]', { space: handle })}><strong>{handle}</strong></a></p>
           <p class="muted">{who(row)}</p>
+          {@render usage(row)}
           <div class="answer">
             <form method="POST" action="?/close">
               <input type="hidden" name="id" value={row.id} />
               <button type="submit" onclick={confirmClose(handle)}>{t('admin.travellers.close')}</button>
             </form>
           </div>
+          {@render tools(row)}
         </li>
       {/each}
     </ul>
@@ -82,15 +132,17 @@
     <h2>{t('admin.travellers.closed')}</h2>
     <ul class="ledger cards">
       {#each data.closed as row (row.id)}
-        <li>
+        <li style:--tools={2}>
           <p><strong>{row.handle && spaceParam(row.handle)}</strong></p>
           <p class="muted">{who(row)}</p>
+          {@render usage(row)}
           <div class="answer">
             <form method="POST" action="?/reopen">
               <input type="hidden" name="id" value={row.id} />
               <button type="submit">{t('admin.travellers.reopen')}</button>
             </form>
           </div>
+          {@render tools(row)}
         </li>
       {/each}
     </ul>
@@ -138,6 +190,11 @@
       margin: 0;
       overflow-wrap: anywhere;
     }
+  }
+
+  // The tools sit in the corner the way a card tool does, so the text keeps clear of them the same way
+  .cards > li:has(> .card-panel) {
+    padding-right: calc(1rem + var(--tools, 1) * 2rem);
   }
 
   .answer {

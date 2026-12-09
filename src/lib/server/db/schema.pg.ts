@@ -33,6 +33,7 @@ export const users = pgTable('users', {
   space: text({
     enum: SPACE_STATES,
   }),
+  photoLimit: integer(),
 }, table => [
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
   uniqueIndex('users_handle_idx').on(table.handle),
@@ -277,6 +278,7 @@ export const subscriptions = pgTable('subscriptions', {
   userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
   tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),
   destinationId: integer().references(() => destinations.id, { onDelete: 'cascade' }),
+  spaceId: integer().references(() => users.id, { onDelete: 'cascade' }),
   createdAt: text().notNull().default(now),
 }, table => [
   uniqueIndex('subscriptions_user_trip_idx').on(table.userId, table.tripId),

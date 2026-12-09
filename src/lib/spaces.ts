@@ -58,3 +58,8 @@ export function isHandle(value: string) {
 export function spaceParam(handle: string) {
   return `@${handle}`
 }
+
+// Whose space a page is in, as the page says it: the traveller's name, or their handle when they've given none
+export function spaceName(space: { handle: string, name: string | null }) {
+  return space.name ?? spaceParam(space.handle)
+}

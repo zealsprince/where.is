@@ -1,13 +1,14 @@
 import type { User } from '#lib/server/db/schema.ts'
 import type { SpacesMode } from '#lib/spaces.ts'
-import { count, eq } from 'drizzle-orm'
+import { and, count, eq, isNull } from 'drizzle-orm'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApiKey, resolveApiKey } from '#lib/server/auth/apikeys.ts'
 import { createInvite, redeemInvite } from '#lib/server/auth/invites.ts'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { upsertAccessRequest } from '#lib/server/auth/requests.ts'
 import { db } from '#lib/server/db/index.ts'
-import { accessRequests, apiKeys, destinations, guests, homes, invites, journalEntries, stops, trips, users } from '#lib/server/db/schema.ts'
+import { accessRequests, apiKeys, destinations, guests, homes, invites, journalEntries, stops, subscriptions, trips, users } from '#lib/server/db/schema.ts'
+import { testTraveller } from '#lib/server/db/testing.ts'
 import { createDestination } from '#lib/server/destinations.ts'
 import { createHome } from '#lib/server/homes.ts'
 import { canOwn, canUseAdmin, canUseApi, setSpacesMode } from '#lib/server/policy.ts'
@@ -27,6 +28,7 @@ import { actions as adminTripsActions } from './admin/trips/+page.server.ts'
 import { actions as adminTripActions, load as adminTripLoad } from './admin/trips/[id]/+page.server.ts'
 import { GET as apiTrips } from './api/trips/+server.ts'
 import { actions as loginActions } from './login/+page.server.ts'
+import { actions as meActions, load as meLoad } from './me/+page.server.ts'
 import { actions as spaceActions, load as spaceLoad } from './space/+page.server.ts'
 
 vi.mock('#lib/server/db/index.ts', async () => (await import('#lib/server/db/testing.ts')).testDbModule())
@@ -249,9 +251,15 @@ describe('a space I hand out', () => {
     const [oslo] = await db.select().from(trips).where(eq(trips.title, 'Ines in Oslo'))
     const [mine] = await db.select().from(trips).where(eq(trips.title, 'Mine open'))
 
-    expect((await run(tripLoad as Run, event(null, {
+    // Their trip page says whose it is, mine says nothing
+    const theirs = await run(tripLoad as Run, event(null, {
       params: { space: '@ines', slug: oslo.slug },
-    }))).status).toBe(200)
+    }))
+    expect(theirs.status).toBe(200)
+    expect(theirs.data.space).toEqual({ handle: 'ines', name: null })
+    expect((await run(tripLoad as Run, event(null, {
+      params: { slug: mine.slug },
+    }))).data.space).toBeNull()
     expect(await run(tripLoad as Run, event(null, {
       params: { slug: oslo.slug },
     }))).toEqual({ status: 307, location: `/@ines/trips/${oslo.slug}` })
@@ -645,5 +653,49 @@ describe('a space someone makes themselves', () => {
     expect((await run(homeLoad as Run, event(null, {
       params: { space: '@pia' },
     }))).data.trips).toHaveLength(1)
+  })
+})
+
+describe('following everything from /me', () => {
+  it('follows the space the box names, mine when it names none, and never one that isn\'t open or is my own', async () => {
+    mode('invite')
+    const quinn = await testTraveller(db, 'quinn@example.com', 'quinn')
+    const reader = await signUp(a, 'reader@example.com')
+    await db.insert(guests).values({ ownerId: quinn.id, guestId: reader.id })
+    const spaces = async (user: User) => (await run(meLoad as Run, event(user))).data.everything.map((space: { handle: string | null, following: boolean }) => [space.handle, space.following])
+
+    expect(await spaces(reader)).toEqual([
+      [null, false],
+      ['quinn', false],
+    ])
+    await run(meActions.followAll as Run, event(reader, {
+      form: { space: 'quinn' },
+    }))
+    expect(await spaces(reader)).toEqual([
+      [null, false],
+      ['quinn', true],
+    ])
+    await run(meActions.followAll as Run, event(reader, { form: {} }))
+    expect(await spaces(reader)).toEqual([
+      [null, true],
+      ['quinn', true],
+    ])
+    await run(meActions.unfollowAll as Run, event(reader, {
+      form: { space: '@quinn' },
+    }))
+    expect(await spaces(reader)).toEqual([
+      [null, true],
+      ['quinn', false],
+    ])
+
+    await run(meActions.followAll as Run, event(quinn, {
+      form: { space: 'quinn' },
+    }))
+    await run(meActions.followAll as Run, event(reader, {
+      form: { space: 'nobody' },
+    }))
+    expect(await db.select({ userId: subscriptions.userId, spaceId: subscriptions.spaceId }).from(subscriptions).where(and(isNull(subscriptions.tripId), isNull(subscriptions.destinationId)))).toEqual([
+      { userId: reader.id, spaceId: a.id },
+    ])
   })
 })

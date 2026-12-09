@@ -265,6 +265,17 @@ button {
   color: var(--paper-light);
 }
 
+// The button that finally deletes something for good, red from the start where the glyphs only go red under the pointer
+button.danger:not(.glyph-button) {
+  border-color: var(--stamp);
+  color: var(--stamp);
+
+  &:hover:not(:disabled) {
+    background: var(--stamp);
+    color: var(--paper-light);
+  }
+}
+
 // A card's tools in a row along its top right corner: small glyph buttons, each a delete form or the summary of a
 // details whose panel opens across the full card underneath. The card says how many with --tools and each tool its
 // place from the right with --slot, so the text keeps clear of them

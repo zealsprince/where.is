@@ -20,7 +20,7 @@ import { renderMarkdown } from '#lib/server/markdown.ts'
 import { namesOn } from '#lib/server/members.ts'
 import { assignEntryPhotos, deletePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { canContributeTo, canEditAdditions, canEditTrip, canSeeHomesOf, canSeeNames, tripsReadableBy } from '#lib/server/policy.ts'
-import { inSpace, spaceOf, spaceParamFor } from '#lib/server/spaces.ts'
+import { inSpace, spaceOf, spaceParamFor, spaceShown } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
@@ -32,14 +32,18 @@ interface TripParams {
 }
 
 // A trip of this space that this reader may see. One in another space reads the same as one that isn't there
-async function visibleTrip(params: TripParams, user: Viewer, locale: Locale) {
+async function visibleTripIn(params: TripParams, user: Viewer, locale: Locale) {
   const space = await spaceOf(db, params.space)
   const [trip] = space
     ? await db.select().from(trips).where(and(eq(trips.slug, params.slug), inSpace(space, trips.ownerId), tripsReadableBy(user)))
     : []
-  if (!trip)
+  if (!space || !trip)
     error(404, createT(locale)('errors.tripNotFound'))
-  return trip
+  return { trip, space }
+}
+
+async function visibleTrip(params: TripParams, user: Viewer, locale: Locale) {
+  return (await visibleTripIn(params, user, locale)).trip
 }
 
 // Slugs are unique across the whole site, so a link that came in through the wrong space, an old /trips one or a
@@ -59,7 +63,7 @@ async function followFor(user: Viewer, trip: Trip) {
     return 'anonymous'
   if (await canEditTrip(db, user, trip))
     return 'owner'
-  if (await followsEverything(db, user.id))
+  if (await followsEverything(db, user.id, trip.ownerId))
     return 'everything'
   return await isFollowing(db, user.id, trip.id)
     ? 'following'
@@ -68,7 +72,7 @@ async function followFor(user: Viewer, trip: Trip) {
 
 export const load: PageServerLoad = async ({ params, locals }) => {
   await sendOnward(params, locals.user)
-  const trip = await visibleTrip(params, locals.user, locals.locale)
+  const { trip, space } = await visibleTripIn(params, locals.user, locals.locale)
 
   const entries = await db.select({
     id: journalEntries.id,
@@ -103,6 +107,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
   return {
     trip,
+    space: spaceShown(space),
     phase,
     stops: itinerary,
     // Only while the trip is underway, a stop with no departure would otherwise hold me there for good

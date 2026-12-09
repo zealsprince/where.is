@@ -1,17 +1,17 @@
 import type { User } from '#lib/server/db/schema.ts'
 import { asc, eq } from 'drizzle-orm'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApiKey } from '#lib/server/auth/apikeys.ts'
 import { createInvite } from '#lib/server/auth/invites.ts'
-import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { upsertAccessRequest } from '#lib/server/auth/requests.ts'
 import { addDayTrip, addDayTripPin } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { accessRequests, apiKeys, dayTripPins, dayTrips, destinations, guests, homes, invites, journalEntries, legs, photos, stops, subscriptions, suggestions, trips, users } from '#lib/server/db/schema.ts'
-import { testGuest, testOwner } from '#lib/server/db/testing.ts'
+import { emptyDb, MATCHUPS, spaceParams, testGuest, testSides } from '#lib/server/db/testing.ts'
 import { createDestination } from '#lib/server/destinations.ts'
 import { createHome } from '#lib/server/homes.ts'
 import { addLeg } from '#lib/server/legs.ts'
+import { setSpacesMode } from '#lib/server/policy.ts'
 import { suggest } from '#lib/server/suggestions.ts'
 import { addJournalEntry, addStop, createTrip } from '#lib/server/trips.ts'
 import { actions as tripActions, load as tripLoad } from './[[space=space]]/trips/[slug]/+page.server.ts'
@@ -41,8 +41,9 @@ vi.mock('#lib/server/routing.ts', () => ({
   route: vi.fn(async () => null),
 }))
 
-// The site's owner, A, signed in to the admin and the trip pages, against a second owner, B, made by hand. Each form
-// is posted the way a browser would, naming one of B's records, and has to come back the way a missing one does
+// A signed in to the admin and the trip pages, against B, for every pairing of the site's owner, a second owner made
+// by hand and a traveller that MATCHUPS lists. Each form is posted the way a browser would, naming one of B's records,
+// and has to come back the way a missing one does. A trip page is asked for in the space its trip lives in
 
 let a: User
 let b: User
@@ -105,14 +106,6 @@ async function world(owner: User, name: string) {
     shot,
   }
 }
-
-beforeAll(async () => {
-  a = await ensureOwner(db, 'owner@example.com')
-  b = await testOwner(db, 'b@example.com')
-  guestOfB = await testGuest(db, b.id, 'guest-b@example.com')
-  mine = await world(a, 'A')
-  theirs = await world(b, 'B')
-})
 
 type Action = (event: never) => unknown
 
@@ -351,202 +344,227 @@ function tripForms(t: Ids): [keyof typeof tripActions, Record<string, string | n
 
 const tripWide = { title: 'Mine now', startDate: '2026-05-01', visibility: 'public' }
 
-describe('the admin against another owner\'s trip', () => {
-  it('won\'t open it, as if it weren\'t there', async () => {
-    expect(await opens(adminTripLoad as Action, {
-      params: {
+// A trip page's address, in its owner's space
+function at(owner: User, slug: string) {
+  return {
+    ...spaceParams(owner),
+    slug,
+  }
+}
+
+describe.each(MATCHUPS)('$a against $b', (matchup) => {
+  beforeAll(async () => {
+    await emptyDb(db)
+    ;({ a, b } = await testSides(db, matchup))
+    guestOfB = await testGuest(db, b.id, 'guest-b@example.com')
+    mine = await world(a, 'A')
+    theirs = await world(b, 'B')
+  })
+
+  afterAll(() => setSpacesMode('off'))
+
+  describe('the admin against another owner\'s trip', () => {
+    it('won\'t open it, as if it weren\'t there', async () => {
+      expect(await opens(adminTripLoad as Action, {
+        params: {
+          id: String(theirs.kept.id),
+        },
+      })).toBe(404)
+    })
+
+    it('turns every form on B\'s trip away with a 404', async () => {
+      const before = await everything()
+      const params = {
         id: String(theirs.kept.id),
-      },
-    })).toBe(404)
+      }
+
+      const forms = [
+        ...adminTripForms(theirIds()),
+        ['saveTrip', tripWide],
+        ['deleteTrip', {}],
+      ] as const
+      for (const [name, values] of forms)
+        expect(await post(adminTripActions[name] as Action, params, values), name).toBe(404)
+
+      expect(await everything()).toEqual(before)
+    })
+
+    it('answers a form on my own trip naming B\'s records as it does one naming nothing', async () => {
+      const before = await everything()
+      const params = {
+        id: String(mine.kept.id),
+      }
+
+      const missing = adminTripForms(nobody)
+      for (const [index, [name, values]] of adminTripForms(theirIds()).entries()) {
+        const outcome = await post(adminTripActions[name] as Action, params, values)
+        expect(outcome, name).toBe(await post(adminTripActions[name] as Action, params, missing[index][1]))
+        expect(outcome, name).not.toBe('ok')
+      }
+
+      expect(await everything()).toEqual(before)
+    })
   })
 
-  it('turns every form on B\'s trip away with a 404', async () => {
-    const before = await everything()
-    const params = {
-      id: String(theirs.kept.id),
-    }
+  describe('the trip page against another owner\'s trip', () => {
+    it('won\'t show B\'s guests-only trip, as if it weren\'t there', async () => {
+      expect(await opens(tripLoad as Action, {
+        params: at(b, theirs.kept.slug),
+      })).toBe(404)
 
-    const forms = [
-      ...adminTripForms(theirIds()),
-      ['saveTrip', tripWide],
-      ['deleteTrip', {}],
-    ] as const
-    for (const [name, values] of forms)
-      expect(await post(adminTripActions[name] as Action, params, values), name).toBe(404)
+      // My own opens where it lives, so the forms on it below reach a real trip
+      expect(await opens(tripLoad as Action, {
+        params: at(a, mine.kept.slug),
+      })).toBe('ok')
+    })
 
-    expect(await everything()).toEqual(before)
+    it('turns every form on B\'s trips away, a 404 where I can\'t see it and a 403 where I can', async () => {
+      const before = await everything()
+
+      // B's public trip is one I can read, so it answers as it always has to a reader who isn't its owner
+      const forms = [
+        ...tripForms(theirIds()),
+        ['saveTrip', tripWide],
+        [
+          'addStop',
+          { name: 'Planted', lat: 1, lng: 1 },
+        ],
+      ] as const
+      for (const [name, values] of forms) {
+        expect(await post(tripActions[name] as Action, at(b, theirs.kept.slug), values), `${name} on guests`).toBe(404)
+        expect(await post(tripActions[name] as Action, at(b, theirs.shown.slug), values), `${name} on public`).toBe(403)
+      }
+
+      expect(await everything()).toEqual(before)
+    })
+
+    it('answers a form on my own trip naming B\'s records as it does one naming nothing', async () => {
+      const before = await everything()
+      const params = at(a, mine.kept.slug)
+
+      const missing = tripForms(nobody)
+      for (const [index, [name, values]] of tripForms(theirIds()).entries())
+        expect(await post(tripActions[name] as Action, params, values), name).toBe(await post(tripActions[name] as Action, params, missing[index][1]))
+
+      expect(await everything()).toEqual(before)
+    })
   })
 
-  it('answers a form on my own trip naming B\'s records as it does one naming nothing', async () => {
-    const before = await everything()
-    const params = {
-      id: String(mine.kept.id),
-    }
+  describe('the admin lists against another owner\'s records', () => {
+    it('answers every form naming B\'s guests, homes, invites, keys, requests and places as it does one naming nothing', async () => {
+      const asked = (await suggest(db, guestOfB.id, b.id, { place: 'Kyoto' }))!
+      const before = await everything()
+      const t = theirs
 
-    const missing = adminTripForms(nobody)
-    for (const [index, [name, values]] of adminTripForms(theirIds()).entries()) {
-      const outcome = await post(adminTripActions[name] as Action, params, values)
-      expect(outcome, name).toBe(await post(adminTripActions[name] as Action, params, missing[index][1]))
-      expect(outcome, name).not.toBe('ok')
-    }
+      const forms: [string, Action, Record<string, string | number>, Record<string, string | number>][] = [
+        [
+          'rename guest',
+          guestActions.rename as Action,
+          { id: guestOfB.id, name: 'Mine now' },
+          { id: NOWHERE, name: 'Mine now' },
+        ],
+        [
+          'remove guest',
+          guestActions.remove as Action,
+          { id: guestOfB.id },
+          { id: NOWHERE },
+        ],
+        [
+          'update home',
+          homeActions.update as Action,
+          {
+            id: t.home.id,
+            name: 'Mine now',
+            lat: 1,
+            lng: 1,
+            since: '2025-01-01',
+          },
+          {
+            id: NOWHERE,
+            name: 'Mine now',
+            lat: 1,
+            lng: 1,
+            since: '2025-01-01',
+          },
+        ],
+        [
+          'delete home',
+          homeActions.delete as Action,
+          { id: t.home.id },
+          { id: NOWHERE },
+        ],
+        [
+          'revoke invite',
+          inviteActions.revoke as Action,
+          { id: t.invite.id },
+          { id: NOWHERE },
+        ],
+        [
+          'revoke key',
+          keyActions.revoke as Action,
+          { id: t.key.id },
+          { id: NOWHERE },
+        ],
+        [
+          'approve request',
+          requestActions.approve as Action,
+          { id: t.request.id },
+          { id: NOWHERE },
+        ],
+        [
+          'deny request',
+          requestActions.deny as Action,
+          { id: t.request.id },
+          { id: NOWHERE },
+        ],
+        [
+          'forget request',
+          requestActions.forget as Action,
+          { id: t.request.id },
+          { id: NOWHERE },
+        ],
+        [
+          'accept suggestion',
+          somedayActions.accept as Action,
+          { id: asked.id, name: 'Kyoto' },
+          { id: NOWHERE, name: 'Kyoto' },
+        ],
+        [
+          'decline suggestion',
+          somedayActions.decline as Action,
+          { id: asked.id },
+          { id: NOWHERE },
+        ],
+        [
+          'update place',
+          somedayActions.update as Action,
+          { id: t.place.id, name: 'Mine now' },
+          { id: NOWHERE, name: 'Mine now' },
+        ],
+        [
+          'delete place',
+          somedayActions.delete as Action,
+          { id: t.place.id },
+          { id: NOWHERE },
+        ],
+        [
+          'plan place',
+          somedayActions.plan as Action,
+          { id: t.place.id, tripId: mine.kept.id },
+          { id: NOWHERE, tripId: mine.kept.id },
+        ],
+        [
+          'plan mine into theirs',
+          somedayActions.plan as Action,
+          { id: mine.place.id, tripId: t.kept.id },
+          { id: mine.place.id, tripId: NOWHERE },
+        ],
+      ]
 
-    expect(await everything()).toEqual(before)
-  })
-})
+      for (const [name, action, values, missing] of forms)
+        expect(await post(action, {}, values), name).toBe(await post(action, {}, missing))
 
-describe('the trip page against another owner\'s trip', () => {
-  it('won\'t show B\'s guests-only trip, as if it weren\'t there', async () => {
-    expect(await opens(tripLoad as Action, {
-      params: { slug: theirs.kept.slug },
-    })).toBe(404)
-  })
-
-  it('turns every form on B\'s trips away, a 404 where I can\'t see it and a 403 where I can', async () => {
-    const before = await everything()
-
-    // B's public trip is one I can read, so it answers as it always has to a reader who isn't its owner
-    const forms = [
-      ...tripForms(theirIds()),
-      ['saveTrip', tripWide],
-      [
-        'addStop',
-        { name: 'Planted', lat: 1, lng: 1 },
-      ],
-    ] as const
-    for (const [name, values] of forms) {
-      expect(await post(tripActions[name] as Action, { slug: theirs.kept.slug }, values), `${name} on guests`).toBe(404)
-      expect(await post(tripActions[name] as Action, { slug: theirs.shown.slug }, values), `${name} on public`).toBe(403)
-    }
-
-    expect(await everything()).toEqual(before)
-  })
-
-  it('answers a form on my own trip naming B\'s records as it does one naming nothing', async () => {
-    const before = await everything()
-    const params = { slug: mine.kept.slug }
-
-    const missing = tripForms(nobody)
-    for (const [index, [name, values]] of tripForms(theirIds()).entries())
-      expect(await post(tripActions[name] as Action, params, values), name).toBe(await post(tripActions[name] as Action, params, missing[index][1]))
-
-    expect(await everything()).toEqual(before)
-  })
-})
-
-describe('the admin lists against another owner\'s records', () => {
-  it('answers every form naming B\'s guests, homes, invites, keys, requests and places as it does one naming nothing', async () => {
-    const asked = (await suggest(db, guestOfB.id, b.id, { place: 'Kyoto' }))!
-    const before = await everything()
-    const t = theirs
-
-    const forms: [string, Action, Record<string, string | number>, Record<string, string | number>][] = [
-      [
-        'rename guest',
-        guestActions.rename as Action,
-        { id: guestOfB.id, name: 'Mine now' },
-        { id: NOWHERE, name: 'Mine now' },
-      ],
-      [
-        'remove guest',
-        guestActions.remove as Action,
-        { id: guestOfB.id },
-        { id: NOWHERE },
-      ],
-      [
-        'update home',
-        homeActions.update as Action,
-        {
-          id: t.home.id,
-          name: 'Mine now',
-          lat: 1,
-          lng: 1,
-          since: '2025-01-01',
-        },
-        {
-          id: NOWHERE,
-          name: 'Mine now',
-          lat: 1,
-          lng: 1,
-          since: '2025-01-01',
-        },
-      ],
-      [
-        'delete home',
-        homeActions.delete as Action,
-        { id: t.home.id },
-        { id: NOWHERE },
-      ],
-      [
-        'revoke invite',
-        inviteActions.revoke as Action,
-        { id: t.invite.id },
-        { id: NOWHERE },
-      ],
-      [
-        'revoke key',
-        keyActions.revoke as Action,
-        { id: t.key.id },
-        { id: NOWHERE },
-      ],
-      [
-        'approve request',
-        requestActions.approve as Action,
-        { id: t.request.id },
-        { id: NOWHERE },
-      ],
-      [
-        'deny request',
-        requestActions.deny as Action,
-        { id: t.request.id },
-        { id: NOWHERE },
-      ],
-      [
-        'forget request',
-        requestActions.forget as Action,
-        { id: t.request.id },
-        { id: NOWHERE },
-      ],
-      [
-        'accept suggestion',
-        somedayActions.accept as Action,
-        { id: asked.id, name: 'Kyoto' },
-        { id: NOWHERE, name: 'Kyoto' },
-      ],
-      [
-        'decline suggestion',
-        somedayActions.decline as Action,
-        { id: asked.id },
-        { id: NOWHERE },
-      ],
-      [
-        'update place',
-        somedayActions.update as Action,
-        { id: t.place.id, name: 'Mine now' },
-        { id: NOWHERE, name: 'Mine now' },
-      ],
-      [
-        'delete place',
-        somedayActions.delete as Action,
-        { id: t.place.id },
-        { id: NOWHERE },
-      ],
-      [
-        'plan place',
-        somedayActions.plan as Action,
-        { id: t.place.id, tripId: mine.kept.id },
-        { id: NOWHERE, tripId: mine.kept.id },
-      ],
-      [
-        'plan mine into theirs',
-        somedayActions.plan as Action,
-        { id: mine.place.id, tripId: t.kept.id },
-        { id: mine.place.id, tripId: NOWHERE },
-      ],
-    ]
-
-    for (const [name, action, values, missing] of forms)
-      expect(await post(action, {}, values), name).toBe(await post(action, {}, missing))
-
-    expect(await everything()).toEqual(before)
+      expect(await everything()).toEqual(before)
+    })
   })
 })

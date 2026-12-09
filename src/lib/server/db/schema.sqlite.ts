@@ -31,6 +31,8 @@ export const users = sqliteTable('users', {
   space: text({
     enum: SPACE_STATES,
   }),
+  // How many photos their space may hold, set by me. Null is SPACE_PHOTO_LIMIT
+  photoLimit: integer(),
 }, table => [
   // An index and not a column constraint. SQLite can only add that by rebuilding the table, and dropping users cascades into everything that points at it
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
@@ -307,10 +309,13 @@ export const accessRequests = sqliteTable('access_requests', {
 export const subscriptions = sqliteTable('subscriptions', {
   id: integer().primaryKey({ autoIncrement: true }),
   userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
-  // Null here and on destinationId follows every trip. SQLite lets more than one null through the unique index so the code keeps it to one
+  // Null here and on destinationId follows every trip in the space spaceId names. SQLite lets more than one null
+  // through the unique index so the code keeps it to one
   tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),
   // Set on its own for a Someday place
   destinationId: integer().references(() => destinations.id, { onDelete: 'cascade' }),
+  // Whose space a follow of everything is in, theirs or mine, by the owner's user id. Null on any other follow
+  spaceId: integer().references(() => users.id, { onDelete: 'cascade' }),
   createdAt: text().notNull().default(now),
 }, table => [
   uniqueIndex('subscriptions_user_trip_idx').on(table.userId, table.tripId),

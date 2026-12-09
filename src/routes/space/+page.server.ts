@@ -1,11 +1,13 @@
 import type { Actions, PageServerLoad } from './$types'
-import { error, fail } from '@sveltejs/kit'
+import { resolve } from '$app/paths'
+import { error, fail, redirect } from '@sveltejs/kit'
 import { createT } from '#lib/i18n/index.ts'
 import { signedIn } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { attempt } from '#lib/server/form.ts'
 import { canAskForSpace, canOpenSpace, canRenameSpace, canWithdrawSpaceRequest, hasSpacePage, spacesOffered } from '#lib/server/policy.ts'
-import { askForSpace, openSpace, renameSpace, withdrawSpaceRequest } from '#lib/server/spaces.ts'
+import { askForSpace, deleteSpace, openSpace, renameSpace, withdrawSpaceRequest } from '#lib/server/spaces.ts'
+import { storage } from '#lib/server/storage/index.ts'
 import { normalizeHandle } from '#lib/spaces.ts'
 
 // Nobody but those the policy names gets this page at all, so under off it isn't there. Someone signed out is sent to
@@ -63,5 +65,23 @@ export const actions: Actions = {
   },
   withdraw: async ({ locals }) => {
     await withdrawSpaceRequest(db, reader(locals))
+  },
+  // Only ever their own: the id is theirs, and deleteSpace asks the policy again with the handle typed back
+  delete: async ({ request, locals }) => {
+    const user = reader(locals)
+    const typed = String((await request.formData()).get('handle') ?? '')
+
+    const deleted = await attempt(locals.locale, 'delete', {}, () => deleteSpace(db, user, storage, user.id, typed))
+    if (!deleted.ok)
+      return deleted.failure
+    if (!deleted.result) {
+      return fail(403, {
+        scope: 'delete',
+        error: createT(locals.locale)('errors.spaceRefused'),
+      })
+    }
+
+    // Their space is gone, and with it this page unless they could start another. Their passport is still theirs
+    redirect(303, resolve('/me'))
   },
 }

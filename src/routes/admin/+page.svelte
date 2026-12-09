@@ -98,6 +98,10 @@
     </p>
   </header>
 
+  {#if data.photos}
+    <p class="muted room">{t('admin.photos.used', { used: data.photos.used, limit: data.photos.limit })}</p>
+  {/if}
+
   <!-- Looks through someone else's eyes until I switch back from the strip that appears under the header -->
   {#if data.site.viewAs}
     <form class="view-as" method="POST" action={resolve('/view-as')}>
@@ -121,6 +125,13 @@
       </li>
     {/each}
   </ul>
+
+  <section class="export">
+    <h2>{t('admin.export.title')}</h2>
+    <p>{t('admin.export.intro')} {t('admin.export.noFiles')}</p>
+    <!-- A plain link, so the file downloads without the router stepping in -->
+    <a class="action" href={resolve('/admin/export')} download data-sveltekit-reload>{t('admin.export.download')}</a>
+  </section>
 </main>
 
 <style lang="scss">
@@ -157,6 +168,24 @@
     &:hover {
       background: var(--ink);
       color: var(--paper);
+    }
+  }
+
+  .room {
+    margin: -0.75rem 0 1.5rem;
+    font-family: var(--font-type);
+  }
+
+  .export {
+    margin-top: 2.5rem;
+
+    p {
+      max-width: 40rem;
+      color: var(--ink-soft);
+    }
+
+    .action {
+      display: inline-block;
     }
   }
 

@@ -10,7 +10,7 @@ import { POSTCARDS } from '#lib/postcards.ts'
 import { destinations, journalEntries, notifications, subscriptions, trips, users } from './db/schema.ts'
 import { letterEmail, sendEmail } from './email.ts'
 import { canReadTrip, isSiteOwner } from './policy.ts'
-import { destinationFollowerIds, unsubscribeToken } from './subscriptions.ts'
+import { destinationFollowerIds, followsAll, unsubscribeToken } from './subscriptions.ts'
 
 export const DEBOUNCE_MS = 5 * 60 * 1000
 export const MAX_ATTEMPTS = 6
@@ -23,28 +23,23 @@ export interface EnqueueInput {
   tripId: number
   refId?: number | null
   count?: number
+  // Whoever wrote the entry or put up the photos, who needs no postcard about their own work
+  by?: number
 }
 
-const everything = () => and(isNull(subscriptions.tripId), isNull(subscriptions.destinationId))
-
-// Following everything is the button on my own pages, so it covers my trips. A traveller's trips reach only the people
-// who follow them one by one, or every follower of mine would start hearing about strangers' public trips
-async function coveredByEverything(db: Pick<Db, 'select'>, ownerId: number) {
-  const [owner] = await db.select({ id: users.id, role: users.role }).from(users).where(eq(users.id, ownerId))
-  return isSiteOwner(owner ?? null)
-}
-
-// Only the followers who may read the trip, and never its own owner
-async function mayRead(db: Pick<Db, 'select'>, users: User[], trip: Pick<Trip, 'id' | 'ownerId' | 'visibility'>) {
+// Only the followers who may read the trip, and never its own owner or whoever did the thing
+async function mayRead(db: Pick<Db, 'select'>, users: User[], trip: Pick<Trip, 'id' | 'ownerId' | 'visibility'>, by?: number) {
   const allowed: User[] = []
   for (const user of users) {
-    if (user.id !== trip.ownerId && await canReadTrip(db, user, trip))
+    if (user.id !== trip.ownerId && user.id !== by && await canReadTrip(db, user, trip))
       allowed.push(user)
   }
   return allowed
 }
 
-export async function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId: number): Promise<User[]> {
+// Following everything covers the one space it was chosen for, so a follower of mine never starts hearing about a
+// traveller's public trips, and a traveller's followers never hear about mine
+export async function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId: number, by?: number): Promise<User[]> {
   const [trip] = await db.select({ id: trips.id, ownerId: trips.ownerId, visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
   if (!trip)
     return []
@@ -52,28 +47,24 @@ export async function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, t
   const followers = (await db.selectDistinct({ user: users })
     .from(subscriptions)
     .innerJoin(users, eq(users.id, subscriptions.userId))
-    .where(await coveredByEverything(db, trip.ownerId)
-      ? or(eq(subscriptions.tripId, tripId), everything())
-      : eq(subscriptions.tripId, tripId))
+    .where(or(eq(subscriptions.tripId, tripId), followsAll(trip.ownerId)))
     .orderBy(asc(users.id)))
     .map(row => row.user)
 
-  return mayRead(db, followers, trip)
+  return mayRead(db, followers, trip, by)
 }
 
 // Unsent rows that still get retried, the ones that gave up stay unsent for admin to see
 const pending = () => and(isNull(notifications.sentAt), lt(notifications.attempts, MAX_ATTEMPTS))
 
-// Everyone following everything hears about the trip itself, so a destination row would only say it twice
+// Everyone following everything in the trip's space hears about the trip itself, so a destination row would only say it twice
 export async function destinationRecipientsFor(db: Pick<Db, 'select'>, destinationId: number, tripId: number): Promise<User[]> {
   const [trip] = await db.select({ id: trips.id, ownerId: trips.ownerId, visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
   if (!trip)
     return []
 
   const told = new Set([
-    ...await coveredByEverything(db, trip.ownerId)
-      ? await db.select({ userId: subscriptions.userId }).from(subscriptions).where(everything())
-      : [],
+    ...await db.select({ userId: subscriptions.userId }).from(subscriptions).where(followsAll(trip.ownerId)),
     ...await db.select({ userId: notifications.userId })
       .from(notifications)
       .where(and(pending(), eq(notifications.tripId, tripId), eq(notifications.kind, 'trip'))),
@@ -89,12 +80,12 @@ export async function destinationRecipientsFor(db: Pick<Db, 'select'>, destinati
     .orderBy(asc(users.id)), trip)
 }
 
-export async function enqueue(db: Db, { kind, tripId, refId = null, count = 1 }: EnqueueInput) {
+export async function enqueue(db: Db, { kind, tripId, refId = null, count = 1, by }: EnqueueInput) {
   if (!POSTCARDS)
     return 0
 
   return db.transaction(async (tx) => {
-    const recipients = await recipientsFor(tx, tripId)
+    const recipients = await recipientsFor(tx, tripId, by)
     for (const user of recipients) {
       const existing = kind === 'photos'
         ? (await tx.select()
@@ -174,9 +165,12 @@ function digest(user: User, items: Item[], unsubscribeUrl: string): Email {
     const lines = group
       .toSorted((a, b) => KIND_ORDER[a.row.kind] - KIND_ORDER[b.row.kind] || a.row.id - b.row.id)
       .map(({ row, entry, destination }) => {
+        // The lines that speak as me say who's speaking when it's a traveller's trip
         if (row.kind === 'destination') {
           return {
-            text: t('email.digest.destination', { name: destination!.name }),
+            text: trip.by
+              ? t('email.digest.destinationBy', { who: trip.by, name: destination!.name })
+              : t('email.digest.destination', { name: destination!.name }),
           }
         }
         if (row.kind === 'trip') {
@@ -186,7 +180,9 @@ function digest(user: User, items: Item[], unsubscribeUrl: string): Email {
         }
         if (row.kind === 'tagged') {
           return {
-            text: t('email.digest.tagged'),
+            text: trip.by
+              ? t('email.digest.taggedBy', { who: trip.by })
+              : t('email.digest.tagged'),
           }
         }
         if (row.kind === 'journal') {

@@ -4,8 +4,9 @@ import { createT } from '#lib/i18n/index.ts'
 import { admin } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { attempt } from '#lib/server/form.ts'
-import { canManageTravellers, spacesMode } from '#lib/server/policy.ts'
-import { approveSpace, closeSpace, denySpace, giveSpace, listTravellers, reopenSpace } from '#lib/server/spaces.ts'
+import { canManageTravellers, defaultPhotoLimit, spacesMode } from '#lib/server/policy.ts'
+import { approveSpace, closeSpace, deleteSpace, denySpace, giveSpace, listTravellers, reopenSpace, setPhotoLimit } from '#lib/server/spaces.ts'
+import { storage } from '#lib/server/storage/index.ts'
 import { normalizeHandle } from '#lib/spaces.ts'
 
 // Handing out spaces is mine, and the page isn't there while spaces are off
@@ -22,6 +23,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 
   return {
     mode: spacesMode(),
+    photoLimit: defaultPhotoLimit(),
     asking: travellers.filter(row => row.space === 'requested'),
     active: travellers.filter(row => row.space === 'active'),
     closed: travellers.filter(row => row.space === 'closed'),
@@ -77,5 +79,47 @@ export const actions: Actions = {
   reopen: async ({ request, locals }) => {
     const user = site(locals)
     return decided(locals, await request.formData(), id => reopenSpace(db, user, id))
+  },
+  photoLimit: async ({ request, locals }) => {
+    const user = site(locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    const scope = `traveller-${form.get('id')}`
+    const values = {
+      limit: String(form.get('limit') ?? ''),
+    }
+
+    const set = await attempt(locals.locale, scope, values, () => Number.isInteger(id)
+      ? setPhotoLimit(db, user, id, values.limit)
+      : undefined)
+    if (!set.ok)
+      return set.failure
+    if (!set.result) {
+      return fail(404, {
+        scope,
+        error: createT(locals.locale)('errors.travellerNotFound'),
+      })
+    }
+    return { scope, saved: true }
+  },
+  // Everything in their space, for good. deleteSpace asks the policy itself and wants the handle typed back
+  deleteSpace: async ({ request, locals }) => {
+    const user = site(locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    const scope = `traveller-${form.get('id')}`
+
+    const deleted = await attempt(locals.locale, scope, {}, () => Number.isInteger(id)
+      ? deleteSpace(db, user, storage, id, String(form.get('handle') ?? ''))
+      : undefined)
+    if (!deleted.ok)
+      return deleted.failure
+    if (!deleted.result) {
+      return fail(404, {
+        scope,
+        error: createT(locals.locale)('errors.travellerNotFound'),
+      })
+    }
+    return { scope: 'deleted', deleted: deleted.result.handle }
   },
 }

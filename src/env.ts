@@ -53,6 +53,15 @@ export const variables = defineEnvVars({
       return known
     },
   },
+  SPACE_PHOTO_LIMIT: {
+    description: 'How many photos a traveller\'s space holds unless the owner sets otherwise, 500 when unset',
+    schema: (value) => {
+      const limit = Number(value?.trim() || 500)
+      if (!Number.isInteger(limit) || limit < 0)
+        throw new Error('SPACE_PHOTO_LIMIT has to be a whole number, 0 or more')
+      return limit
+    },
+  },
   RESEND_API_KEY: {
     description: 'Resend API key for sending email, emails print to the console when unset',
     schema: value => value || undefined,

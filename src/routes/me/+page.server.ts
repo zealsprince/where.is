@@ -7,7 +7,8 @@ import { db } from '#lib/server/db/index.ts'
 import { alias, destinations, stops, subscriptions, trips } from '#lib/server/db/schema.ts'
 import { leaveTrip, tripsOn } from '#lib/server/members.ts'
 import { destinationsReadableBy, hasSpacePage, isSiteOwner, isTraveller, tripsReadableBy } from '#lib/server/policy.ts'
-import { follow, followsEverything, unfollow, unfollowDestination } from '#lib/server/subscriptions.ts'
+import { followableSpaces, spaceOf } from '#lib/server/spaces.ts'
+import { followEverything, unfollow, unfollowDestination, unfollowEverything } from '#lib/server/subscriptions.ts'
 
 export const load: PageServerLoad = async ({ locals }) => {
   const user = signedIn(locals)
@@ -67,7 +68,8 @@ export const load: PageServerLoad = async ({ locals }) => {
     // The passport's stamps: a country for every place I've stopped on a trip this reader can see
     stamps: countryTally(visited),
     tripCount: visible.length,
-    followsEverything: await followsEverything(db, user.id),
+    // A follow of everything is one space's: mine, or a traveller's
+    everything: await followableSpaces(db, user),
     // The trips someone put me on, which I can take myself off
     tagged: await tripsOn(db, user),
     // A space of their own, had or to be had. Nothing at all while spaces are off
@@ -89,12 +91,28 @@ export const load: PageServerLoad = async ({ locals }) => {
   }
 }
 
+// The space a follow of everything names, by its handle or none for mine. One that isn't open names nothing, and
+// nobody follows their own
+async function namedSpace(request: Request, user: App.Locals['user'] & object) {
+  const handle = String((await request.formData()).get('space') ?? '')
+  const space = await spaceOf(db, handle || undefined)
+  return space && space.owner.id !== user.id
+    ? space
+    : null
+}
+
 export const actions: Actions = {
-  followAll: async ({ locals }) => {
-    await follow(db, signedIn(locals).id, null)
+  followAll: async ({ request, locals }) => {
+    const user = signedIn(locals)
+    const space = await namedSpace(request, user)
+    if (space)
+      await followEverything(db, user.id, space.owner.id)
   },
-  unfollowAll: async ({ locals }) => {
-    await unfollow(db, signedIn(locals).id, null)
+  unfollowAll: async ({ request, locals }) => {
+    const user = signedIn(locals)
+    const space = await namedSpace(request, user)
+    if (space)
+      await unfollowEverything(db, user.id, space.owner.id)
   },
   unfollow: async ({ request, locals }) => {
     const user = signedIn(locals)

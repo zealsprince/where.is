@@ -8,17 +8,17 @@ import { and, asc, eq } from 'drizzle-orm'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { removeGuest } from './auth/guests.ts'
-import { updateTripCommand } from './commands.ts'
+import { addJournalEntryCommand, addPhotosCommand, updateTripCommand } from './commands.ts'
 import { addDayTrip, addDayTripPin, deleteDayTripPin, updateDayTrip, updateDayTripPin } from './daytrips.ts'
-import { dayTripPins, dayTrips, guests, journalEntries, legs, notifications, photos, stops, tripMembers, trips, users } from './db/schema.ts'
-import { testDb, testGuest, testOwner } from './db/testing.ts'
+import { dayTripPins, dayTrips, destinations, guests, journalEntries, legs, notifications, photos, stops, tripMembers, trips, users } from './db/schema.ts'
+import { testDb, testGuest, testOwner, testTraveller } from './db/testing.ts'
 import { addLeg, deleteLeg, updateLeg } from './legs.ts'
 import { leaveTrip, listMembers, namesOn, removeMember, setMember, taggable, tripsOn } from './members.ts'
 import { processOutbox } from './notifications.ts'
 import { addPhoto, assignEntryPhotos, deletePhoto, movePhoto, replacePhoto, updatePhoto } from './photos.ts'
-import { canContributeTo, canDeleteTrip, canEditAdditions, canEditTrip, canReadPhoto, canReadTrip, entriesEditableBy, photosEditableBy, photosReadableBy, takesLargeBodies, tripsContributableBy, tripsReadableBy } from './policy.ts'
+import { canContributeTo, canDeleteTrip, canEditAdditions, canEditTrip, canReadPhoto, canReadTrip, entriesEditableBy, photosEditableBy, photosReadableBy, setSpacesMode, takesLargeBodies, tripsContributableBy, tripsReadableBy } from './policy.ts'
 import { createLocalStorage } from './storage/client.ts'
-import { follow } from './subscriptions.ts'
+import { followEverything } from './subscriptions.ts'
 import { addJournalEntry, addStop, createTrip, deleteJournalEntry, deleteStop, deleteTrip, moveStop, updateJournalEntry, updateStop, updateTrip } from './trips.ts'
 
 // On here, so a postcard about being put on a trip has somewhere to go
@@ -400,7 +400,7 @@ describe('the postcard saying I put someone on a trip', () => {
     const tagged = () => db.select().from(notifications).where(eq(notifications.kind, 'tagged'))
     expect(await tagged()).toEqual([])
 
-    await follow(db, stranger.id, null)
+    await followEverything(db, stranger.id, a.id)
     await setMember(db, a, mine.trip.id, stranger.id, 'companion')
     expect(await tagged()).toMatchObject([
       { userId: stranger.id, tripId: mine.trip.id },
@@ -502,5 +502,63 @@ describe('a site with nobody on any trip', () => {
     expect(await canContributeTo(db, a, mine.trip)).toBe(true)
     expect(await canContributeTo(db, editor, mine.trip)).toBe(false)
     expect((await canEditAdditions(db, a, mine.trip))(mine.entry)).toBe(true)
+  })
+})
+
+describe('postcards about what an editor did', () => {
+  it('go to everyone following but the editor who did it', async () => {
+    await db.update(trips).set({ visibility: 'guests' }).where(eq(trips.id, mine.trip.id))
+    await followEverything(db, editor.id, a.id)
+    await followEverything(db, stranger.id, a.id)
+    const told = async () => (await db.select({ userId: notifications.userId, kind: notifications.kind })
+      .from(notifications)
+      .orderBy(asc(notifications.id)))
+      .map(row => [row.userId, row.kind])
+
+    await addJournalEntryCommand(db, editor, mine.trip.id, { date: '2026-05-03', body: 'Mine to tell' })
+    await addPhotosCommand(db, editor, storage(), mine.trip.id, [
+      new File([(await file()).buffer], 'c.png', { type: 'image/png' }),
+    ])
+    expect(await told()).toEqual([
+      [stranger.id, 'journal'],
+      [stranger.id, 'photos'],
+    ])
+
+    await db.delete(notifications)
+    await addJournalEntryCommand(db, a, mine.trip.id, { date: '2026-05-04', body: 'Mine to tell' })
+    expect((await told()).map(([userId]) => userId).sort()).toEqual([editor.id, stranger.id].sort())
+  })
+})
+
+describe('postcard lines about a traveller\'s trip', () => {
+  afterEach(() => setSpacesMode('off'))
+
+  it('name the traveller where mine say I', async () => {
+    setSpacesMode('invite')
+    const sam = await testTraveller(db, 'sam@example.com', 'sam')
+    await db.update(users).set({ name: 'Sam Rivers' }).where(eq(users.id, sam.id))
+    const reader = await testGuest(db, sam.id, 'reader@example.com')
+    const trip = await createTrip(db, sam, { title: 'Up north', startDate: '2026-05-01', visibility: 'guests' })
+    const [place] = await db.insert(destinations).values({ ownerId: sam.id, name: 'Tromsø', tripId: trip.id }).returning()
+
+    await followEverything(db, reader.id, sam.id)
+    await setMember(db, sam, trip.id, reader.id, 'companion')
+    await db.insert(notifications).values({
+      userId: reader.id,
+      kind: 'destination',
+      tripId: trip.id,
+      refId: place.id,
+    })
+
+    const sent: string[] = []
+    await processOutbox(db, async (email) => {
+      sent.push(email.text)
+      return { error: null }
+    }, { force: true })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain('Sam Rivers put you on this trip')
+    expect(sent[0]).toContain('Sam Rivers is going to Tromsø')
+    expect(sent[0]).not.toContain('I put you')
+    expect(sent[0]).not.toContain('I\'m going')
   })
 })

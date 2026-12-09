@@ -71,11 +71,16 @@ export function spaceHolders(): SQL {
   return eq(users.role, 'guest')
 }
 
+// The travellers whose spaces are open right now, as a condition on the users table. Nobody's while spaces are off
+export function openSpaces(): SQL {
+  return mode === 'off'
+    ? sql`1 = 0`
+    : and(spaceHolders(), eq(users.space, 'active'), sql`${users.handle} is not null`)!
+}
+
 // The user whose space /@handle is, as a condition. Only a traveller's, never mine: mine is the site itself
 export function spaceAt(handle: string): SQL {
-  return and(eq(users.handle, handle), spaceHolders(), mode === 'off'
-    ? sql`1 = 0`
-    : eq(users.space, 'active'))!
+  return and(eq(users.handle, handle), openSpaces())!
 }
 
 // Whether someone signed out could get anywhere by signing in to start a space
@@ -118,6 +123,30 @@ export function hasSpacePage(user: Viewer): user is Actor {
   return isTraveller(user) || canAskForSpace(user) || canOpenSpace(user) || canWithdrawSpaceRequest(user)
 }
 
+// Deleting a space takes everything in it for good, files and all, so it's the most dangerous thing anyone can do
+// here. I may delete a traveller's, open or taken away, and a traveller their own while it's open. Mine is the site
+// itself and is never a space that can go: the role check sees to that. Someone who only asked has nothing to delete
+export function canDeleteSpace(actor: Viewer, target: Pick<User, 'id' | 'role' | 'space'>): actor is Actor {
+  if (target.role === 'owner' || (target.space !== 'active' && target.space !== 'closed'))
+    return false
+
+  if (actor && isTraveller(actor))
+    return actor.id === target.id
+
+  return canManageTravellers(actor)
+}
+
+// The same as a condition on the users table, which every statement in a deletion goes through
+export function spacesDeletableBy(actor: Viewer): SQL {
+  const held = and(spaceHolders(), or(eq(users.space, 'active'), eq(users.space, 'closed')))!
+  if (actor && isTraveller(actor))
+    return and(held, eq(users.id, actor.id))!
+
+  return canManageTravellers(actor)
+    ? held
+    : sql`1 = 0`
+}
+
 // Whether the space this page belongs to is this viewer's own, the one place they can edit it from
 export function isSpaceOwner(viewer: Viewer, ownerId: number) {
   return keeps(viewer, ownerId)
@@ -142,6 +171,28 @@ export function canUseApi(user: Viewer): user is Actor {
 // Looking at the site as a guest or a visitor would
 export function canViewAs(user: Viewer) {
   return isSiteOwner(user)
+}
+
+// ── Room for photos ──
+
+// SPACE_PHOTO_LIMIT, set once at boot: how many photos a traveller's space holds unless I've said otherwise for them
+let photoAllowance = 500
+
+export function setPhotoAllowance(next: number) {
+  photoAllowance = next
+}
+
+export function defaultPhotoLimit() {
+  return photoAllowance
+}
+
+// How many photos the space of whoever owns a trip may hold, null for no limit. Mine has none, it's the site's. A
+// traveller's is what I set for them, or the allowance. Every photo on their trips counts, an editor's too, since
+// it's their space the files fill
+export function photoLimitOf(owner: Pick<User, 'id' | 'role' | 'photoLimit'>) {
+  return isSiteOwner(owner)
+    ? null
+    : owner.photoLimit ?? photoAllowance
 }
 
 // Photo uploads are why the site takes large bodies at all. Someone with trips of their own uploads anywhere they can

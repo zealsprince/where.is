@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ResolvedPathname } from '$app/types'
+  import type { MessageKey } from '#lib/i18n/index.ts'
   import type { Marker, Pin } from '#lib/map/bounds.ts'
   import type { PinTarget } from '#lib/map/pins.ts'
   import type { TripHome } from '#lib/map/threads.ts'
@@ -32,9 +33,16 @@
   import { POSTCARDS } from '#lib/postcards.ts'
   import { sheets } from '#lib/sheets.svelte.ts'
   import { similarTrips } from '#lib/similar.ts'
+  import { spaceName } from '#lib/spaces.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange, formatRelative } = useI18n()
+
+  // My own space says I. A traveller's says their name in the same places, so a reader knows whose map this is
+  const whose = $derived(data.space && spaceName(data.space))
+  const say = (mine: MessageKey, theirs: MessageKey) => whose
+    ? t(theirs, { name: whose })
+    : t(mine)
 
   const trips = $derived(data.trips.map(trip => ({
     ...trip,
@@ -190,9 +198,7 @@
   const countries = $derived(stamps.length)
 
   // My name on my own passport, a traveller's on theirs
-  const holder = $derived(data.space
-    ? data.space.name ?? `@${data.space.handle}`
-    : t('home.traveller'))
+  const holder = $derived(whose ?? t('home.traveller'))
 
   const passportFields = $derived([
     {
@@ -330,13 +336,17 @@
 </script>
 
 <svelte:head>
-  <title>where.is.zealsprince.com</title>
+  <title>{whose
+    ? t('theirs.title', { name: whose })
+    : 'where.is.zealsprince.com'}</title>
 </svelte:head>
 
-<LinkPreview title="where.is.zealsprince.com" description={t('home.tagline')} />
+<LinkPreview title={whose
+  ? t('theirs.title', { name: whose })
+  : 'where.is.zealsprince.com'} description={say('home.tagline', 'theirs.tagline')} />
 
 <main class="atlas" class:folded={!open} class:reading={Boolean(selected)}>
-  <h1 class="visually-hidden">{t('home.tagline')}</h1>
+  <h1 class="visually-hidden">{say('home.tagline', 'theirs.tagline')}</h1>
 
   <div class="chart">
     <TripMap
@@ -381,7 +391,7 @@
       href={countryHref}
       stay
       photo={data.portrait && `${resolve('/portrait')}?v=${encodeURIComponent(data.portrait)}`}
-      editable={owner}
+      editable={owner && !data.space}
       photoError={form?.scope === 'portrait' && 'error' in form
         ? String(form.error)
         : null}
@@ -500,7 +510,14 @@
       {:else}
         <!-- The letter that opened on the way in, for whoever wants to read it again. It takes scripts to open. The
              letter is mine, so a traveller's space doesn't offer it -->
-        {#if hydrated && !data.space}
+        {#if data.space && whose}
+          <!-- Whose space this is, at the top of the list where mine has the letter, and the way out to mine -->
+          <aside class="tag whose">
+            <p class="label">{t('theirs.address', { handle: `@${data.space.handle}` })}</p>
+            <p class="name">{whose}</p>
+            <p class="links"><a href={resolve('/[[space=space]]', {})}>{t('theirs.back')}</a></p>
+          </aside>
+        {:else if hydrated}
           <button type="button" class="reread" aria-haspopup="dialog" onclick={() => sheets.letter = true}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <rect x="1.5" y="3.5" width="13" height="9" rx="1" />
@@ -511,7 +528,7 @@
         {/if}
         {#if !data.user}
           <aside class="tag invite">
-            <p>{t('home.invite')}</p>
+            <p>{say('home.invite', 'theirs.invite')}</p>
             <p class="links">
               <a href={resolve(loginPath(home))}>{t('home.signIn')}</a>
               <a href={resolve(loginPath(home, true))}>{t('home.requestAccess')}</a>
@@ -606,7 +623,7 @@
                 </ul>
               {/if}
               {#if allSomeday}
-              <p class="intro">{t('someday.intro')}</p>
+              <p class="intro">{say('someday.intro', 'theirs.somedayIntro')}</p>
               <ul class="tickets plain-list" id="someday-places">
                 {#each data.someday as place (place.id)}
                   <li class="ticket spot" id="place-{place.id}" class:lit={lit === `place-${place.id}`}>
@@ -630,13 +647,13 @@
                           : '?/follow#someday'} class="action" use:enhance>
                           <input type="hidden" name="destinationId" value={place.id} />
                           <button type="submit" aria-pressed={place.following}>{place.following
-                            ? t('someday.following')
+                            ? say('someday.following', 'theirs.following')
                             : t('someday.follow')}</button>
                         </form>
                       {:else if data.somedayFollow === 'everything'}
                         <p class="action"><a href={resolve('/me')}>{t('someday.everything')}</a></p>
                       {:else if data.somedayFollow === 'anonymous'}
-                        <p class="action"><a href={resolve('/login')}>{t('someday.signIn')}</a></p>
+                        <p class="action"><a href={resolve('/login')}>{say('someday.signIn', 'theirs.signIn')}</a></p>
                       {/if}
                     </div>
                   </li>
@@ -652,9 +669,9 @@
             <aside class="tag ask" id="suggest">
               <p class="label">{t('someday.heading')}</p>
               <form method="POST" action="?/suggest#suggest" use:enhance>
-                <label for="suggest-place">{t('someday.ask')}</label>
+                <label for="suggest-place">{say('someday.ask', 'theirs.ask')}</label>
                 <div class="row">
-                  <input id="suggest-place" name="place" required maxlength="80" autocomplete="off" placeholder={t('someday.place')} value={form?.scope === 'suggest' && form.error
+                  <input id="suggest-place" name="place" required maxlength="80" autocomplete="off" placeholder={say('someday.place', 'theirs.place')} value={form?.scope === 'suggest' && form.error
                     ? form.place
                     : ''} />
                   <button type="submit">{t('someday.suggest')}</button>
@@ -669,7 +686,7 @@
                 {#if form.error}
                   <p role="alert">{form.error}</p>
                 {:else if form.suggested}
-                  <p role="status">{t('someday.suggested')}</p>
+                  <p role="status">{say('someday.suggested', 'theirs.suggested')}</p>
                 {/if}
               {/if}
 
@@ -678,7 +695,7 @@
                 <ul class="hints plain-list">
                   {#each theirs.listed as place, index (place.id)}
                     <li>
-                      <a href="#place-{place.id}" title={t('someday.onTheList')} onclick={(event) => {
+                      <a href="#place-{place.id}" title={say('someday.onTheList', 'theirs.onTheList')} onclick={(event) => {
                         event.preventDefault()
                         void point(`place-${place.id}`)
                       }}>
@@ -715,7 +732,7 @@
           <div class="list-head">
             <h2>{t(`home.phases.${group.phase}`)}</h2>
             {#if group === groups[0]}
-              <FilterBar {trips} {filter} />
+              <FilterBar {trips} {filter} modeLabel={say('home.filters.mode', 'theirs.mode')} />
             {/if}
           </div>
           <ul class="trips plain-list">
@@ -756,7 +773,7 @@
         {:else}
           <div class="list-head">
             <h2>{t('home.heading')}</h2>
-            <FilterBar {trips} {filter} />
+            <FilterBar {trips} {filter} modeLabel={say('home.filters.mode', 'theirs.mode')} />
           </div>
           <p>{trips.length
             ? t('home.filters.none')
@@ -1128,6 +1145,26 @@
 
     p {
       margin: 0;
+    }
+  }
+
+  // The tag on a traveller's space: their address, their name, and the way back out to mine
+  .whose {
+    rotate: 0.5deg;
+
+    .label {
+      color: var(--sepia);
+      font-family: var(--font-type);
+      font-size: 0.8rem;
+      letter-spacing: 0.06em;
+    }
+
+    .name {
+      margin: 0.1rem 0 0.35rem;
+      font-family: var(--font-type);
+      font-size: 1.5rem;
+      line-height: 1.2;
+      overflow-wrap: anywhere;
     }
   }
 

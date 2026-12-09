@@ -6,7 +6,7 @@ import { destinations, notifications, stops as stopRows, trips, users } from '#l
 import { testGuest } from '#lib/server/db/testing.ts'
 import { geocode } from '#lib/server/geocode.ts'
 import { route } from '#lib/server/routing.ts'
-import { follow, followDestination } from '#lib/server/subscriptions.ts'
+import { followDestination, followEverything } from '#lib/server/subscriptions.ts'
 import * as leg from './legs/[id]/+server.ts'
 import * as somedayList from './someday/+server.ts'
 import * as someday from './someday/[id]/+server.ts'
@@ -52,7 +52,7 @@ beforeAll(async () => {
 
   // Following everything puts the guest on the list, so anything that notifies shows up in the outbox
   const guest = await testGuest(db, owner.id, 'guest@example.com')
-  await follow(db, guest.id, null)
+  await followEverything(db, guest.id, owner.id)
   follower = await testGuest(db, owner.id, 'sam@example.com')
 })
 

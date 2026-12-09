@@ -7,6 +7,7 @@ import { admin } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { apiKeys, destinations, guests, invites, notifications, stops, trips, users } from '#lib/server/db/schema.ts'
 import { MAX_ATTEMPTS } from '#lib/server/notifications.ts'
+import { photoRoom } from '#lib/server/photos.ts'
 import { apiKeysEditableBy, canManageTravellers, canRunOutbox, destinationsEditableBy, guestsEditableBy, invitesEditableBy, tripsEditableBy } from '#lib/server/policy.ts'
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -41,8 +42,14 @@ export const load: PageServerLoad = async ({ locals }) => {
     and(eq(notifications.kind, 'destination'), sql`${notifications.refId} in (select ${destinations.id} from ${destinations} where ${destinationsEditableBy(user)})`),
   ))
 
+  // A space with a limit says how close to it it is. Mine has none
+  const room = await photoRoom(db, user.id)
+
   return {
     now: now.toISOString(),
+    photos: room.limit === null
+      ? null
+      : { used: room.used, limit: room.limit },
     trips: {
       total: allTrips.length,
       underway: phased.find(trip => trip.phase === 'now')?.title ?? null,

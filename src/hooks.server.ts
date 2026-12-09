@@ -1,7 +1,7 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks'
 import process from 'node:process'
 import { building, dev } from '$app/env'
-import { OWNER_EMAIL, SPACES } from '$app/env/private'
+import { OWNER_EMAIL, SPACE_PHOTO_LIMIT, SPACES } from '$app/env/private'
 import { error, json } from '@sveltejs/kit'
 import { createT, isLocale } from '#lib/i18n/index.ts'
 import { pickLocale } from '#lib/i18n/negotiate.ts'
@@ -17,7 +17,7 @@ import { runMigrations } from '#lib/server/db/migrate.ts'
 import { seed } from '#lib/server/db/seed.ts'
 import { LOCALE_COOKIE } from '#lib/server/locale.ts'
 import { startTicker } from '#lib/server/notifications.ts'
-import { canUseAdmin, setSpacesMode, takesLargeBodies } from '#lib/server/policy.ts'
+import { canUseAdmin, setPhotoAllowance, setSpacesMode, takesLargeBodies } from '#lib/server/policy.ts'
 import { THEME_COOKIE } from '#lib/theme.ts'
 
 // A bare startsWith('/api') would also catch a route like /apiary
@@ -33,6 +33,7 @@ const PREVIEW_WRITES = new Set([
 
 export const init: ServerInit = async () => {
   setSpacesMode(SPACES ?? 'off')
+  setPhotoAllowance(SPACE_PHOTO_LIMIT ?? 500)
   await runMigrations(db)
 
   // src/env.ts lets it through empty while building, never at boot. The owner comes first, the demo trip is theirs

@@ -61,6 +61,8 @@ export function createLocalStorage(root: string): Storage {
   }
 }
 
+const S3_DELETE_BATCH = 1000
+
 export function createS3Storage(config: S3Config): Storage {
   const client = new S3Client({
     endpoint: config.endpoint,
@@ -80,12 +82,13 @@ export function createS3Storage(config: S3Config): Storage {
         ContentType: contentType,
       }))
     },
+    // DeleteObjects takes at most 1000 keys a call, and a whole space's photos run past that
     async delete(keys) {
-      if (keys.length) {
+      for (let start = 0; start < keys.length; start += S3_DELETE_BATCH) {
         await client.send(new DeleteObjectsCommand({
           Bucket,
           Delete: {
-            Objects: keys.map(Key => ({ Key })),
+            Objects: keys.slice(start, start + S3_DELETE_BATCH).map(Key => ({ Key })),
           },
         }))
       }
