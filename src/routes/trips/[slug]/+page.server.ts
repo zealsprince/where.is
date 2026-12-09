@@ -139,6 +139,7 @@ const TRIP_EDITS = [
   'startDate',
   'endDate',
   'mode',
+  'visibility',
 ] as const
 const ENTRY_EDITS = ['date', 'title', 'stopId', 'body'] as const
 
@@ -156,7 +157,6 @@ export const actions: Actions = {
     const values = fields(await request.formData(), TRIP_EDITS)
     const saved = await attempt(locals.locale, 'trip', values, () => updateTripCommand(db, trip.id, {
       ...values,
-      visibility: trip.visibility,
       ink: trip.ink,
       stamp: trip.stamp,
     }))

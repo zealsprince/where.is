@@ -32,6 +32,7 @@
   import { POSTCARDS } from '#lib/postcards.ts'
   import { StretchDraft } from '#lib/stretch.svelte.ts'
   import { failureText, toast } from '#lib/toast.svelte.ts'
+  import { VISIBILITIES } from '#lib/visibility.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate, formatDateRange } = useI18n()
@@ -419,6 +420,14 @@
               <option value="" selected={!data.trip.mode}>{t('admin.trips.modeNone')}</option>
               {#each MODES as option (option)}
                 <option value={option} selected={option === data.trip.mode}>{t(`look.modes.${option}`)}</option>
+              {/each}
+            </select>
+          </label>
+          <label>
+            {t('admin.trips.fields.visibility')}
+            <select name="visibility">
+              {#each VISIBILITIES as visibility (visibility)}
+                <option value={visibility} selected={visibility === data.trip.visibility}>{t(`admin.trips.visibility.${visibility}`)}</option>
               {/each}
             </select>
           </label>
