@@ -10,8 +10,8 @@ import { and, asc, desc, eq, gt, inArray, lt, max } from 'drizzle-orm'
 import exifReader from 'exif-reader'
 import sharp from 'sharp'
 import { PHOTO_VISIBILITIES } from '#lib/visibility.ts'
-import { photos, stops } from './db/schema.ts'
-import { photosEditableBy, photosReadableBy } from './policy.ts'
+import { journalEntries, photos, stops } from './db/schema.ts'
+import { entriesEditableBy, photosEditableBy, photosReadableBy } from './policy.ts'
 import { choice, editableTrip, touch, tripEntryId, tripStopId, ValidationError } from './trips.ts'
 
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
@@ -269,6 +269,7 @@ export async function addPhoto(db: Db, actor: Actor, storage: Storage, tripId: n
       takenAt: image.takenAt,
       exif: image.exif,
       hdr: image.hdr,
+      addedBy: actor.id,
     }).returning()
     return row
   })
@@ -435,6 +436,7 @@ export async function photosForTrip(db: Db, tripId: number, viewer: Viewer) {
     takenAt: photos.takenAt,
     exif: photos.exif,
     visibility: photos.visibility,
+    addedBy: photos.addedBy,
   })
     .from(photos)
     .leftJoin(stops, eq(stops.id, photos.stopId))
@@ -442,19 +444,26 @@ export async function photosForTrip(db: Db, tripId: number, viewer: Viewer) {
     .orderBy(asc(photos.position))
 }
 
-// Sets which of a trip's photos go with one entry: the given ones join it, any others it had go back to none
+// Sets which of a trip's photos go with one entry: the given ones join it, any others it had go back to none. An
+// editor does this only for an entry of their own, and moves only photos of their own
 export async function assignEntryPhotos(db: Db, actor: Actor, tripId: number, entryId: number, photoIds: readonly number[]) {
   await db.transaction(async (tx) => {
     if (!await editableTrip(tx, actor, tripId))
       return
 
+    const [entry] = await tx.select({ id: journalEntries.id })
+      .from(journalEntries)
+      .where(and(eq(journalEntries.id, entryId), eq(journalEntries.tripId, tripId), entriesEditableBy(actor)))
+    if (!entry)
+      return
+
     await tx.update(photos)
       .set({ entryId: null })
-      .where(and(eq(photos.tripId, tripId), eq(photos.entryId, entryId)))
+      .where(and(eq(photos.tripId, tripId), eq(photos.entryId, entryId), photosEditableBy(actor)))
     if (photoIds.length) {
       await tx.update(photos)
         .set({ entryId })
-        .where(and(eq(photos.tripId, tripId), inArray(photos.id, [...photoIds])))
+        .where(and(eq(photos.tripId, tripId), inArray(photos.id, [...photoIds]), photosEditableBy(actor)))
     }
     await touch(tx, tripId)
   })

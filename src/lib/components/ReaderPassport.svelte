@@ -55,6 +55,13 @@
   const submit: SubmitFunction = () => ({ result, update }) => result.type === 'success' && saved
     ? saved()
     : update()
+
+  // On the button and not the form: enhance sends the form whatever a submit listener says
+  const confirmLeave = (title: string) => (event: MouseEvent) => {
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard taking myself off a trip
+    if (!confirm(t('passport.confirmLeave', { title })))
+      event.preventDefault()
+  }
 </script>
 
 <div class="reader">
@@ -69,6 +76,23 @@
     tripCount={data.tripCount}
     href={country => resolve(`/?country=${encodeURIComponent(country)}`)}
   />
+
+  {#if data.tagged.length}
+    <Postcard tag="section" tilt={false} class="tagged">
+      <h2>{t('passport.tagged')}</h2>
+      <ul class="plain-list followed">
+        {#each data.tagged as trip (trip.id)}
+          <li>
+            <span><a href={resolve('/trips/[slug]', { slug: trip.slug })}>{trip.title}</a><span class="country">, {t(`passport.kinds.${trip.kind}`)}</span></span>
+            <form method="POST" action="{me}?/leave" use:enhance={submit}>
+              <input type="hidden" name="tripId" value={trip.id} />
+              <button type="submit" onclick={confirmLeave(trip.title)}>{t('passport.leave')}</button>
+            </form>
+          </li>
+        {/each}
+      </ul>
+    </Postcard>
+  {/if}
 
   {#if !data.profile.owner && POSTCARDS}
     <Postcard tag="section" tilt={false} airmail class="postcards">
@@ -122,7 +146,8 @@
     margin: 1.5rem 0 2.5rem;
   }
 
-  :global(.postcards) {
+  :global(.postcards),
+  :global(.tagged) {
     margin-bottom: 2rem;
   }
 

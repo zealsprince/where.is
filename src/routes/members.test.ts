@@ -1,0 +1,315 @@
+import type { User } from '#lib/server/db/schema.ts'
+import type { Viewer } from '#lib/server/policy.ts'
+import type { PageData as AdminTripData } from './admin/trips/[id]/$types'
+import type { PageData as MeData } from './me/$types'
+import type { PageData as TripData } from './trips/[slug]/$types'
+import { asc, eq } from 'drizzle-orm'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { ensureOwner } from '#lib/server/auth/owner.ts'
+import { db } from '#lib/server/db/index.ts'
+import { journalEntries, photos, stops, tripMembers, trips, users } from '#lib/server/db/schema.ts'
+import { testGuest, testOwner } from '#lib/server/db/testing.ts'
+import { setMember } from '#lib/server/members.ts'
+import { addJournalEntry, addStop, createTrip } from '#lib/server/trips.ts'
+import { actions as adminTripActions, load as adminTripLoad } from './admin/trips/[id]/+page.server.ts'
+import { actions as meActions, load as meLoad } from './me/+page.server.ts'
+import { actions as tripActions, load as tripLoad } from './trips/[slug]/+page.server.ts'
+
+vi.mock('#lib/server/db/index.ts', async () => (await import('#lib/server/db/testing.ts')).testDbModule())
+vi.mock('$app/env/private', () => ({
+  OWNER_EMAIL: 'owner@example.com',
+  ORIGIN: 'https://where.example',
+  RESEND_API_KEY: undefined,
+  ORS_API_KEY: undefined,
+  EMAIL_FROM: 'test@example.com',
+  PHOTOS_DIR: './data/test-photos',
+  S3_BUCKET: undefined,
+}))
+vi.mock('#lib/server/geocode.ts', () => ({
+  geocode: vi.fn(async () => null),
+  reverseGeocode: vi.fn(async () => null),
+}))
+vi.mock('#lib/server/routing.ts', () => ({
+  route: vi.fn(async () => null),
+}))
+
+// The trip page, the admin and /me with people on a trip, posted to the way a browser would. I'm A, the site's owner.
+// Sam writes with me on the private trip and Kim was there. Lee is a guest of mine on nothing, and B a second owner
+
+let a: User
+let b: User
+let sam: User
+let kim: User
+let lee: User
+let guestOfB: User
+let hidden: Awaited<ReturnType<typeof createTrip>>
+let shown: Awaited<ReturnType<typeof createTrip>>
+let mineEntry: number
+let samEntry: number
+let minePhoto: number
+let samPhoto: number
+
+beforeAll(async () => {
+  a = await ensureOwner(db, 'owner@example.com')
+  b = await testOwner(db, 'b@example.com')
+  sam = await testGuest(db, a.id, 'sam@example.com')
+  kim = await testGuest(db, a.id, 'kim@example.com')
+  lee = await testGuest(db, a.id, 'lee@example.com')
+  guestOfB = await testGuest(db, b.id, 'guest-b@example.com')
+  await db.update(users).set({ name: 'Sam' }).where(eq(users.id, sam.id))
+  await db.update(users).set({ name: 'Kim' }).where(eq(users.id, kim.id))
+
+  hidden = await createTrip(db, a, { title: 'Hidden', startDate: '2026-05-01', visibility: 'private' })
+  shown = await createTrip(db, a, { title: 'Shown', startDate: '2026-04-01', visibility: 'public' })
+  await addStop(db, a, hidden.id, { name: 'Porto', lat: 41.15, lng: -8.61 })
+
+  for (const trip of [hidden, shown]) {
+    await setMember(db, a, trip.id, sam.id, 'editor')
+    await setMember(db, a, trip.id, kim.id, 'companion')
+  }
+
+  mineEntry = (await addJournalEntry(db, a, shown.id, { date: '2026-04-02', body: 'I wrote this' }))!.id
+  samEntry = (await addJournalEntry(db, sam, shown.id, { date: '2026-04-03', body: 'Written on the road' }))!.id
+
+  // Rows with no file behind them, so nothing here writes to the photo folder
+  ;[{ id: minePhoto }, { id: samPhoto }] = await db.insert(photos).values([
+    {
+      tripId: shown.id,
+      position: 1,
+      width: 4,
+      height: 3,
+      addedBy: a.id,
+    },
+    {
+      tripId: shown.id,
+      position: 2,
+      width: 4,
+      height: 3,
+      addedBy: sam.id,
+    },
+  ]).returning({ id: photos.id })
+})
+
+type Action = (event: never) => unknown
+
+function event(user: Viewer, params: Record<string, string>, values: Record<string, string | number> = {}) {
+  const form = new FormData()
+  for (const [name, value] of Object.entries(values))
+    form.set(name, String(value))
+
+  return {
+    request: new Request('https://where.example/form', { method: 'POST', body: form }),
+    params,
+    url: new URL('https://where.example/form'),
+    cookies: {
+      get: () => undefined,
+      set: () => {},
+      delete: () => {},
+    },
+    locals: { user, locale: 'en' },
+  }
+}
+
+// What a form post came to: ok when it went through, otherwise the status it was turned away with
+async function post(user: Viewer, action: Action, params: Record<string, string>, values: Record<string, string | number>) {
+  try {
+    const result = await action(event(user, params, values) as never) as { status?: number } | undefined
+    return result && typeof result.status === 'number' && result.status >= 400
+      ? result.status
+      : 'ok'
+  }
+  catch (thrown) {
+    return (thrown as { status: number }).status
+  }
+}
+
+async function opens(user: Viewer, load: Action, params: Record<string, string>) {
+  try {
+    await load(event(user, params) as never)
+    return 'ok'
+  }
+  catch (thrown) {
+    return (thrown as { status: number }).status
+  }
+}
+
+async function tripData(user: Viewer, slug: string) {
+  return await (tripLoad as Action)(event(user, { slug }) as never) as TripData
+}
+
+async function rows() {
+  return {
+    trips: await db.select().from(trips).orderBy(asc(trips.id)),
+    stops: await db.select().from(stops).orderBy(asc(stops.id)),
+    entries: await db.select().from(journalEntries).orderBy(asc(journalEntries.id)),
+    photos: await db.select().from(photos).orderBy(asc(photos.id)),
+    members: await db.select().from(tripMembers).orderBy(asc(tripMembers.id)),
+  }
+}
+
+describe('the trip page for someone who isn\'t signed in', () => {
+  it('carries no names and no authors in its data', async () => {
+    const data = await tripData(null, shown.slug)
+
+    expect(data.members).toEqual([])
+    expect(data.entries.map(entry => entry.by)).toEqual([null, null])
+    expect(data.photos.map(photo => photo.by)).toEqual([null, null])
+
+    // Not a name, an address or so much as an id of who added what, anywhere in what the page gets
+    const sent = JSON.stringify(data)
+    for (const person of [sam, kim])
+      expect(sent).not.toContain(person.email)
+    expect(sent).not.toContain('Sam')
+    expect(sent).not.toContain('Kim')
+    expect(sent).not.toContain('addedBy')
+  })
+
+  it('won\'t show a private trip, whoever is on it', async () => {
+    expect(await opens(null, tripLoad as Action, { slug: hidden.slug })).toBe(404)
+  })
+})
+
+describe('the trip page for a signed-in reader', () => {
+  it('names who was there and whose entries and photos aren\'t mine', async () => {
+    const data = await tripData(lee, shown.slug)
+
+    expect(data.members).toEqual([
+      { name: 'Sam', kind: 'editor' },
+      { name: 'Kim', kind: 'companion' },
+    ])
+    expect(data.entries.map(entry => [entry.id, entry.by])).toEqual([
+      [mineEntry, null],
+      [
+        samEntry,
+        { name: 'Sam' },
+      ],
+    ])
+    expect(data.photos.map(photo => [photo.id, photo.by])).toEqual([
+      [minePhoto, null],
+      [
+        samPhoto,
+        { name: 'Sam' },
+      ],
+    ])
+    expect(data.owner).toBe(false)
+    expect(data.contributes).toBe(false)
+    expect(data.entries.every(entry => entry.body === null && !entry.editable)).toBe(true)
+  })
+
+  it('opens a private trip to whoever was on it, and to nobody else of mine', async () => {
+    expect(await opens(kim, tripLoad as Action, { slug: hidden.slug })).toBe('ok')
+    expect(await opens(sam, tripLoad as Action, { slug: hidden.slug })).toBe('ok')
+    expect(await opens(lee, tripLoad as Action, { slug: hidden.slug })).toBe(404)
+    expect(await opens(guestOfB, tripLoad as Action, { slug: hidden.slug })).toBe(404)
+  })
+})
+
+describe('the trip page for an editor', () => {
+  it('hands over the tools for what they may change and no more', async () => {
+    const data = await tripData(sam, shown.slug)
+
+    expect(data.owner).toBe(false)
+    expect(data.contributes).toBe(true)
+    expect(data.entries.map(entry => [entry.id, entry.editable, entry.body !== null])).toEqual([
+      [mineEntry, false, false],
+      [samEntry, true, true],
+    ])
+    expect(data.photos.map(photo => [photo.id, photo.editable])).toEqual([
+      [minePhoto, false],
+      [samPhoto, true],
+    ])
+  })
+
+  it('takes their entries and stops, and turns the trip\'s settings and my things away', async () => {
+    const before = await rows()
+    const params = { slug: shown.slug }
+
+    expect(await post(sam, tripActions.saveTrip as Action, params, { title: 'Mine now', startDate: '2026-04-01', visibility: 'private' })).toBe(403)
+    expect(await post(sam, tripActions.updateEntry as Action, params, { id: mineEntry, date: '2026-04-02', body: 'Rewritten' })).toBe(404)
+    expect(await post(sam, tripActions.deleteEntry as Action, params, { id: mineEntry })).toBe('ok')
+    expect(await post(sam, tripActions.updatePhoto as Action, params, { id: minePhoto, caption: 'Mine now' })).toBe(404)
+    expect(await post(sam, tripActions.photoVisibility as Action, params, { id: minePhoto, visibility: 'private' })).toBe(404)
+    expect(await post(sam, tripActions.deletePhoto as Action, params, { id: minePhoto })).toBe(404)
+
+    // Nothing above went through, the delete of my entry included
+    expect(await rows()).toEqual(before)
+
+    expect(await post(sam, tripActions.addStop as Action, params, { name: 'Sintra', lat: 38.8, lng: -9.39 })).toBe('ok')
+    expect(await post(sam, tripActions.addEntry as Action, params, { date: '2026-04-04', body: 'Again on the road' })).toBe('ok')
+    expect(await post(sam, tripActions.updateEntry as Action, params, { id: samEntry, date: '2026-04-03', body: 'Sam rewrote this' })).toBe('ok')
+    expect(await post(sam, tripActions.updatePhoto as Action, params, { id: samPhoto, caption: 'Sam\'s' })).toBe('ok')
+
+    const [entry] = await db.select().from(journalEntries).where(eq(journalEntries.id, samEntry))
+    expect(entry.body).toBe('Sam rewrote this')
+  })
+
+  it('turns a companion\'s every form away', async () => {
+    const before = await rows()
+    const params = { slug: shown.slug }
+
+    expect(await post(kim, tripActions.addStop as Action, params, { name: 'Planted', lat: 1, lng: 1 })).toBe(403)
+    expect(await post(kim, tripActions.addEntry as Action, params, { date: '2026-04-04', body: 'Planted' })).toBe(403)
+    expect(await post(kim, tripActions.updateEntry as Action, params, { id: samEntry, date: '2026-04-03', body: 'Planted' })).toBe(403)
+    expect(await post(kim, tripActions.deletePhoto as Action, params, { id: samPhoto })).toBe(403)
+
+    expect(await rows()).toEqual(before)
+  })
+})
+
+describe('managing who was there', () => {
+  it('is the owner\'s, in the admin, from the owner\'s own guests', async () => {
+    const params = {
+      id: String(hidden.id),
+    }
+    const before = await rows()
+
+    expect(await post(a, adminTripActions.setMember as Action, params, { userId: guestOfB.id, kind: 'companion' })).toBe(404)
+    expect(await post(a, adminTripActions.setMember as Action, params, { userId: b.id, kind: 'companion' })).toBe(404)
+    expect(await post(a, adminTripActions.setMember as Action, params, { userId: lee.id, kind: 'boss' })).toBe(404)
+    expect(await post(a, adminTripActions.removeMember as Action, params, { userId: lee.id })).toBe(404)
+    expect(await rows()).toEqual(before)
+
+    // The admin turns anyone else away whole, before an action ever runs
+    expect(await post(sam, adminTripActions.setMember as Action, params, { userId: lee.id, kind: 'editor' })).toBe(404)
+
+    const data = await (adminTripLoad as Action)(event(a, params) as never) as AdminTripData
+    expect(data.members.map(member => [member.id, member.kind])).toEqual([
+      [sam.id, 'editor'],
+      [kim.id, 'companion'],
+    ])
+    expect(data.taggable.map(guest => guest.id)).toEqual([lee.id])
+
+    expect(await post(a, adminTripActions.setMember as Action, params, { userId: lee.id, kind: 'companion' })).toBe('ok')
+    expect(await opens(lee, tripLoad as Action, { slug: hidden.slug })).toBe('ok')
+
+    expect(await post(a, adminTripActions.removeMember as Action, params, { userId: lee.id })).toBe('ok')
+    expect(await opens(lee, tripLoad as Action, { slug: hidden.slug })).toBe(404)
+  })
+})
+
+describe('/me', () => {
+  it('lists the trips I\'m on and takes me off one', async () => {
+    const listed = async () => (await (meLoad as Action)(event(kim, {}) as never) as MeData).tagged.map(trip => trip.id)
+
+    expect(await listed()).toEqual([hidden.id, shown.id])
+
+    // Another trip's id takes me off nothing
+    expect(await post(kim, meActions.leave as Action, {}, { tripId: 999999 })).toBe('ok')
+    expect(await listed()).toEqual([hidden.id, shown.id])
+
+    expect(await post(kim, meActions.leave as Action, {}, { tripId: hidden.id })).toBe('ok')
+    expect(await listed()).toEqual([shown.id])
+    expect(await opens(kim, tripLoad as Action, { slug: hidden.slug })).toBe(404)
+  })
+})
+
+describe('an editor\'s entry on my page', () => {
+  it('goes out with its HTML as text, where mine goes out as written', async () => {
+    const theirs = (await addJournalEntry(db, sam, shown.id, { date: '2026-04-05', body: '<script>alert(1)</script>' }))!
+    const own = (await addJournalEntry(db, a, shown.id, { date: '2026-04-06', body: '<b>mine</b>' }))!
+    const { entries } = await tripData(a, shown.slug)
+
+    expect(entries.find(entry => entry.id === theirs.id)?.html).not.toContain('<script')
+    expect(entries.find(entry => entry.id === own.id)?.html).toContain('<b>mine</b>')
+  })
+})

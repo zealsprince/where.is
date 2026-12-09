@@ -14,7 +14,7 @@
   import { INK_NAMES, isMode, MODES, STAMP_SHAPES, tripLook } from '#lib/look.ts'
   import { stopNumbers } from '#lib/map/bounds.ts'
   import { photoUrl } from '#lib/photos.ts'
-  import { PHOTO_VISIBILITIES, VISIBILITIES } from '#lib/visibility.ts'
+  import { MEMBER_KINDS, PHOTO_VISIBILITIES, VISIBILITIES } from '#lib/visibility.ts'
 
   type Leg = PageProps['data']['legs'][number]
   type Place = PageProps['data']['home']['from']
@@ -78,6 +78,13 @@
   const entryLabel = (entry: { date: string, title: string | null }) => entry.title
     ? `${formatDate(entry.date)}: ${entry.title}`
     : formatDate(entry.date)
+
+  // On the button and not the form: enhance sends the form whatever a submit listener says
+  function confirmRemoveMember(event: MouseEvent, who: string) {
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard taking someone off
+    if (!confirm(t('admin.trips.members.confirmRemove', { who })))
+      event.preventDefault()
+  }
 
   function confirmDelete(event: SubmitEvent) {
     // eslint-disable-next-line no-alert -- a native prompt is enough to guard the cascade
@@ -509,6 +516,76 @@
     </div>
   {/if}
 
+  <section id="members">
+    <h2>{t('admin.trips.members.title')}</h2>
+    <p class="aside">{t('admin.trips.members.hint')}</p>
+
+    {#snippet kindSelect(selected: string)}
+      <label>
+        {t('admin.trips.members.kind')}
+        <select name="kind">
+          {#each MEMBER_KINDS as kind (kind)}
+            <option value={kind} selected={kind === selected}>{t(`admin.trips.members.kinds.${kind}`)}</option>
+          {/each}
+        </select>
+      </label>
+    {/snippet}
+
+    {#if data.members.length}
+      <ul class="ledger members">
+        {#each data.members as member (member.id)}
+          {@const scope = `member-${member.id}`}
+          {@const who = member.name ?? member.email}
+          <li style:--tools={2}>
+            <strong>{who}</strong>{#if member.name}, {member.email}{/if}
+            <br />{t(`admin.trips.members.kinds.${member.kind}`)}
+            {@render status(scope)}
+
+            <form method="POST" action="?/removeMember" class="card-tool" use:enhance>
+              <input type="hidden" name="userId" value={member.id} />
+              <button type="submit" class="glyph-button danger" onclick={event => confirmRemoveMember(event, who)} title={t('admin.trips.members.remove', { who })} aria-label={t('admin.trips.members.remove', { who })}>
+                <ToolGlyph tool="remove" />
+              </button>
+            </form>
+            <details class="card-panel">
+              <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.trips.members.change', { who })} aria-label={t('admin.trips.members.change', { who })}>
+                <ToolGlyph tool="edit" />
+              </summary>
+              <form method="POST" action="?/setMember" class="member-form" use:enhance={closeOnSave}>
+                <input type="hidden" name="userId" value={member.id} />
+                <input type="hidden" name="change" value="on" />
+                {@render kindSelect(member.kind)}
+                <button type="submit">{t('admin.trips.save')}</button>
+              </form>
+            </details>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p>{t('admin.trips.members.none')}</p>
+    {/if}
+
+    {#if data.taggable.length}
+      <form method="POST" action="?/setMember" class="member-form" use:enhance={closeOnSave}>
+        <label class="grow">
+          {t('admin.trips.members.guest')}
+          <select name="userId" required>
+            {#each data.taggable as guest (guest.id)}
+              <option value={guest.id}>{guest.name
+                ? `${guest.name}, ${guest.email}`
+                : guest.email}</option>
+            {/each}
+          </select>
+        </label>
+        {@render kindSelect('companion')}
+        <button type="submit">{t('admin.trips.members.add')}</button>
+      </form>
+      {@render status('newMember')}
+    {:else if data.members.length}
+      <p class="aside">{t('admin.trips.members.noGuests')}</p>
+    {/if}
+  </section>
+
   <section>
     <h2>{t('admin.trips.itinerary')}</h2>
 
@@ -674,6 +751,22 @@
     > :global(.trip-stamp) {
       flex: none;
       margin-inline: auto 0.5rem;
+    }
+  }
+
+  .member-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: end;
+
+    label {
+      display: grid;
+      gap: 0.25rem;
+    }
+
+    .grow {
+      flex: 1 1 14rem;
     }
   }
 
@@ -996,7 +1089,7 @@
     }
   }
 
-  .danger {
+  .danger:not(.glyph-button) {
     margin-inline-start: auto;
     border-color: var(--stamp);
     color: var(--stamp);

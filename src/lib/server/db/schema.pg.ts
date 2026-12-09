@@ -2,7 +2,7 @@ import type { PhotoExif } from '../../exif.ts'
 import { sql } from 'drizzle-orm'
 import { boolean, doublePrecision, index, integer, json, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core'
 import { INK_NAMES, MODES, STAMP_SHAPES } from '../../look.ts'
-import { PHOTO_VISIBILITIES, VISIBILITIES } from '../../visibility.ts'
+import { MEMBER_KINDS, PHOTO_VISIBILITIES, VISIBILITIES } from '../../visibility.ts'
 
 // The Postgres copy of schema.sqlite.ts, table for table and column for column. The notes on what each column means
 // live there. schema.test.ts fails when the two drift apart
@@ -129,6 +129,7 @@ export const journalEntries = pgTable('journal_entries', {
   date: text().notNull(),
   title: text(),
   body: text().notNull(),
+  addedBy: integer().references(() => users.id, { onDelete: 'set null' }),
   createdAt: text().notNull().default(now),
   updatedAt: text().notNull().default(now),
 }, table => [
@@ -150,6 +151,7 @@ export const photos = pgTable('photos', {
   visibility: text({
     enum: PHOTO_VISIBILITIES,
   }),
+  addedBy: integer().references(() => users.id, { onDelete: 'set null' }),
   createdAt: text().notNull().default(now),
 }, table => [
   index('photos_trip_position_idx').on(table.tripId, table.position),
@@ -195,6 +197,19 @@ export const guests = pgTable('guests', {
 }, table => [
   uniqueIndex('guests_owner_guest_idx').on(table.ownerId, table.guestId),
   index('guests_guest_idx').on(table.guestId),
+])
+
+export const tripMembers = pgTable('trip_members', {
+  id: id(),
+  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
+  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
+  kind: text({
+    enum: MEMBER_KINDS,
+  }).notNull().default('companion'),
+  createdAt: text().notNull().default(now),
+}, table => [
+  uniqueIndex('trip_members_trip_user_idx').on(table.tripId, table.userId),
+  index('trip_members_user_idx').on(table.userId),
 ])
 
 export const sessions = pgTable('sessions', {
@@ -288,6 +303,7 @@ export const notifications = pgTable('notifications', {
       'journal',
       'photos',
       'destination',
+      'tagged',
     ],
   }).notNull(),
   tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),

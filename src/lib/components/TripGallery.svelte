@@ -15,6 +15,8 @@
     height: number
     entryId: number | null
     visibility?: string | null
+    // False for a photo someone else put up, which the tools leave alone
+    editable?: boolean
   }
 
   interface Props {
@@ -139,7 +141,7 @@
       {#if photo.caption}
         <figcaption>{photo.caption}</figcaption>
       {/if}
-      {#if owner}
+      {#if owner && photo.editable !== false}
         <!-- A disc in the corner for who sees it, opening onto the three choices. Saves as soon as one's picked -->
         <form method="POST" action="?/photoVisibility" class="seen" use:enhance={() => async ({ update }) => update({ reset: false })}>
           <input type="hidden" name="id" value={photo.id} />

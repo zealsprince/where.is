@@ -5,6 +5,7 @@ import { countryTally } from '#lib/passport.ts'
 import { signedIn } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { alias, destinations, stops, subscriptions, trips } from '#lib/server/db/schema.ts'
+import { leaveTrip, tripsOn } from '#lib/server/members.ts'
 import { destinationsReadableBy, isSiteOwner, tripsReadableBy } from '#lib/server/policy.ts'
 import { follow, followsEverything, unfollow, unfollowDestination } from '#lib/server/subscriptions.ts'
 
@@ -67,6 +68,8 @@ export const load: PageServerLoad = async ({ locals }) => {
     stamps: countryTally(visited),
     tripCount: visible.length,
     followsEverything: await followsEverything(db, user.id),
+    // The trips someone put me on, which I can take myself off
+    tagged: await tripsOn(db, user),
     followed: subscribed.flatMap(({ trip }) => trip
       ? [trip]
       : []),
@@ -90,6 +93,12 @@ export const actions: Actions = {
     const tripId = Number((await request.formData()).get('tripId'))
     if (Number.isInteger(tripId))
       await unfollow(db, user.id, tripId)
+  },
+  leave: async ({ request, locals }) => {
+    const user = signedIn(locals)
+    const tripId = Number((await request.formData()).get('tripId'))
+    if (Number.isInteger(tripId))
+      await leaveTrip(db, user, tripId)
   },
   unfollowSomeday: async ({ request, locals }) => {
     const user = signedIn(locals)

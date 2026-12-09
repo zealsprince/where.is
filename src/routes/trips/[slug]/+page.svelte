@@ -35,7 +35,8 @@
   import { VISIBILITIES } from '#lib/visibility.ts'
 
   const { data, form }: PageProps = $props()
-  const { t, formatDate, formatDateRange } = useI18n()
+  const i18n = useI18n()
+  const { t, formatDate, formatDateRange } = i18n
 
   // Editing in place, mine alone: the header, or one stop or entry at a time
   let editingTrip = $state(false)
@@ -222,6 +223,13 @@
   const photosOf = (entryId: number) => byEntry.get(entryId) ?? []
 
   const placed = $derived(placeEntries(data.entries, data.stops))
+
+  // Who was on the trip besides me, named only to signed-in readers. Someone with no name on file is just a guest
+  const withNames = $derived(new Intl.ListFormat(i18n.locale, { type: 'conjunction' })
+    .format(data.members.map(member => member.name ?? t('trip.someone'))))
+
+  // An entry only takes photos I may move, which for an editor is the ones they put up
+  const pickable = $derived(data.photos.filter(photo => photo.editable))
 
   type DayTrip = NonNullable<typeof data.dayTrips[number]>[number]
 
@@ -445,8 +453,14 @@
       {#if data.trip.summary}
         <p class="summary">{data.trip.summary}</p>
       {/if}
+      {#if data.members.length}
+        <p class="with">{t('trip.with', { names: withNames })}</p>
+      {/if}
       {#if data.owner}
         <button type="button" class="edit-toggle" onclick={() => editingTrip = true}>{t('trip.edit')}</button>
+        <a class="edit-toggle" href="{resolve('/admin/trips/[id]', {
+          id: String(data.trip.id),
+        })}#members">{t('trip.whoWasThere')}</a>
       {/if}
     {/if}
     {#snippet address()}
@@ -604,12 +618,12 @@
       {t('admin.trips.fields.body')}
       <textarea name="body" rows="6" required>{values.body ?? ''}</textarea>
     </label>
-    {#if data.photos.length}
+    {#if pickable.length}
       <!-- A photo already with another entry is dimmed, ticking it here moves it over -->
       <fieldset class="picker">
         <legend>{t('trip.entryPhotos')}</legend>
         <input type="hidden" name="photos" value="on" />
-        {#each data.photos as photo (photo.id)}
+        {#each pickable as photo (photo.id)}
           <label class:taken={photo.entryId !== null && photo.entryId !== values.id}>
             <input type="checkbox" name="photoIds" value={photo.id} checked={values.id !== undefined && photo.entryId === values.id} />
             <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" />
@@ -685,7 +699,7 @@
             </form>
           {:else}
           <Postcard>
-            {#if data.owner}
+            {#if entry.editable}
               <button type="button" class="edit-toggle entry-edit" onclick={() => editingEntry = entry.id}>{t('trip.edit')}</button>
             {/if}
             <h3>
@@ -696,9 +710,12 @@
               {/if}
             </h3>
             <div class="body">
-              <!-- eslint-disable-next-line svelte/no-at-html-tags -- owner-authored markdown rendered in the load -->
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- markdown rendered in the load, raw only when it's the owner's -->
               {@html entry.html}
             </div>
+            {#if entry.by}
+              <p class="by">{t('trip.addedBy', { name: entry.by.name ?? t('trip.someone') })}</p>
+            {/if}
             {#snippet address()}
               {@const pictures = photosOf(entry.id)}
               {#if pictures.length}
@@ -834,7 +851,7 @@
                         {stop.name}
                       {/if}{#if stop.country && stop.country !== onlyCountry}, {stop.country}<Flag country={stop.country} />{/if}
                     </h3>
-                    {#if data.owner}
+                    {#if data.contributes}
                       {@const wayIn = stretchInto(index)}
                       <div class="tools" class:held={openStretch === wayIn.key}>
                         <button type="button" class="glyph-button" title={t('trip.edit')} aria-label={t('trip.edit')} onclick={() => editingStop = stop.id}>
@@ -884,12 +901,12 @@
                 </div>
               {/if}
 
-              {#if data.owner && openStretch === stretchInto(index).key}
+              {#if data.contributes && openStretch === stretchInto(index).key}
                 {@render stretchPanel(stretchInto(index))}
               {/if}
 
               {@render entryCards(placed.byStop.get(stop.id) ?? [], data.dayTrips[stop.id] ?? [])}
-              {#if data.owner}
+              {#if data.contributes}
                 {@render addEntry(stop.id, stop.arriveOn ?? data.trip.startDate, t('trip.addEntryHere'))}
                 {@render addPhotos(stop.id)}
               {/if}
@@ -908,7 +925,7 @@
       </div>
     {/if}
 
-    {#if data.owner}
+    {#if data.contributes}
       <div class="adds">
         {#if addingStop}
           <form method="POST" action="?/addStop" class="edit adding" use:enhance={closeOnSave(() => addingStop = false)}>
@@ -939,9 +956,9 @@
   </section>
 
   {#if data.photos.length}
-    <TripGallery photos={data.photos} entries={data.entries} owner={data.owner} color={look.color} onview={(event, index, order) => view(event, index, null, order)} />
+    <TripGallery photos={data.photos} entries={data.entries} owner={data.contributes} color={look.color} onview={(event, index, order) => view(event, index, null, order)} />
 
-    <PhotoViewer photos={viewerPhotos} bind:index={viewing} owner={data.owner} stops={data.stops} entries={data.entries} />
+    <PhotoViewer photos={viewerPhotos} bind:index={viewing} owner={data.contributes} stops={data.stops} entries={data.entries} />
   {/if}
 </main>
 
@@ -970,6 +987,18 @@
   .summary {
     color: var(--ink-soft);
     font-size: 1.1rem;
+  }
+
+  // Who else was there, and on an entry whose it is when it isn't mine
+  .with,
+  .by {
+    color: var(--sepia);
+    font-family: var(--font-type);
+    font-size: 0.85rem;
+  }
+
+  .by {
+    margin: 0.75rem 0 0;
   }
 
   .follow {
@@ -1319,6 +1348,11 @@
     font-family: var(--font-type);
     font-size: 0.75rem;
     cursor: pointer;
+  }
+
+  a.edit-toggle {
+    margin-inline-start: 0.35rem;
+    text-decoration: none;
   }
 
   .entry-edit {

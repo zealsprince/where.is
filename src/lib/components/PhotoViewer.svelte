@@ -20,6 +20,10 @@
     stopId?: number | null
     entryId?: number | null
     visibility?: string | null
+    // False for a photo someone else put up, which stays read-only
+    editable?: boolean
+    // Who put it up when it wasn't the trip's owner. A null name is someone with none on file
+    by?: { name: string | null } | null
   }
 
   interface Props {
@@ -85,6 +89,7 @@
     ? [
         photo.stopName,
         photo.takenAt && formatDate(photo.takenAt),
+        photo.by && t('viewer.by', { name: photo.by.name ?? t('trip.someone') }),
       ].filter(Boolean).join(', ')
     : '')
 
@@ -424,7 +429,7 @@
               {#if details}
                 <p class="where">{details}</p>
               {/if}
-              {#if owner}
+              {#if owner && shot.editable !== false}
                 <form method="POST" action="?/updatePhoto" use:enhance={save}>
                   <input type="hidden" name="id" value={shot.id} />
                   <label>

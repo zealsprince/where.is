@@ -6,7 +6,7 @@ import { and, asc, eq } from 'drizzle-orm'
 import { VISIBILITIES } from '#lib/visibility.ts'
 import { destinations, trips } from './db/schema.ts'
 import { destinationsEditableBy, destinationsReadableBy } from './policy.ts'
-import { coordinate, editableTrip, optional, required, ValidationError } from './trips.ts'
+import { coordinate, optional, ownTrip, required, ValidationError } from './trips.ts'
 
 export interface DestinationInput {
   name: Field
@@ -92,7 +92,7 @@ export async function visibleDestinations(db: Db, viewer: Viewer): Promise<Desti
 // Both the place and the trip have to be the actor's. A trip that isn't reads the same as one that isn't there
 export async function planDestination(db: Db, actor: Actor, id: number, tripId: number): Promise<Destination | undefined> {
   return db.transaction(async (tx) => {
-    if (!await editableTrip(tx, actor, tripId))
+    if (!await ownTrip(tx, actor, tripId))
       throw new ValidationError('errors.tripNotFound')
 
     const [row] = await tx.update(destinations)

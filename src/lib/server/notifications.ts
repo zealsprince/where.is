@@ -28,7 +28,7 @@ export interface EnqueueInput {
 const everything = () => and(isNull(subscriptions.tripId), isNull(subscriptions.destinationId))
 
 // Only the followers who may read the trip, and never its own owner
-async function mayRead(db: Pick<Db, 'select'>, users: User[], trip: Pick<Trip, 'ownerId' | 'visibility'>) {
+async function mayRead(db: Pick<Db, 'select'>, users: User[], trip: Pick<Trip, 'id' | 'ownerId' | 'visibility'>) {
   const allowed: User[] = []
   for (const user of users) {
     if (user.id !== trip.ownerId && await canReadTrip(db, user, trip))
@@ -38,7 +38,7 @@ async function mayRead(db: Pick<Db, 'select'>, users: User[], trip: Pick<Trip, '
 }
 
 export async function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId: number): Promise<User[]> {
-  const [trip] = await db.select({ ownerId: trips.ownerId, visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
+  const [trip] = await db.select({ id: trips.id, ownerId: trips.ownerId, visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
   if (!trip)
     return []
 
@@ -57,7 +57,7 @@ const pending = () => and(isNull(notifications.sentAt), lt(notifications.attempt
 
 // Everyone following everything hears about the trip itself, so a destination row would only say it twice
 export async function destinationRecipientsFor(db: Pick<Db, 'select'>, destinationId: number, tripId: number): Promise<User[]> {
-  const [trip] = await db.select({ ownerId: trips.ownerId, visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
+  const [trip] = await db.select({ id: trips.id, ownerId: trips.ownerId, visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
   if (!trip)
     return []
 
@@ -145,10 +145,11 @@ interface Item {
 }
 
 const KIND_ORDER: Record<Notification['kind'], number> = {
-  destination: 0,
-  trip: 1,
-  journal: 2,
-  photos: 3,
+  tagged: 0,
+  destination: 1,
+  trip: 2,
+  journal: 3,
+  photos: 4,
 }
 
 function digest(user: User, items: Item[], unsubscribeUrl: string): Email {
@@ -169,6 +170,11 @@ function digest(user: User, items: Item[], unsubscribeUrl: string): Email {
         if (row.kind === 'trip') {
           return {
             text: t('email.digest.trip', { title: trip.title }),
+          }
+        }
+        if (row.kind === 'tagged') {
+          return {
+            text: t('email.digest.tagged'),
           }
         }
         if (row.kind === 'journal') {

@@ -5,6 +5,9 @@ import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { createSession } from '#lib/server/auth/sessions.ts'
 import { db } from '#lib/server/db/index.ts'
 import { users } from '#lib/server/db/schema.ts'
+import { testGuest } from '#lib/server/db/testing.ts'
+import { setMember } from '#lib/server/members.ts'
+import { createTrip } from '#lib/server/trips.ts'
 import { handle } from './hooks.server.ts'
 
 vi.mock('#lib/server/db/index.ts', async () => (await import('#lib/server/db/testing.ts')).testDbModule())
@@ -72,6 +75,8 @@ describe('the API gate', () => {
 function pageEvent(route: string, cookies: Record<string, string>, method = 'GET') {
   return {
     request: new Request(`http://where.example${route}`, { method }),
+    url: new URL(`http://where.example${route}`),
+    params: {},
     route: { id: route },
     cookies: {
       get: (name: string) => cookies[name],
@@ -115,6 +120,47 @@ describe('the size of a form', () => {
 
       expect(resolve).toHaveBeenCalledOnce()
     }
+  })
+
+  it('lets an editor send a photo upload to the trip they edit, and nothing else that size', async () => {
+    const theirs = await createTrip(db, owner, { title: 'Together', startDate: '2026-05-01', visibility: 'private' })
+    const other = await createTrip(db, owner, { title: 'Alone', startDate: '2026-06-01', visibility: 'private' })
+    const editor = await testGuest(db, owner.id, 'editor@example.com')
+    const companion = await testGuest(db, owner.id, 'companion@example.com')
+    await setMember(db, owner, theirs.id, editor.id, 'editor')
+    await setMember(db, owner, theirs.id, companion.id, 'companion')
+    const sessions = new Map([
+      [editor.id, await createSession(db, editor.id)],
+      [companion.id, await createSession(db, companion.id)],
+    ])
+
+    const upload = async (user: { id: number }, slug: string, action = '/addPhotos') => {
+      const url = `http://where.example/trips/${slug}?${action}`
+      return call({
+        request: new Request(url, {
+          method: 'POST',
+          headers: {
+            'content-length': String(10 * 1024 * 1024),
+          },
+        }),
+        url: new URL(url),
+        params: { slug },
+        route: { id: '/trips/[slug]' },
+        cookies: {
+          get: (name: string) => name === 'session'
+            ? sessions.get(user.id)
+            : undefined,
+          set: vi.fn(),
+          delete: vi.fn(),
+        },
+        locals: {},
+      } as unknown as RequestEvent)
+    }
+
+    expect((await upload(editor, theirs.slug)).resolve).toHaveBeenCalledOnce()
+    await expect(upload(editor, theirs.slug, '/addEntry')).rejects.toMatchObject({ status: 413 })
+    await expect(upload(editor, other.slug)).rejects.toMatchObject({ status: 413 })
+    await expect(upload(companion, theirs.slug)).rejects.toMatchObject({ status: 413 })
   })
 
   it('sends every page out with framing switched off', async () => {

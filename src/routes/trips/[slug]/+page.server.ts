@@ -3,7 +3,7 @@ import type { Trip } from '#lib/server/db/schema.ts'
 import type { Viewer } from '#lib/server/policy.ts'
 import type { Actions, PageServerLoad } from './$types'
 import { error, fail } from '@sveltejs/kit'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
 import { PHOTO_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
@@ -11,13 +11,14 @@ import { signedIn } from '#lib/server/auth/guard.ts'
 import { addJournalEntryCommand, addPhotosCommand, addStopCommand, setStretchCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip, stopInTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
-import { journalEntries, photos, stops, trips } from '#lib/server/db/schema.ts'
+import { journalEntries, photos, stops, trips, users } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 import { listHomes, namedHome, placedHome } from '#lib/server/homes.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
-import { assignEntryPhotos, deletePhoto, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
-import { canEditTrip, canSeeHomesOf, tripsReadableBy } from '#lib/server/policy.ts'
+import { namesOn } from '#lib/server/members.ts'
+import { assignEntryPhotos, deletePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
+import { canContributeTo, canEditAdditions, canEditTrip, canSeeHomesOf, canSeeNames, tripsReadableBy } from '#lib/server/policy.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
@@ -51,13 +52,22 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     title: journalEntries.title,
     body: journalEntries.body,
     stopId: journalEntries.stopId,
+    addedBy: journalEntries.addedBy,
   })
     .from(journalEntries)
     .where(eq(journalEntries.tripId, trip.id))
     .orderBy(asc(journalEntries.date), asc(journalEntries.id))
 
-  // Everything that's only for whoever may edit the trip hangs off this
+  // The trip's own settings are its owner's. Adding to it is for them and its editors, and changing an entry or photo
+  // is for whoever the policy says of each one
   const owner = await canEditTrip(db, locals.user, trip)
+  const contributes = await canContributeTo(db, locals.user, trip)
+  const editable = await canEditAdditions(db, locals.user, trip)
+  const shots = await photosForTrip(db, trip.id, locals.user)
+  const by = await addedBy(locals.user, trip, [
+    ...entries,
+    ...shots,
+  ])
 
   // The legs out from home and back say where home is
   const seesHome = await canSeeHomesOf(db, locals.user, trip.ownerId)
@@ -76,27 +86,36 @@ export const load: PageServerLoad = async ({ params, locals }) => {
       ? currentStop(itinerary, day)?.id ?? null
       : null,
     dayTrips: await dayTripsForTrip(db, trip.id),
-    // The Markdown itself only goes to me, for editing in place
-    entries: entries.map(({ body, ...entry }) => ({
+    // The Markdown itself only goes to whoever may edit the entry in place
+    entries: entries.map(({ body, addedBy, ...entry }) => ({
       ...entry,
-      html: renderMarkdown(body),
-      body: owner
+      // Someone else's Markdown is shown to me signed in on my own page, so only mine goes out as raw HTML
+      html: renderMarkdown(body, { trusted: addedBy === null || addedBy === trip.ownerId }),
+      body: editable({ addedBy })
         ? body
         : null,
+      editable: editable({ addedBy }),
+      by: by(addedBy),
     })),
     owner,
-    photos: await photosForTrip(db, trip.id, locals.user),
+    contributes,
+    members: (await namesOn(db, locals.user, trip.id)).map(({ name, kind }) => ({ name, kind })),
+    photos: shots.map(({ addedBy, ...photo }) => ({
+      ...photo,
+      editable: editable({ addedBy }),
+      by: by(addedBy),
+    })),
     now: now.toISOString(),
     follow: await followFor(locals.user, trip),
     legs: legs
       .filter(leg => seesHome || leg.segment === 'arrive')
       .map(drawableLeg),
-    // Every leg in full, names and labels and all, only for me to edit
-    legRows: owner
+    // Every leg in full, names and labels and all, only for whoever edits them
+    legRows: contributes
       ? legs
       : [],
     // Where the way out starts and the way home ends when I haven't said otherwise
-    homeEnds: owner
+    homeEnds: contributes
       ? await homeEnds(trip)
       : null,
     // Where it left from and came back to, for the dashed legs. Home only ever goes to signed-in readers
@@ -104,6 +123,24 @@ export const load: PageServerLoad = async ({ params, locals }) => {
       ? await tripHome(trip, day)
       : null,
   }
+}
+
+// Whose an entry or photo is, when it isn't the trip's owner's. A name, so only for a signed-in reader, and nobody else
+// gets so much as the id
+async function addedBy(viewer: Viewer, trip: Pick<Trip, 'ownerId'>, rows: { addedBy: number | null }[]) {
+  const ids = [
+    ...new Set(rows.flatMap(row => row.addedBy !== null && row.addedBy !== trip.ownerId
+      ? [row.addedBy]
+      : [])),
+  ]
+  if (!canSeeNames(viewer) || !ids.length)
+    return () => null
+
+  const names = new Map((await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, ids)))
+    .map(user => [user.id, user.name]))
+  return (id: number | null) => id !== null && names.has(id)
+    ? { name: names.get(id) ?? null }
+    : null
 }
 
 async function homeEnds(trip: { ownerId: number, startDate: string, endDate: string | null }) {
@@ -126,17 +163,29 @@ async function tripHome(trip: { id: number, ownerId: number, startDate: string, 
   }
 }
 
-// Editing on the page is for whoever the policy lets edit the trip. A reader who can see it but not change it gets a
-// 403, whatever they post. One who can't see it gets the same 404 as for a trip that isn't there
-async function ownedTrip(params: { slug: string }, locals: App.Locals) {
+// Editing on the page is for whoever the policy lets add to the trip, and the trip's own settings for whoever it lets
+// edit those. A reader who can see it but not change it gets a 403, whatever they post. One who can't see it gets the
+// same 404 as for a trip that isn't there
+async function writableTrip(params: { slug: string }, locals: App.Locals, may: (on: typeof db, user: Viewer, trip: Trip) => Promise<boolean> = canContributeTo) {
   const trip = await visibleTrip(params.slug, locals.user, locals.locale)
-  if (!locals.user || !await canEditTrip(db, locals.user, trip))
+  if (!locals.user || !await may(db, locals.user, trip))
     error(403, createT(locals.locale)('errors.forbidden'))
   return { trip, user: locals.user }
 }
 
-async function ownEntry(tripId: number, id: number) {
-  return (await db.select().from(journalEntries).where(and(eq(journalEntries.id, id), eq(journalEntries.tripId, tripId))))[0]
+// An entry or photo of this trip that the actor may change. Someone else's on it reads the same as one that isn't there
+async function changeable<Row extends { addedBy: number | null }>(trip: Trip, user: Viewer, row: Row | undefined) {
+  return row && (await canEditAdditions(db, user, trip))(row)
+    ? row
+    : undefined
+}
+
+async function ownEntry(trip: Trip, user: Viewer, id: number) {
+  return changeable(trip, user, (await db.select().from(journalEntries).where(and(eq(journalEntries.id, id), eq(journalEntries.tripId, trip.id))))[0])
+}
+
+async function ownPhoto(trip: Trip, user: Viewer, id: number) {
+  return changeable(trip, user, (await db.select().from(photos).where(and(eq(photos.id, id), eq(photos.tripId, trip.id))))[0])
 }
 
 const TRIP_EDITS = [
@@ -159,7 +208,7 @@ function pickedPhotos(form: FormData) {
 export const actions: Actions = {
   // A save replaces every field, so what the page doesn't edit goes back as it is
   saveTrip: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals, canEditTrip)
     const values = fields(await request.formData(), TRIP_EDITS)
     const saved = await attempt(locals.locale, 'trip', values, () => updateTripCommand(db, user, trip.id, {
       ...values,
@@ -171,7 +220,7 @@ export const actions: Actions = {
     return { scope: 'trip', saved: true }
   },
   addEntry: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const form = await request.formData()
     const values = fields(form, ENTRY_EDITS)
     const added = await attempt(locals.locale, 'newEntry', values, () => addJournalEntryCommand(db, user, trip.id, values))
@@ -184,9 +233,9 @@ export const actions: Actions = {
     return { scope: 'newEntry', saved: true }
   },
   updateEntry: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const form = await request.formData()
-    const entry = await ownEntry(trip.id, Number(form.get('id')))
+    const entry = await ownEntry(trip, user, Number(form.get('id')))
     const scope = `entry-${form.get('id')}`
     if (!entry) {
       return fail(404, {
@@ -206,14 +255,14 @@ export const actions: Actions = {
     return { scope, saved: true }
   },
   deleteEntry: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const form = await request.formData()
-    const entry = await ownEntry(trip.id, Number(form.get('id')))
+    const entry = await ownEntry(trip, user, Number(form.get('id')))
     if (entry)
       await deleteJournalEntry(db, user, entry.id)
   },
   addStop: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const values = fields(await request.formData(), STOP_FIELDS)
     const added = await attempt(locals.locale, 'newStop', values, () => addStopCommand(db, user, trip.id, values))
     if (!added.ok)
@@ -221,7 +270,7 @@ export const actions: Actions = {
     return { scope: 'newStop', saved: true, geocodeFailed: added.result.geocodeFailed }
   },
   updateStop: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
     const scope = `stop-${form.get('id')}`
@@ -239,7 +288,7 @@ export const actions: Actions = {
     return { scope, saved: true, geocodeFailed: updated.result.geocodeFailed }
   },
   moveStop: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
     const direction = form.get('direction')
@@ -247,7 +296,7 @@ export const actions: Actions = {
       await moveStop(db, user, id, direction)
   },
   deleteStop: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
     if (await stopInTrip(db, id, trip.id))
@@ -255,7 +304,7 @@ export const actions: Actions = {
   },
   // A stretch of travel as the route ladder left it, the places in order and a leg between each pair
   setStretch: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const form = await request.formData()
     const scope = `stretch-${form.get('stretch')}`
     const ladder = parseLadder(form.get('ladder'))
@@ -277,11 +326,11 @@ export const actions: Actions = {
   },
   // Only who can see the photo changes. updatePhoto sets every field, so the caption, stop and entry go back as they were
   photoVisibility: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
     const scope = `photo-${form.get('id')}`
-    const [photo] = await db.select().from(photos).where(and(eq(photos.id, id), eq(photos.tripId, trip.id)))
+    const photo = await ownPhoto(trip, user, id)
     if (!photo) {
       return fail(404, {
         scope,
@@ -302,11 +351,11 @@ export const actions: Actions = {
   },
   // Everything written on the back of a print in the viewer at once: caption, stop, entry and who sees it
   updatePhoto: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
     const scope = `photo-${form.get('id')}`
-    if (!await photoInTrip(db, id, trip.id)) {
+    if (!await ownPhoto(trip, user, id)) {
       return fail(404, {
         scope,
         error: createT(locals.locale)('errors.photoNotFound'),
@@ -321,7 +370,7 @@ export const actions: Actions = {
   },
   // Photos dropped straight onto the page, onto a stop and an entry when the form says which
   addPhotos: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const t = createT(locals.locale)
     const form = await request.formData()
     const files = form.getAll('photos').filter((file): file is File => file instanceof File && file.size > 0)
@@ -351,10 +400,10 @@ export const actions: Actions = {
     }
   },
   deletePhoto: async ({ request, params, locals }) => {
-    const { trip, user } = await ownedTrip(params, locals)
+    const { trip, user } = await writableTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
-    if (!await photoInTrip(db, id, trip.id) || !await deletePhoto(db, user, storage, id)) {
+    if (!await ownPhoto(trip, user, id) || !await deletePhoto(db, user, storage, id)) {
       return fail(404, {
         scope: `photo-${form.get('id')}`,
         error: createT(locals.locale)('errors.photoNotFound'),

@@ -1,8 +1,9 @@
 import type { Db } from '../db/client.ts'
 import type { Actor } from '../policy.ts'
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
-import { accessRequests, destinations, guests, invites, loginTokens, subscriptions, trips, users } from '../db/schema.ts'
-import { guestsEditableBy, invitesEditableBy, requestsEditableBy } from '../policy.ts'
+import { accessRequests, destinations, guests, invites, loginTokens, subscriptions, tripMembers, trips, users } from '../db/schema.ts'
+import { forgetTags } from '../members.ts'
+import { guestsEditableBy, invitesEditableBy, membersEditableBy, requestsEditableBy } from '../policy.ts'
 
 // Someone this actor has let in
 const guestOf = (actor: Actor) => sql`${users.id} in (select ${guests.guestId} from ${guests} where ${guestsEditableBy(actor)})`
@@ -71,9 +72,10 @@ export async function renameGuest(db: Db, actor: Actor, id: number, name: string
   return row
 }
 
-// Showing someone out takes what tied them to me: being my guest, my invite's memory of them, their request to me and
-// their follows of my things. The row itself, with its sessions, keys, follows and queued postcards, only goes when
-// nobody else has them as a guest. An owner's row never goes, the role filter sees to that
+// Showing someone out takes what tied them to me: being my guest, my invite's memory of them, their request to me,
+// the trips of mine I put them on and their follows of my things. The row itself, with its sessions, keys, follows and
+// queued postcards, only goes when nobody else has them as a guest. An owner's row never goes, the role filter sees to
+// that
 export async function removeGuest(db: Db, actor: Actor, id: number) {
   return db.transaction(async (tx) => {
     const [user] = await tx.select({
@@ -88,6 +90,11 @@ export async function removeGuest(db: Db, actor: Actor, id: number) {
       return undefined
 
     await tx.delete(guests).where(and(eq(guests.guestId, id), guestsEditableBy(actor)))
+
+    // Only my guests can be on my trips, and the policy trusts that: a membership left behind would keep a private
+    // trip open to someone I've shown out
+    const tagged = await tx.delete(tripMembers).where(and(eq(tripMembers.userId, id), membersEditableBy(actor))).returning({ tripId: tripMembers.tripId })
+    await forgetTags(tx, id, tagged.map(row => row.tripId))
 
     // The invite keeps its place in the list, it just forgets who used it
     await tx.update(invites).set({ usedBy: null }).where(and(eq(invites.usedBy, id), invitesEditableBy(actor)))

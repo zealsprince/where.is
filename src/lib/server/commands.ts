@@ -23,7 +23,7 @@ import { enqueue, enqueueDestination, notifyTripPublished } from './notification
 import { addPhoto, orderByTakenAt } from './photos.ts'
 import { stopsEditableBy, tripsEditableBy } from './policy.ts'
 import { route } from './routing.ts'
-import { addJournalEntry, addStop, choice, createTrip, editableTrip, optional, updateStop, updateTrip, ValidationError } from './trips.ts'
+import { addJournalEntry, addStop, choice, createTrip, editableTrip, optional, ownTrip, updateStop, updateTrip, ValidationError } from './trips.ts'
 
 export interface NotifyOptions {
   // Off for a scripted backfill, so old trips don't email followers
@@ -524,7 +524,7 @@ export async function planDestinationCommand(db: Db, actor: Actor, id: number, t
 
   if ('tripId' in target) {
     const planned = await planDestination(db, actor, id, target.tripId)
-    const trip = await editableTrip(db, actor, target.tripId)
+    const trip = await ownTrip(db, actor, target.tripId)
     if (!planned || !trip)
       return undefined
 

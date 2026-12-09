@@ -1,0 +1,479 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "1796afa9-ed41-48e0-a938-88fccae31e51",
+  "prevIds": [
+    "9c3ac844-1218-4efb-8d2e-934fa6ba6943"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "trip_members"
+      ],
+      "writes": [
+        "s|tbl|public.trip_members",
+        "n|tbl|public.trip_members",
+        "e|tbl|public.trip_members",
+        "n|rel|public.trip_members",
+        "n|type|public.trip_members",
+        "n|rel|public.trip_members_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "journal_entries",
+        "addedBy"
+      ],
+      "writes": [
+        "s|col|public.journal_entries.addedBy",
+        "n|col|public.journal_entries.addedBy",
+        "e|col|public.journal_entries.addedBy"
+      ],
+      "reads": [
+        "n|tbl|public.journal_entries",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "photos",
+        "addedBy"
+      ],
+      "writes": [
+        "s|col|public.photos.addedBy",
+        "n|col|public.photos.addedBy",
+        "e|col|public.photos.addedBy"
+      ],
+      "reads": [
+        "n|tbl|public.photos",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "trip_members",
+        "trip_members_trip_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.trip_members_trip_user_idx",
+        "n|idx|public.trip_members_trip_user_idx",
+        "e|idx|public.trip_members_trip_user_idx",
+        "n|rel|public.trip_members_trip_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.trip_members",
+        "n|sch|public",
+        "n|col|public.trip_members.tripId",
+        "n|col|public.trip_members.userId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "trip_members",
+        "trip_members_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.trip_members_user_idx",
+        "n|idx|public.trip_members_user_idx",
+        "e|idx|public.trip_members_user_idx",
+        "n|rel|public.trip_members_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.trip_members",
+        "n|sch|public",
+        "n|col|public.trip_members.userId"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "journal_entries"
+      ],
+      "writes": [
+        "s|fk|public.journal_entries.journal_entries_addedBy_users_id_fkey",
+        "n|fk|public.journal_entries.journal_entries_addedBy_users_id_fkey",
+        "e|fk|public.journal_entries.journal_entries_addedBy_users_id_fkey",
+        "n|con|public.journal_entries.journal_entries_addedBy_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.journal_entries",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.journal_entries.addedBy",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "photos"
+      ],
+      "writes": [
+        "s|fk|public.photos.photos_addedBy_users_id_fkey",
+        "n|fk|public.photos.photos_addedBy_users_id_fkey",
+        "e|fk|public.photos.photos_addedBy_users_id_fkey",
+        "n|con|public.photos.photos_addedBy_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.photos",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.photos.addedBy",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "trip_members"
+      ],
+      "writes": [
+        "s|fk|public.trip_members.trip_members_tripId_trips_id_fkey",
+        "n|fk|public.trip_members.trip_members_tripId_trips_id_fkey",
+        "e|fk|public.trip_members.trip_members_tripId_trips_id_fkey",
+        "n|con|public.trip_members.trip_members_tripId_trips_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.trip_members",
+        "n|sch|public",
+        "n|tbl|public.trips",
+        "n|sch|public",
+        "n|col|public.trip_members.tripId",
+        "n|col|public.trips.id",
+        "e|uniqueness|public.trips.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "trip_members"
+      ],
+      "writes": [
+        "s|fk|public.trip_members.trip_members_userId_users_id_fkey",
+        "n|fk|public.trip_members.trip_members_userId_users_id_fkey",
+        "e|fk|public.trip_members.trip_members_userId_users_id_fkey",
+        "n|con|public.trip_members.trip_members_userId_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.trip_members",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.trip_members.userId",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "trip_members",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "addedBy",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "photos",
+        "name": "addedBy",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_members",
+        "name": "id",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": {
+          "type": "byDefault",
+          "name": "trip_members_id_seq",
+          "increment": "1",
+          "startWith": "1",
+          "minValue": "1",
+          "maxValue": "2147483647",
+          "cache": 1,
+          "cycle": false
+        },
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_members",
+        "name": "tripId",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_members",
+        "name": "userId",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_members",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'companion'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_members",
+        "name": "createdAt",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "(to_char(statement_timestamp() at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'))",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_members",
+        "name": "trip_members_trip_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tripId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_members",
+        "name": "trip_members_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "journal_entries_addedBy_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "addedBy"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "photos",
+        "name": "photos_addedBy_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "addedBy"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_members",
+        "name": "trip_members_tripId_trips_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tripId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "trips",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_members",
+        "name": "trip_members_userId_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "userId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_members",
+        "name": "trip_members_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

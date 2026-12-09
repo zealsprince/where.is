@@ -2,7 +2,7 @@ import type { PhotoExif } from '../../exif.ts'
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { INK_NAMES, MODES, STAMP_SHAPES } from '../../look.ts'
-import { PHOTO_VISIBILITIES, VISIBILITIES } from '../../visibility.ts'
+import { MEMBER_KINDS, PHOTO_VISIBILITIES, VISIBILITIES } from '../../visibility.ts'
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
 
@@ -146,6 +146,8 @@ export const journalEntries = sqliteTable('journal_entries', {
   date: text().notNull(),
   title: text(),
   body: text().notNull(),
+  // Who wrote it. Null is the trip's owner, which is everything from before anyone else could add to a trip
+  addedBy: integer().references(() => users.id, { onDelete: 'set null' }),
   createdAt: text().notNull().default(now),
   updatedAt: text().notNull().default(now),
 }, table => [
@@ -171,6 +173,8 @@ export const photos = sqliteTable('photos', {
   visibility: text({
     enum: PHOTO_VISIBILITIES,
   }),
+  // Who put it up, null for the trip's owner like an entry's
+  addedBy: integer().references(() => users.id, { onDelete: 'set null' }),
   createdAt: text().notNull().default(now),
 }, table => [
   index('photos_trip_position_idx').on(table.tripId, table.position),
@@ -219,6 +223,21 @@ export const guests = sqliteTable('guests', {
 }, table => [
   uniqueIndex('guests_owner_guest_idx').on(table.ownerId, table.guestId),
   index('guests_guest_idx').on(table.guestId),
+])
+
+// Someone put on a trip by its owner. A companion was there, and sees the trip and is named on it whatever its
+// visibility. An editor may also add to it. Only ever one of the owner's guests, so showing a guest out takes these too
+export const tripMembers = sqliteTable('trip_members', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
+  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
+  kind: text({
+    enum: MEMBER_KINDS,
+  }).notNull().default('companion'),
+  createdAt: text().notNull().default(now),
+}, table => [
+  uniqueIndex('trip_members_trip_user_idx').on(table.tripId, table.userId),
+  index('trip_members_user_idx').on(table.userId),
 ])
 
 export const sessions = sqliteTable('sessions', {
@@ -320,6 +339,7 @@ export const notifications = sqliteTable('notifications', {
       'journal',
       'photos',
       'destination',
+      'tagged',
     ],
   }).notNull(),
   // A destination row carries the planned trip here, null while it has none, and the destination in refId
@@ -350,6 +370,7 @@ export type Destination = typeof destinations.$inferSelect
 export type Home = typeof homes.$inferSelect
 export type User = typeof users.$inferSelect
 export type Guest = typeof guests.$inferSelect
+export type TripMember = typeof tripMembers.$inferSelect
 export type Session = typeof sessions.$inferSelect
 export type Invite = typeof invites.$inferSelect
 export type ApiKey = typeof apiKeys.$inferSelect

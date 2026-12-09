@@ -30,6 +30,7 @@ import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields, notFound } from '#lib/server/form.ts'
 import { homeIn, listHomes } from '#lib/server/homes.ts'
 import { addLeg, deleteLeg, legInTrip, legsOf, moveLeg, updateLeg } from '#lib/server/legs.ts'
+import { listMembers, removeMember, setMember, taggable } from '#lib/server/members.ts'
 import { deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { canDeleteTrip, tripsEditableBy } from '#lib/server/policy.ts'
 import { storage } from '#lib/server/storage/index.ts'
@@ -79,6 +80,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     photos: await photosForTrip(db, id, locals.user),
     dayTrips: await dayTripsForTrip(db, id),
     legs: await legsOf(db, [id]),
+    members: await listMembers(db, admin(locals), id),
+    // My guests not on the trip yet, the only people I can put on it
+    taggable: await taggable(db, admin(locals), id),
     home: {
       from: homeAt(trip.startDate),
       to: homeAt(trip.endDate),
@@ -312,5 +316,24 @@ export const actions: Actions = {
     if (!await pinInTrip(db, pinId, id))
       return notFound(locals.locale, `pin-${form.get('id')}`, 'errors.pinNotFound')
     await deleteDayTripPinCommand(db, admin(locals), pinId)
+  },
+  // Puts one of my guests on the trip, or changes what they are on it
+  setMember: async ({ request, params, locals }) => {
+    const id = await tripId(params, locals)
+    const form = await request.formData()
+    const userId = Number(form.get('userId'))
+    const scope = form.has('change')
+      ? `member-${form.get('userId')}`
+      : 'newMember'
+    if (!await setMember(db, admin(locals), id, userId, form.get('kind')))
+      return notFound(locals.locale, scope, 'errors.guestNotFound')
+
+    return { scope, saved: true }
+  },
+  removeMember: async ({ request, params, locals }) => {
+    const id = await tripId(params, locals)
+    const form = await request.formData()
+    if (!await removeMember(db, admin(locals), id, Number(form.get('userId'))))
+      return notFound(locals.locale, `member-${form.get('userId')}`, 'errors.memberNotFound')
   },
 }

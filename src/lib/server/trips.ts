@@ -6,7 +6,7 @@ import { and, asc, desc, eq, gt, lt, max } from 'drizzle-orm'
 import { INK_NAMES, MODES, STAMP_SHAPES } from '#lib/look.ts'
 import { VISIBILITIES } from '#lib/visibility.ts'
 import { journalEntries, stops, trips } from './db/schema.ts'
-import { entriesEditableBy, stopsEditableBy, tripsDeletableBy, tripsEditableBy } from './policy.ts'
+import { entriesEditableBy, stopsEditableBy, tripsContributableBy, tripsDeletableBy, tripsEditableBy } from './policy.ts'
 import { slugify, uniqueSlug } from './slug.ts'
 
 export class ValidationError extends Error {
@@ -169,9 +169,15 @@ async function chosenSlug(db: Db, value: Field, tripId?: number) {
   return slug
 }
 
-// One of the actor's trips by id, or undefined for one that isn't there or isn't theirs to change. A write that hangs
-// something off a trip asks this inside its own transaction, with the tx
+// A trip by id that the actor may add to, as its owner or an editor, or undefined for one that isn't there or isn't
+// theirs to add to. A write that hangs something off a trip asks this inside its own transaction, with the tx
 export async function editableTrip(db: Pick<Db, 'select'>, actor: Actor, id: number): Promise<Trip | undefined> {
+  return (await db.select().from(trips).where(and(eq(trips.id, id), tripsContributableBy(actor))))[0]
+}
+
+// One of the actor's own trips by id. For what ties the trip to the rest of its owner's things, like planning a
+// Someday place into it, which an editor has no part in
+export async function ownTrip(db: Pick<Db, 'select'>, actor: Actor, id: number): Promise<Trip | undefined> {
   return (await db.select().from(trips).where(and(eq(trips.id, id), tripsEditableBy(actor))))[0]
 }
 
@@ -320,7 +326,7 @@ export async function addJournalEntry(db: Db, actor: Actor, tripId: number, inpu
       return undefined
 
     const values = await journalValues(tx, tripId, input)
-    const [entry] = await tx.insert(journalEntries).values({ ...values, tripId }).returning()
+    const [entry] = await tx.insert(journalEntries).values({ ...values, tripId, addedBy: actor.id }).returning()
     await touch(tx, tripId)
     return entry
   })

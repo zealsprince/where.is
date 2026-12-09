@@ -102,8 +102,12 @@ export const handle: Handle = async ({ event, resolve }) => {
     error(403, createT(locale)('errors.previewOnly'))
 
   // Photo uploads are why the site takes large bodies at all: in admin, on a trip page, my passport photo. Everyone
-  // the policy doesn't trust with them gets the small limit
-  const capped = !reading && !takesLargeBodies(event.locals.user)
+  // the policy doesn't trust with them gets the small limit. A trip page's upload names its trip, so an editor of that
+  // one trip can be let through for that one form
+  const upload = event.route.id === '/trips/[slug]' && event.url.searchParams.has('/addPhotos') && event.params.slug
+    ? { tripSlug: event.params.slug }
+    : undefined
+  const capped = !reading && !await takesLargeBodies(db, event.locals.user, upload)
     ? {
         ...event,
         request: capBody(event.request),
