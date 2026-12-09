@@ -1,0 +1,949 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "9c3ac844-1218-4efb-8d2e-934fa6ba6943",
+  "prevIds": [
+    "5d43b68d-82b1-43ec-97d7-6918ce6e9092"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "guests"
+      ],
+      "writes": [
+        "s|tbl|public.guests",
+        "n|tbl|public.guests",
+        "e|tbl|public.guests",
+        "n|rel|public.guests",
+        "n|type|public.guests",
+        "n|rel|public.guests_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "access_requests",
+        "access_requests_email_idx"
+      ],
+      "writes": [
+        "s|idx|public.access_requests_email_idx",
+        "n|idx|public.access_requests_email_idx",
+        "e|idx|public.access_requests_email_idx",
+        "n|rel|public.access_requests_email_idx"
+      ],
+      "reads": [
+        "n|tbl|public.access_requests",
+        "n|sch|public",
+        "e|col|public.access_requests.email"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|public.access_requests.email"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "access_requests",
+        "ownerId"
+      ],
+      "writes": [
+        "s|col|public.access_requests.ownerId",
+        "n|col|public.access_requests.ownerId",
+        "e|col|public.access_requests.ownerId"
+      ],
+      "reads": [
+        "n|tbl|public.access_requests",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "destinations",
+        "ownerId"
+      ],
+      "writes": [
+        "s|col|public.destinations.ownerId",
+        "n|col|public.destinations.ownerId",
+        "e|col|public.destinations.ownerId"
+      ],
+      "reads": [
+        "n|tbl|public.destinations",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "homes",
+        "ownerId"
+      ],
+      "writes": [
+        "s|col|public.homes.ownerId",
+        "n|col|public.homes.ownerId",
+        "e|col|public.homes.ownerId"
+      ],
+      "reads": [
+        "n|tbl|public.homes",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "suggestions",
+        "ownerId"
+      ],
+      "writes": [
+        "s|col|public.suggestions.ownerId",
+        "n|col|public.suggestions.ownerId",
+        "e|col|public.suggestions.ownerId"
+      ],
+      "reads": [
+        "n|tbl|public.suggestions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "trips",
+        "ownerId"
+      ],
+      "writes": [
+        "s|col|public.trips.ownerId",
+        "n|col|public.trips.ownerId",
+        "e|col|public.trips.ownerId"
+      ],
+      "reads": [
+        "n|tbl|public.trips",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "access_requests",
+        "access_requests_owner_email_idx"
+      ],
+      "writes": [
+        "s|idx|public.access_requests_owner_email_idx",
+        "n|idx|public.access_requests_owner_email_idx",
+        "e|idx|public.access_requests_owner_email_idx",
+        "n|rel|public.access_requests_owner_email_idx"
+      ],
+      "reads": [
+        "n|tbl|public.access_requests",
+        "n|sch|public",
+        "n|col|public.access_requests.ownerId",
+        "n|col|public.access_requests.email"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "destinations",
+        "destinations_owner_idx"
+      ],
+      "writes": [
+        "s|idx|public.destinations_owner_idx",
+        "n|idx|public.destinations_owner_idx",
+        "e|idx|public.destinations_owner_idx",
+        "n|rel|public.destinations_owner_idx"
+      ],
+      "reads": [
+        "n|tbl|public.destinations",
+        "n|sch|public",
+        "n|col|public.destinations.ownerId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "guests",
+        "guests_owner_guest_idx"
+      ],
+      "writes": [
+        "s|idx|public.guests_owner_guest_idx",
+        "n|idx|public.guests_owner_guest_idx",
+        "e|idx|public.guests_owner_guest_idx",
+        "n|rel|public.guests_owner_guest_idx"
+      ],
+      "reads": [
+        "n|tbl|public.guests",
+        "n|sch|public",
+        "n|col|public.guests.ownerId",
+        "n|col|public.guests.guestId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "guests",
+        "guests_guest_idx"
+      ],
+      "writes": [
+        "s|idx|public.guests_guest_idx",
+        "n|idx|public.guests_guest_idx",
+        "e|idx|public.guests_guest_idx",
+        "n|rel|public.guests_guest_idx"
+      ],
+      "reads": [
+        "n|tbl|public.guests",
+        "n|sch|public",
+        "n|col|public.guests.guestId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "homes",
+        "homes_owner_idx"
+      ],
+      "writes": [
+        "s|idx|public.homes_owner_idx",
+        "n|idx|public.homes_owner_idx",
+        "e|idx|public.homes_owner_idx",
+        "n|rel|public.homes_owner_idx"
+      ],
+      "reads": [
+        "n|tbl|public.homes",
+        "n|sch|public",
+        "n|col|public.homes.ownerId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "suggestions",
+        "suggestions_owner_idx"
+      ],
+      "writes": [
+        "s|idx|public.suggestions_owner_idx",
+        "n|idx|public.suggestions_owner_idx",
+        "e|idx|public.suggestions_owner_idx",
+        "n|rel|public.suggestions_owner_idx"
+      ],
+      "reads": [
+        "n|tbl|public.suggestions",
+        "n|sch|public",
+        "n|col|public.suggestions.ownerId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "trips",
+        "trips_owner_idx"
+      ],
+      "writes": [
+        "s|idx|public.trips_owner_idx",
+        "n|idx|public.trips_owner_idx",
+        "e|idx|public.trips_owner_idx",
+        "n|rel|public.trips_owner_idx"
+      ],
+      "reads": [
+        "n|tbl|public.trips",
+        "n|sch|public",
+        "n|col|public.trips.ownerId"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "access_requests"
+      ],
+      "writes": [
+        "s|fk|public.access_requests.access_requests_ownerId_users_id_fkey",
+        "n|fk|public.access_requests.access_requests_ownerId_users_id_fkey",
+        "e|fk|public.access_requests.access_requests_ownerId_users_id_fkey",
+        "n|con|public.access_requests.access_requests_ownerId_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.access_requests",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.access_requests.ownerId",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "destinations"
+      ],
+      "writes": [
+        "s|fk|public.destinations.destinations_ownerId_users_id_fkey",
+        "n|fk|public.destinations.destinations_ownerId_users_id_fkey",
+        "e|fk|public.destinations.destinations_ownerId_users_id_fkey",
+        "n|con|public.destinations.destinations_ownerId_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.destinations",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.destinations.ownerId",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "guests"
+      ],
+      "writes": [
+        "s|fk|public.guests.guests_ownerId_users_id_fkey",
+        "n|fk|public.guests.guests_ownerId_users_id_fkey",
+        "e|fk|public.guests.guests_ownerId_users_id_fkey",
+        "n|con|public.guests.guests_ownerId_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.guests",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.guests.ownerId",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "guests"
+      ],
+      "writes": [
+        "s|fk|public.guests.guests_guestId_users_id_fkey",
+        "n|fk|public.guests.guests_guestId_users_id_fkey",
+        "e|fk|public.guests.guests_guestId_users_id_fkey",
+        "n|con|public.guests.guests_guestId_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.guests",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.guests.guestId",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "homes"
+      ],
+      "writes": [
+        "s|fk|public.homes.homes_ownerId_users_id_fkey",
+        "n|fk|public.homes.homes_ownerId_users_id_fkey",
+        "e|fk|public.homes.homes_ownerId_users_id_fkey",
+        "n|con|public.homes.homes_ownerId_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.homes",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.homes.ownerId",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "suggestions"
+      ],
+      "writes": [
+        "s|fk|public.suggestions.suggestions_ownerId_users_id_fkey",
+        "n|fk|public.suggestions.suggestions_ownerId_users_id_fkey",
+        "e|fk|public.suggestions.suggestions_ownerId_users_id_fkey",
+        "n|con|public.suggestions.suggestions_ownerId_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.suggestions",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.suggestions.ownerId",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "trips"
+      ],
+      "writes": [
+        "s|fk|public.trips.trips_ownerId_users_id_fkey",
+        "n|fk|public.trips.trips_ownerId_users_id_fkey",
+        "e|fk|public.trips.trips_ownerId_users_id_fkey",
+        "n|con|public.trips.trips_ownerId_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.trips",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.trips.ownerId",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "guests",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "access_requests",
+        "name": "ownerId",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "destinations",
+        "name": "ownerId",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "guests",
+        "name": "id",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": {
+          "type": "byDefault",
+          "name": "guests_id_seq",
+          "increment": "1",
+          "startWith": "1",
+          "minValue": "1",
+          "maxValue": "2147483647",
+          "cache": 1,
+          "cycle": false
+        },
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "guests",
+        "name": "ownerId",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "guests",
+        "name": "guestId",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "guests",
+        "name": "createdAt",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "(to_char(statement_timestamp() at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'))",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "homes",
+        "name": "ownerId",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "suggestions",
+        "name": "ownerId",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trips",
+        "name": "ownerId",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "access_requests",
+        "name": "access_requests_owner_email_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "ownerId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "email",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "destinations",
+        "name": "destinations_owner_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "ownerId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "guests",
+        "name": "guests_owner_guest_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "ownerId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "guestId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "guests",
+        "name": "guests_guest_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "guestId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "homes",
+        "name": "homes_owner_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "ownerId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "suggestions",
+        "name": "suggestions_owner_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "ownerId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trips",
+        "name": "trips_owner_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "ownerId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "access_requests",
+        "name": "access_requests_ownerId_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "ownerId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "destinations",
+        "name": "destinations_ownerId_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "ownerId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "guests",
+        "name": "guests_ownerId_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "ownerId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "guests",
+        "name": "guests_guestId_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "guestId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "homes",
+        "name": "homes_ownerId_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "ownerId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "suggestions",
+        "name": "suggestions_ownerId_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "ownerId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trips",
+        "name": "trips_ownerId_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "ownerId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "guests",
+        "name": "guests_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"access_requests_email_idx\"]"
+    }
+  ]
+}

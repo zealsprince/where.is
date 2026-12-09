@@ -1,7 +1,9 @@
 import type { Db } from '../db/client.ts'
 import type { User } from '../db/schema.ts'
+import type { Actor } from '../policy.ts'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { apiKeys, users } from '../db/schema.ts'
+import { apiKeysEditableBy, canUseApi } from '../policy.ts'
 import { generateToken, hashToken } from './tokens.ts'
 
 const API_KEY_PREFIX = 'wis_'
@@ -35,8 +37,8 @@ export async function resolveApiKey(db: Db, rawKey: string): Promise<User | null
     .innerJoin(users, eq(users.id, apiKeys.userId))
     .where(and(eq(apiKeys.tokenHash, hashToken(rawKey)), isNull(apiKeys.revokedAt)))
 
-  // The API is mine alone, so a key stops working if its user isn't the owner anymore
-  if (!row || row.user.role !== 'owner')
+  // A key is only ever as good as its user's standing, so it stops working the moment they may no longer use the API
+  if (!row || !canUseApi(row.user))
     return null
 
   await db.update(apiKeys)
@@ -48,12 +50,12 @@ export async function resolveApiKey(db: Db, rawKey: string): Promise<User | null
   return row.user
 }
 
-export async function revokeApiKey(db: Db, id: number, userId: number) {
+export async function revokeApiKey(db: Db, actor: Actor, id: number) {
   await db.update(apiKeys)
     .set({
       revokedAt: new Date().toISOString(),
     })
-    .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)))
+    .where(and(eq(apiKeys.id, id), apiKeysEditableBy(actor), isNull(apiKeys.revokedAt)))
 }
 
 export async function listApiKeys(db: Db, userId: number) {

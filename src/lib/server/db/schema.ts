@@ -33,6 +33,7 @@ export let photos = unopened<Tables['photos']>('photos')
 export let destinations = unopened<Tables['destinations']>('destinations')
 export let homes = unopened<Tables['homes']>('homes')
 export let users = unopened<Tables['users']>('users')
+export let guests = unopened<Tables['guests']>('guests')
 export let sessions = unopened<Tables['sessions']>('sessions')
 export let loginTokens = unopened<Tables['loginTokens']>('loginTokens')
 export let invites = unopened<Tables['invites']>('invites')
@@ -62,6 +63,7 @@ export function useDialect(next: Dialect) {
     destinations,
     homes,
     users,
+    guests,
     sessions,
     loginTokens,
     invites,
@@ -93,6 +95,7 @@ export type Photo = typeof pg.photos.$inferSelect
 export type Destination = typeof pg.destinations.$inferSelect
 export type Home = typeof pg.homes.$inferSelect
 export type User = typeof pg.users.$inferSelect
+export type Guest = typeof pg.guests.$inferSelect
 export type Session = typeof pg.sessions.$inferSelect
 export type Invite = typeof pg.invites.$inferSelect
 export type ApiKey = typeof pg.apiKeys.$inferSelect

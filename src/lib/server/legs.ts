@@ -2,12 +2,14 @@ import type { Mode } from '#lib/look.ts'
 import type { TripLeg } from '#lib/map/threads.ts'
 import type { Db } from './db/client.ts'
 import type { Leg } from './db/schema.ts'
+import type { Actor } from './policy.ts'
 import type { Field } from './trips.ts'
 import { and, asc, desc, eq, gt, inArray, isNull, lt, max } from 'drizzle-orm'
 import { MODES } from '#lib/look.ts'
 import { simplify } from '#lib/simplify.ts'
 import { legs, stops, trips } from './db/schema.ts'
-import { choice, coordinate, date, optional, required, touch, tripStopId, ValidationError } from './trips.ts'
+import { legsEditableBy } from './policy.ts'
+import { choice, coordinate, date, editableTrip, optional, required, touch, tripStopId, ValidationError } from './trips.ts'
 
 export const SEGMENTS = ['out', 'arrive', 'back'] as const
 
@@ -36,7 +38,7 @@ export interface LegInput {
 }
 
 // A leg has to be drawable, so both ends need coordinates. An arrive leg names a stop of this trip, out and back none
-async function legValues(db: Db, tripId: number, input: LegInput) {
+async function legValues(db: Pick<Db, 'select'>, tripId: number, input: LegInput) {
   const segment = choice(input.segment, SEGMENTS, 'errors.invalidSegment')
   if (!segment)
     throw new ValidationError('errors.invalidSegment')
@@ -83,9 +85,12 @@ function stretch(leg: Pick<Leg, 'tripId' | 'segment' | 'stopId'>) {
   )
 }
 
-export async function addLeg(db: Db, tripId: number, input: LegInput): Promise<Leg> {
-  const values = await legValues(db, tripId, input)
+export async function addLeg(db: Db, actor: Actor, tripId: number, input: LegInput): Promise<Leg | undefined> {
   return db.transaction(async (tx) => {
+    if (!await editableTrip(tx, actor, tripId))
+      return undefined
+
+    const values = await legValues(tx, tripId, input)
     const { last } = (await tx.select({
       last: max(legs.position),
     }).from(legs).where(stretch({ tripId, ...values })))[0] ?? {}
@@ -98,11 +103,7 @@ export async function addLeg(db: Db, tripId: number, input: LegInput): Promise<L
 export type LegEnds = Omit<LegInput, 'segment' | 'stopId'>
 
 // Puts these legs in place of everything the stretch had. Each is checked first, so a bad one leaves the old legs be
-export async function replaceStretch(db: Db, tripId: number, segment: Segment, stopId: number | null, chain: readonly LegEnds[]): Promise<Leg[]> {
-  const values: Awaited<ReturnType<typeof legValues>>[] = []
-  for (const ends of chain)
-    values.push(await legValues(db, tripId, { ...ends, segment, stopId: stopId ?? undefined }))
-
+export async function replaceStretch(db: Db, actor: Actor, tripId: number, segment: Segment, stopId: number | null, chain: readonly LegEnds[]): Promise<Leg[] | undefined> {
   const where = stretch({
     tripId,
     segment,
@@ -112,6 +113,13 @@ export async function replaceStretch(db: Db, tripId: number, segment: Segment, s
   })
 
   return db.transaction(async (tx) => {
+    if (!await editableTrip(tx, actor, tripId))
+      return undefined
+
+    const values: Awaited<ReturnType<typeof legValues>>[] = []
+    for (const ends of chain)
+      values.push(await legValues(tx, tripId, { ...ends, segment, stopId: stopId ?? undefined }))
+
     await tx.delete(legs).where(where)
     const added: Leg[] = []
     for (const [index, value] of values.entries()) {
@@ -125,20 +133,22 @@ export async function replaceStretch(db: Db, tripId: number, segment: Segment, s
 }
 
 // Moving a leg to another stretch puts it at the end of that one
-export async function updateLeg(db: Db, id: number, input: LegInput): Promise<Leg | undefined> {
-  const [current] = await db.select().from(legs).where(eq(legs.id, id))
-  if (!current)
-    return undefined
+export async function updateLeg(db: Db, actor: Actor, id: number, input: LegInput): Promise<Leg | undefined> {
+  const mine = and(eq(legs.id, id), legsEditableBy(actor))
 
-  const values = await legValues(db, current.tripId, input)
   return db.transaction(async (tx) => {
+    const [current] = await tx.select().from(legs).where(mine)
+    if (!current)
+      return undefined
+
+    const values = await legValues(tx, current.tripId, input)
     const moved = values.segment !== current.segment || values.stopId !== current.stopId
     const position = moved
       ? ((await tx.select({
           last: max(legs.position),
         }).from(legs).where(stretch({ tripId: current.tripId, ...values })))[0]?.last ?? 0) + 1
       : current.position
-    const [leg] = await tx.update(legs).set({ ...values, position }).where(eq(legs.id, id)).returning()
+    const [leg] = await tx.update(legs).set({ ...values, position }).where(mine).returning()
     if (moved)
       await renumber(tx, current)
     await touch(tx, current.tripId)
@@ -152,9 +162,9 @@ async function renumber(tx: Pick<Db, 'select' | 'update'>, leg: Pick<Leg, 'tripI
     await tx.update(legs).set({ position: index + 1 }).where(eq(legs.id, row.id))
 }
 
-export async function deleteLeg(db: Db, id: number) {
+export async function deleteLeg(db: Db, actor: Actor, id: number) {
   return db.transaction(async (tx) => {
-    const [leg] = await tx.delete(legs).where(eq(legs.id, id)).returning()
+    const [leg] = await tx.delete(legs).where(and(eq(legs.id, id), legsEditableBy(actor))).returning()
     if (!leg)
       return false
     await renumber(tx, leg)
@@ -163,9 +173,9 @@ export async function deleteLeg(db: Db, id: number) {
   })
 }
 
-export async function moveLeg(db: Db, id: number, direction: 'up' | 'down') {
+export async function moveLeg(db: Db, actor: Actor, id: number, direction: 'up' | 'down') {
   return db.transaction(async (tx) => {
-    const [leg] = await tx.select().from(legs).where(eq(legs.id, id))
+    const [leg] = await tx.select().from(legs).where(and(eq(legs.id, id), legsEditableBy(actor)))
     if (!leg)
       return false
     const [neighbour] = await tx.select()
@@ -243,7 +253,7 @@ export function trackLine(points: unknown): LngLat[] | null {
 
 // Where a leg's route runs. via is left as it was when it isn't given. A path is the routing service's unless it says
 // it's a track I recorded
-export async function setLegRoute(db: Db, id: number, route: { via?: unknown, path: LngLat[] | null, recorded?: boolean, ascent?: number | null }): Promise<Leg | undefined> {
+export async function setLegRoute(db: Db, actor: Actor, id: number, route: { via?: unknown, path: LngLat[] | null, recorded?: boolean, ascent?: number | null }): Promise<Leg | undefined> {
   const [row] = await db.update(legs)
     .set({
       ...route.via === undefined
@@ -255,7 +265,7 @@ export async function setLegRoute(db: Db, id: number, route: { via?: unknown, pa
       recorded: route.recorded ?? false,
       ascent: route.ascent ?? null,
     })
-    .where(eq(legs.id, id))
+    .where(and(eq(legs.id, id), legsEditableBy(actor)))
     .returning()
   return row
 }

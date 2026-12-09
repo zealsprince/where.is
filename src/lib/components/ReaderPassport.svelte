@@ -70,7 +70,7 @@
     href={country => resolve(`/?country=${encodeURIComponent(country)}`)}
   />
 
-  {#if data.profile.role !== 'owner' && POSTCARDS}
+  {#if !data.profile.owner && POSTCARDS}
     <Postcard tag="section" tilt={false} airmail class="postcards">
       <h2>{t('follow.postcards')}</h2>
       <form method="POST" action="{me}?/{data.followsEverything ? 'unfollowAll' : 'followAll'}" use:enhance={submit}>

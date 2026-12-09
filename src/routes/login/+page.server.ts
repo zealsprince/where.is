@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { safeNext } from '#lib/next.ts'
 import { isEmail, normalizeEmail } from '#lib/server/auth/login.ts'
+import { siteOwner } from '#lib/server/auth/owner.ts'
 import { upsertAccessRequest } from '#lib/server/auth/requests.ts'
 import { db } from '#lib/server/db/index.ts'
 import { users } from '#lib/server/db/schema.ts'
@@ -35,12 +36,14 @@ export const actions: Actions = {
       })
     }
 
+    // A knock on this door is a knock on mine
     const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, email))
+    const owner = await siteOwner(db)
     if (user) {
       // Not awaited, so the response takes the same time either way
       void await sendLoginLink(db, email, locals.locale, false, safeNext(url.searchParams.get('next')))
     }
-    else if (await upsertAccessRequest(db, email, message)) {
+    else if (owner && await upsertAccessRequest(db, owner.id, email, message)) {
       // Not awaited either. Only a first knock reaches my inbox, asking again just brings the request up to date
       void await sendRequestNotice(db, email, message)
     }

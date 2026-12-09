@@ -1,7 +1,7 @@
 import type { Db } from '../db/client.ts'
 import type { Invite, User } from '../db/schema.ts'
 import { and, eq, gt, isNull, or } from 'drizzle-orm'
-import { invites, users } from '../db/schema.ts'
+import { guests, invites, users } from '../db/schema.ts'
 import { normalizeEmail } from './login.ts'
 import { generateToken, hashToken } from './tokens.ts'
 
@@ -31,10 +31,11 @@ export async function getInvite(db: Db, rawToken: string): Promise<Invite | null
   return (await db.select().from(invites).where(usable(rawToken)))[0] ?? null
 }
 
+// Whoever redeems it becomes a guest of whoever made it
 export async function redeemInvite(db: Db, rawToken: string, email: string): Promise<User | null> {
   const address = normalizeEmail(email)
   return db.transaction(async (tx) => {
-    const [invite] = await tx.select({ id: invites.id }).from(invites).where(usable(rawToken))
+    const [invite] = await tx.select({ id: invites.id, createdBy: invites.createdBy }).from(invites).where(usable(rawToken))
     if (!invite)
       return null
 
@@ -47,6 +48,9 @@ export async function redeemInvite(db: Db, rawToken: string, email: string): Pro
         usedBy: user.id,
       })
       .where(eq(invites.id, invite.id))
+
+    if (user.id !== invite.createdBy)
+      await tx.insert(guests).values({ ownerId: invite.createdBy, guestId: user.id }).onConflictDoNothing()
 
     return user
   })

@@ -13,8 +13,28 @@ const now = sql`(to_char(statement_timestamp() at time zone 'utc', 'YYYY-MM-DD"T
 
 const id = () => integer().primaryKey().generatedByDefaultAsIdentity()
 
+export const users = pgTable('users', {
+  id: id(),
+  email: text().notNull().unique(),
+  name: text(),
+  role: text({
+    enum: ['owner', 'guest'],
+  }).notNull().default('guest'),
+  createdAt: text().notNull().default(now),
+  lastLoginAt: text(),
+  locale: text({
+    enum: ['en', 'de'],
+  }),
+  unsubscribeToken: text(),
+  portraitAt: text(),
+  letterReadAt: text(),
+}, table => [
+  uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
+])
+
 export const trips = pgTable('trips', {
   id: id(),
+  ownerId: integer().notNull().references(() => users.id),
   slug: text().notNull().unique(),
   title: text().notNull(),
   summary: text(),
@@ -28,7 +48,9 @@ export const trips = pgTable('trips', {
   mode: text({ enum: MODES }),
   createdAt: text().notNull().default(now),
   updatedAt: text().notNull().default(now),
-})
+}, table => [
+  index('trips_owner_idx').on(table.ownerId),
+])
 
 export const stops = pgTable('stops', {
   id: id(),
@@ -135,6 +157,7 @@ export const photos = pgTable('photos', {
 
 export const destinations = pgTable('destinations', {
   id: id(),
+  ownerId: integer().notNull().references(() => users.id),
   name: text().notNull(),
   country: text(),
   lat: doublePrecision(),
@@ -146,10 +169,13 @@ export const destinations = pgTable('destinations', {
   tripId: integer().references(() => trips.id, { onDelete: 'set null' }),
   createdAt: text().notNull().default(now),
   updatedAt: text().notNull().default(now),
-})
+}, table => [
+  index('destinations_owner_idx').on(table.ownerId),
+])
 
 export const homes = pgTable('homes', {
   id: id(),
+  ownerId: integer().notNull().references(() => users.id),
   name: text().notNull(),
   country: text(),
   lat: doublePrecision(),
@@ -158,25 +184,17 @@ export const homes = pgTable('homes', {
   createdAt: text().notNull().default(now),
 }, table => [
   index('homes_since_idx').on(table.since),
+  index('homes_owner_idx').on(table.ownerId),
 ])
 
-export const users = pgTable('users', {
+export const guests = pgTable('guests', {
   id: id(),
-  email: text().notNull().unique(),
-  name: text(),
-  role: text({
-    enum: ['owner', 'guest'],
-  }).notNull().default('guest'),
+  ownerId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
+  guestId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
   createdAt: text().notNull().default(now),
-  lastLoginAt: text(),
-  locale: text({
-    enum: ['en', 'de'],
-  }),
-  unsubscribeToken: text(),
-  portraitAt: text(),
-  letterReadAt: text(),
 }, table => [
-  uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
+  uniqueIndex('guests_owner_guest_idx').on(table.ownerId, table.guestId),
+  index('guests_guest_idx').on(table.guestId),
 ])
 
 export const sessions = pgTable('sessions', {
@@ -221,6 +239,7 @@ export const apiKeys = pgTable('api_keys', {
 
 export const accessRequests = pgTable('access_requests', {
   id: id(),
+  ownerId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
   email: text().notNull(),
   message: text(),
   status: text({
@@ -229,7 +248,7 @@ export const accessRequests = pgTable('access_requests', {
   createdAt: text().notNull().default(now),
   decidedAt: text(),
 }, table => [
-  uniqueIndex('access_requests_email_idx').on(table.email),
+  uniqueIndex('access_requests_owner_email_idx').on(table.ownerId, table.email),
 ])
 
 export const subscriptions = pgTable('subscriptions', {
@@ -245,6 +264,7 @@ export const subscriptions = pgTable('subscriptions', {
 
 export const suggestions = pgTable('suggestions', {
   id: id(),
+  ownerId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
   userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
   place: text().notNull(),
   together: boolean().notNull().default(false),
@@ -256,6 +276,7 @@ export const suggestions = pgTable('suggestions', {
   decidedAt: text(),
 }, table => [
   index('suggestions_user_idx').on(table.userId),
+  index('suggestions_owner_idx').on(table.ownerId),
 ])
 
 export const notifications = pgTable('notifications', {

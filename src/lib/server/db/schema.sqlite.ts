@@ -6,8 +6,36 @@ import { PHOTO_VISIBILITIES, VISIBILITIES } from '../../visibility.ts'
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
 
+export const users = sqliteTable('users', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  email: text().notNull().unique(),
+  name: text(),
+  role: text({
+    enum: ['owner', 'guest'],
+  }).notNull().default('guest'),
+  createdAt: text().notNull().default(now),
+  lastLoginAt: text(),
+  locale: text({
+    enum: ['en', 'de'],
+  }),
+  // Kept readable, unlike the other tokens: it goes into every postcard, and all it can do is stop them
+  unsubscribeToken: text(),
+  // When the owner last set the passport photo, null for none
+  portraitAt: text(),
+  // When a guest read the letter that says what this site is, so it doesn't open for them again
+  letterReadAt: text(),
+}, table => [
+  // An index and not a column constraint. SQLite can only add that by rebuilding the table, and dropping users cascades into everything that points at it
+  uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
+])
+
+// The tables with an ownerId are the roots: whoever it names owns the row and everything that hangs off it. In SQLite
+// the column was added to tables that already had rows, which can't take a NOT NULL without a rebuild, and a rebuild
+// drops the table and cascades into everything pointing at it. So the database lets a null through here and the
+// types don't, and a null owner is nobody's: the policy never matches it
 export const trips = sqliteTable('trips', {
   id: integer().primaryKey({ autoIncrement: true }),
+  ownerId: integer().notNull().references(() => users.id),
   slug: text().notNull().unique(),
   title: text().notNull(),
   summary: text(),
@@ -22,7 +50,9 @@ export const trips = sqliteTable('trips', {
   mode: text({ enum: MODES }),
   createdAt: text().notNull().default(now),
   updatedAt: text().notNull().default(now),
-})
+}, table => [
+  index('trips_owner_idx').on(table.ownerId),
+])
 
 export const stops = sqliteTable('stops', {
   id: integer().primaryKey({ autoIncrement: true }),
@@ -148,6 +178,7 @@ export const photos = sqliteTable('photos', {
 
 export const destinations = sqliteTable('destinations', {
   id: integer().primaryKey({ autoIncrement: true }),
+  ownerId: integer().notNull().references(() => users.id),
   name: text().notNull(),
   country: text(),
   lat: real(),
@@ -160,11 +191,14 @@ export const destinations = sqliteTable('destinations', {
   tripId: integer().references(() => trips.id, { onDelete: 'set null' }),
   createdAt: text().notNull().default(now),
   updatedAt: text().notNull().default(now),
-})
+}, table => [
+  index('destinations_owner_idx').on(table.ownerId),
+])
 
 // Where I live, one row per move. The one with the latest since that isn't in the future is home
 export const homes = sqliteTable('homes', {
   id: integer().primaryKey({ autoIncrement: true }),
+  ownerId: integer().notNull().references(() => users.id),
   name: text().notNull(),
   country: text(),
   lat: real(),
@@ -173,29 +207,18 @@ export const homes = sqliteTable('homes', {
   createdAt: text().notNull().default(now),
 }, table => [
   index('homes_since_idx').on(table.since),
+  index('homes_owner_idx').on(table.ownerId),
 ])
 
-export const users = sqliteTable('users', {
+// Someone I've let in. A guest is always somebody's guest, and sees what that one person shares with guests
+export const guests = sqliteTable('guests', {
   id: integer().primaryKey({ autoIncrement: true }),
-  email: text().notNull().unique(),
-  name: text(),
-  role: text({
-    enum: ['owner', 'guest'],
-  }).notNull().default('guest'),
+  ownerId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
+  guestId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
   createdAt: text().notNull().default(now),
-  lastLoginAt: text(),
-  locale: text({
-    enum: ['en', 'de'],
-  }),
-  // Kept readable, unlike the other tokens: it goes into every postcard, and all it can do is stop them
-  unsubscribeToken: text(),
-  // When the owner last set the passport photo, null for none
-  portraitAt: text(),
-  // When a guest read the letter that says what this site is, so it doesn't open for them again
-  letterReadAt: text(),
 }, table => [
-  // An index and not a column constraint. SQLite can only add that by rebuilding the table, and dropping users cascades into everything that points at it
-  uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
+  uniqueIndex('guests_owner_guest_idx').on(table.ownerId, table.guestId),
+  index('guests_guest_idx').on(table.guestId),
 ])
 
 export const sessions = sqliteTable('sessions', {
@@ -241,6 +264,8 @@ export const apiKeys = sqliteTable('api_keys', {
 
 export const accessRequests = sqliteTable('access_requests', {
   id: integer().primaryKey({ autoIncrement: true }),
+  // Whose door they knocked on
+  ownerId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
   email: text().notNull(),
   message: text(),
   status: text({
@@ -249,7 +274,7 @@ export const accessRequests = sqliteTable('access_requests', {
   createdAt: text().notNull().default(now),
   decidedAt: text(),
 }, table => [
-  uniqueIndex('access_requests_email_idx').on(table.email),
+  uniqueIndex('access_requests_owner_email_idx').on(table.ownerId, table.email),
 ])
 
 export const subscriptions = sqliteTable('subscriptions', {
@@ -268,6 +293,8 @@ export const subscriptions = sqliteTable('subscriptions', {
 // A place a guest would like me to go. Mine to take up as a Someday place or to let pass
 export const suggestions = sqliteTable('suggestions', {
   id: integer().primaryKey({ autoIncrement: true }),
+  // Who it was put to. userId is who put it forward
+  ownerId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
   userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
   place: text().notNull(),
   // They'd want to come along
@@ -281,6 +308,7 @@ export const suggestions = sqliteTable('suggestions', {
   decidedAt: text(),
 }, table => [
   index('suggestions_user_idx').on(table.userId),
+  index('suggestions_owner_idx').on(table.ownerId),
 ])
 
 export const notifications = sqliteTable('notifications', {
@@ -321,6 +349,7 @@ export type Photo = typeof photos.$inferSelect
 export type Destination = typeof destinations.$inferSelect
 export type Home = typeof homes.$inferSelect
 export type User = typeof users.$inferSelect
+export type Guest = typeof guests.$inferSelect
 export type Session = typeof sessions.$inferSelect
 export type Invite = typeof invites.$inferSelect
 export type ApiKey = typeof apiKeys.$inferSelect

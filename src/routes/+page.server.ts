@@ -1,30 +1,32 @@
 import type { Locale } from '#lib/i18n/index.ts'
 import type { SomedayPin } from '#lib/map/bounds.ts'
-import type { User } from '#lib/server/db/schema.ts'
+import type { Home } from '#lib/server/db/schema.ts'
+import type { Viewer } from '#lib/server/policy.ts'
 import type { Actions, PageServerLoad } from './$types'
 import { Buffer } from 'node:buffer'
 import { error, fail } from '@sveltejs/kit'
-import { and, asc, desc, eq, notInArray } from 'drizzle-orm'
+import { and, asc, desc, eq, not } from 'drizzle-orm'
 import { groupBy } from '#lib/group.ts'
 import { createT } from '#lib/i18n/index.ts'
 import { byPhase, currentStop, PHASES, today, tripPhase } from '#lib/itinerary.ts'
 import { dayTripRoutes } from '#lib/map/bounds.ts'
 import { PILE } from '#lib/photos.ts'
 import { signedIn } from '#lib/server/auth/guard.ts'
+import { siteOwner } from '#lib/server/auth/owner.ts'
 import { addStopHereCommand, startTripHereCommand } from '#lib/server/commands.ts'
 import { dayTripsWhere } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { photos, stops, trips } from '#lib/server/db/schema.ts'
-import { findDestination, visibleDestinations } from '#lib/server/destinations.ts'
+import { readableDestination, visibleDestinations } from '#lib/server/destinations.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 import { homeOn, listHomes, placedHome } from '#lib/server/homes.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
+import { canEditDestination, canSeeHomesOf, isGuestOf, isSiteOwner, photosReadableBy, tripsReadableBy } from '#lib/server/policy.ts'
 import { clearPortrait, portraitStamp, setPortrait } from '#lib/server/portrait.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
-import { ValidationError } from '#lib/server/trips.ts'
-import { photoVisibleTo, tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
+import { editableTrip, ValidationError } from '#lib/server/trips.ts'
 import { whereabouts } from '#lib/server/whereabouts.ts'
 import { simplify } from '#lib/simplify.ts'
 
@@ -32,10 +34,11 @@ const HOME_DETAIL = 0.001
 
 const MAX_COUNTRIES = 3
 
-async function somedayFollowFor(user: User | null) {
+// The home page is the site owner's, so being them is what makes it 'owner' here
+async function somedayFollowFor(user: Viewer) {
   if (!user)
     return 'anonymous'
-  if (user.role === 'owner')
+  if (isSiteOwner(user))
     return 'owner'
   if (await followsEverything(db, user.id))
     return 'everything'
@@ -43,7 +46,8 @@ async function somedayFollowFor(user: User | null) {
 }
 
 export const load: PageServerLoad = async ({ locals }) => {
-  const visible = tripVisibleTo(locals.user)
+  const visible = tripsReadableBy(locals.user)
+  const owner = await siteOwner(db)
   const rows = await db.select({
     id: stops.id,
     tripId: stops.tripId,
@@ -77,7 +81,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   const shots = await db.select({ id: photos.id, tripId: photos.tripId, caption: photos.caption })
     .from(photos)
     .innerJoin(trips, eq(trips.id, photos.tripId))
-    .where(and(visible, photoVisibleTo(locals.user)))
+    .where(and(visible, photosReadableBy(locals.user)))
     .orderBy(asc(photos.position))
 
   const shotsByTrip = new Map<number, { photos: typeof shots, total: number }>()
@@ -99,35 +103,47 @@ export const load: PageServerLoad = async ({ locals }) => {
   const day = today(now)
   const stopsOf = (trip: { id: number }) => stopsByTrip.get(trip.id) ?? []
 
-  // The dashed legs out from home and back. Home is only ever told to people who are signed in, and as coarsely as
-  // the at home line has it. The way back waits until the trip is over
-  const moves = locals.user
-    ? await listHomes(db)
-    : []
-  const placed = (day: string | null) => placedHome(moves, day)
+  // The dashed legs out from home and back. A home is only ever told to its owner and their guests, and as coarsely
+  // as the at home line has it. The way back waits until the trip is over
+  const movesOf = new Map<number, Home[]>()
+  for (const ownerId of new Set(visibleTrips.map(trip => trip.ownerId))) {
+    if (await canSeeHomesOf(db, locals.user, ownerId))
+      movesOf.set(ownerId, await listHomes(db, ownerId))
+  }
 
-  const listed = visibleTrips.map(trip => ({
-    ...trip,
-    countries: countries.get(trip.id) ?? [],
-    stops: stopsOf(trip),
-    shots: shotsByTrip.get(trip.id) ?? { photos: [], total: 0 },
-    homes: {
-      from: placed(trip.startDate),
-      to: trip.endDate && trip.endDate < day
-        ? placed(trip.endDate)
-        : null,
-    },
-  }))
+  const listed = visibleTrips.map((trip) => {
+    const placed = (day: string | null) => placedHome(movesOf.get(trip.ownerId) ?? [], day)
+
+    return {
+      ...trip,
+      countries: countries.get(trip.id) ?? [],
+      stops: stopsOf(trip),
+      shots: shotsByTrip.get(trip.id) ?? { photos: [], total: 0 },
+      homes: {
+        from: placed(trip.startDate),
+        to: trip.endDate && trip.endDate < day
+          ? placed(trip.endDate)
+          : null,
+      },
+    }
+  })
   const phases = byPhase(listed, day, stopsOf)
 
-  const home = await homeOn(db, day)
+  // Where I am is about me, so only my own trips and my own home go into it
+  const seesHome = Boolean(owner && await canSeeHomesOf(db, locals.user, owner.id))
+  const home = owner
+    ? await homeOn(db, owner.id, day)
+    : undefined
+  const mine = byPhase(listed.filter(trip => trip.ownerId === owner?.id), day, stopsOf)
 
-  // Trips this reader can't see still decide whether "at home" would be true
+  // Trips of mine this reader can't see still decide whether "at home" would be true
+  const hidden = owner
+    ? await db.select({ id: trips.id, startDate: trips.startDate, endDate: trips.endDate })
+        .from(trips)
+        .where(and(eq(trips.ownerId, owner.id), not(visible)))
+    : []
   const hiddenStops = await db.select({ tripId: stops.tripId, arriveOn: stops.arriveOn, departOn: stops.departOn }).from(stops)
-  const hiddenUnderway = (await db.select({ id: trips.id, startDate: trips.startDate, endDate: trips.endDate })
-    .from(trips)
-    .where(notInArray(trips.visibility, visibleVisibilities(locals.user))))
-    .some(trip => tripPhase(trip, day, hiddenStops.filter(stop => stop.tripId === trip.id)) === 'now')
+  const hiddenUnderway = hidden.some(trip => tripPhase(trip, day, hiddenStops.filter(stop => stop.tripId === trip.id)) === 'now')
 
   const follow = await somedayFollowFor(locals.user)
   const reader = follow === 'reader'
@@ -175,17 +191,17 @@ export const load: PageServerLoad = async ({ locals }) => {
         : null,
     }))),
     whereabouts: whereabouts({
-      phases,
+      phases: mine,
       stopsOf,
-      signedIn: Boolean(locals.user),
+      signedIn: seesHome,
       hiddenUnderway,
       home,
       day,
     }),
     dayTrips,
-    // The legs out from home and back start and end there, so only signed-in readers get them
+    // The legs out from home and back start and end there, so only those who may know that home get them
     legs: (await legsOf(db, visibleTrips.map(trip => trip.id)))
-      .filter(leg => locals.user || leg.segment === 'arrive')
+      .filter(leg => leg.segment === 'arrive' || movesOf.has(tripsById.get(leg.tripId)!.ownerId))
       // The home map never zooms in past 11, where a thousandth of a degree is about a pixel and a half. Every trip's
       // roads at full detail came to about 20k points
       .map(leg => drawableLeg(leg.path
@@ -199,23 +215,23 @@ export const load: PageServerLoad = async ({ locals }) => {
     somedayFollow: follow,
     portrait: await portraitStamp(db),
     // What this guest has put forward. I have the admin for that, and a visitor has to sign in first
-    suggested: locals.user && (follow === 'reader' || follow === 'everything')
-      ? await suggestionsBy(db, locals.user.id)
+    suggested: locals.user && owner && (follow === 'reader' || follow === 'everything')
+      ? await suggestionsBy(db, locals.user.id, owner.id)
       : null,
     // For the passport. The same people who may be told I'm at home may know where that is
-    home: locals.user && home
+    home: seesHome && home
       ? { name: home.name, country: home.country }
       : null,
     now: now.toISOString(),
   }
 }
 
-async function visibleDestination(request: Request, user: User, locale: Locale) {
+async function visibleDestination(request: Request, user: Viewer, locale: Locale) {
   const id = Number((await request.formData()).get('destinationId'))
   const destination = Number.isInteger(id)
-    ? await findDestination(db, id)
+    ? await readableDestination(db, user, id)
     : undefined
-  if (!destination || !visibleVisibilities(user).includes(destination.visibility))
+  if (!destination)
     error(404, createT(locale)('errors.destinationNotFound'))
   return destination
 }
@@ -223,12 +239,14 @@ async function visibleDestination(request: Request, user: User, locale: Locale) 
 // Where I right-clicked on the map. Mine alone, whatever anyone else posts
 // Editing from the home page is mine alone. Anyone else gets a 403, whatever they post
 function mine(locals: App.Locals) {
-  if (locals.user?.role !== 'owner')
+  const user = locals.user
+  if (!user || !isSiteOwner(user))
     error(403, createT(locals.locale)('errors.forbidden'))
+  return user
 }
 
 async function ownSpot(request: Request, locals: App.Locals) {
-  mine(locals)
+  const user = mine(locals)
 
   const form = await request.formData()
   const [lat, lng] = [
@@ -239,6 +257,7 @@ async function ownSpot(request: Request, locals: App.Locals) {
     error(400, createT(locals.locale)('errors.invalidCoordinates'))
 
   return {
+    user,
     form,
     spot: {
       lat,
@@ -280,17 +299,17 @@ export const actions: Actions = {
     await clearPortrait(db, storage)
   },
   startTrip: async ({ request, locals }) => {
-    const { spot } = await ownSpot(request, locals)
-    const trip = await startTripHereCommand(db, spot)
+    const { user, spot } = await ownSpot(request, locals)
+    const trip = await startTripHereCommand(db, user, spot)
     return { tripId: trip.id }
   },
   addStop: async ({ request, locals }) => {
-    const { form, spot } = await ownSpot(request, locals)
-    const [trip] = await db.select({ id: trips.id, title: trips.title }).from(trips).where(eq(trips.id, Number(form.get('tripId'))))
-    if (!trip)
+    const { user, form, spot } = await ownSpot(request, locals)
+    const trip = await editableTrip(db, user, Number(form.get('tripId')))
+    const stop = trip && await addStopHereCommand(db, user, trip.id, spot)
+    if (!trip || !stop)
       error(404, createT(locals.locale)('errors.tripNotFound'))
 
-    const stop = await addStopHereCommand(db, trip.id, spot)
     return { stop: stop.name, trip: trip.title }
   },
   follow: async ({ request, locals }) => {
@@ -300,8 +319,8 @@ export const actions: Actions = {
     // Once it's planned the trip carries the news, so there's nothing left to wait for. A trip this reader can't see
     // carries nothing to them, and a follow button that quietly did nothing would say why
     const planned = destination.tripId !== null
-      && Boolean((await db.select({ id: trips.id }).from(trips).where(and(eq(trips.id, destination.tripId), tripVisibleTo(user))))[0])
-    if (user.role !== 'owner' && !planned)
+      && Boolean((await db.select({ id: trips.id }).from(trips).where(and(eq(trips.id, destination.tripId), tripsReadableBy(user))))[0])
+    if (!canEditDestination(user, destination) && !planned)
       await followDestination(db, user.id, destination.id)
   },
   unfollow: async ({ request, locals }) => {
@@ -314,11 +333,12 @@ export const actions: Actions = {
     const form = await request.formData()
     const values = fields(form, ['place'])
 
-    // Nothing for me to ask of myself
-    if (user.role === 'owner')
+    // Nothing for me to ask of myself. The box is mine, so only someone I've let in can put a place in it
+    const owner = await siteOwner(db)
+    if (!owner || !await isGuestOf(db, user, owner.id))
       return
 
-    const made = await attempt(locals.locale, 'suggest', values, () => suggest(db, user.id, {
+    const made = await attempt(locals.locale, 'suggest', values, () => suggest(db, user.id, owner.id, {
       place: values.place,
       together: form.has('together'),
     }))

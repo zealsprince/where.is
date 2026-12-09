@@ -1,19 +1,21 @@
 import type { Trip } from '#lib/server/db/schema.ts'
+import type { Viewer } from '#lib/server/policy.ts'
 import type { RequestHandler } from './$types'
 import { json } from '@sveltejs/kit'
 import { asc, eq } from 'drizzle-orm'
-import { badRequest, created, endpoint, findTrip, found, noContent, notify, patch, pick, readBody, TRIP_FIELDS, tripBySlug } from '#lib/server/api.ts'
+import { actor, badRequest, created, endpoint, findTrip, found, noContent, notFound, notify, patch, pick, readBody, TRIP_FIELDS, tripBySlug } from '#lib/server/api.ts'
 import { createTripCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops } from '#lib/server/db/schema.ts'
 import { legsOf } from '#lib/server/legs.ts'
 import { deleteTripPhotos, photosForTrip } from '#lib/server/photos.ts'
+import { canDeleteTrip } from '#lib/server/policy.ts'
 import { slugify } from '#lib/server/slug.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { deleteTrip } from '#lib/server/trips.ts'
 
-async function details(trip: Trip, viewer: App.Locals['user']) {
+async function details(trip: Trip, viewer: Viewer) {
   const dayTrips = await dayTripsForTrip(db, trip.id)
   const tripStops = await db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position))
 
@@ -30,17 +32,20 @@ async function details(trip: Trip, viewer: App.Locals['user']) {
 }
 
 export const GET: RequestHandler = endpoint(async ({ params, locals }) => {
-  return json(await details(await tripBySlug(params.slug), locals.user))
+  const me = actor(locals)
+  return json(await details(await tripBySlug(me, params.slug), me))
 })
 
-export const PUT: RequestHandler = endpoint(async ({ params, request }) => {
+// A slug that's taken by someone else's trip fails as taken when the create tries it, the same as on the admin
+export const PUT: RequestHandler = endpoint(async ({ params, request, locals }) => {
+  const me = actor(locals)
   const body = await readBody(request)
   const input = pick(body, TRIP_FIELDS)
   const slug = input.slug ?? params.slug
-  const existing = await findTrip(params.slug)
+  const existing = await findTrip(me, params.slug)
 
   if (existing) {
-    return json(await updateTripCommand(db, existing.id, { ...input, slug }, {
+    return json(await updateTripCommand(db, me, existing.id, { ...input, slug }, {
       notify: notify(body.notify),
     }))
   }
@@ -49,25 +54,29 @@ export const PUT: RequestHandler = endpoint(async ({ params, request }) => {
   if (slugify(slug) !== slug)
     badRequest('The slug must be lowercase letters, digits and single hyphens')
 
-  return created(await createTripCommand(db, { ...input, slug }, {
+  return created(await createTripCommand(db, me, { ...input, slug }, {
     notify: notify(body.notify),
   }))
 })
 
-export const PATCH: RequestHandler = endpoint(async ({ params, request }) => {
-  const trip = await tripBySlug(params.slug)
+export const PATCH: RequestHandler = endpoint(async ({ params, request, locals }) => {
+  const me = actor(locals)
+  const trip = await tripBySlug(me, params.slug)
   const body = await readBody(request)
   const input = patch(trip, body, TRIP_FIELDS)
 
-  return json(found(await updateTripCommand(db, trip.id, input, {
+  return json(found(await updateTripCommand(db, me, trip.id, input, {
     notify: notify(body.notify),
   })))
 })
 
-export const DELETE: RequestHandler = endpoint(async ({ params }) => {
-  const trip = await tripBySlug(params.slug)
+export const DELETE: RequestHandler = endpoint(async ({ params, locals }) => {
+  const me = actor(locals)
+  const trip = await tripBySlug(me, params.slug)
+  if (!canDeleteTrip(me, trip))
+    notFound()
 
-  await deleteTripPhotos(db, storage, trip.id)
-  await deleteTrip(db, trip.id)
+  await deleteTripPhotos(db, me, storage, trip.id)
+  await deleteTrip(db, me, trip.id)
   return noContent()
 })

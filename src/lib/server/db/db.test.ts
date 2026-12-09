@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { dayTripPins, dayTrips, journalEntries, notifications, stops, trips, users } from './schema.ts'
 import { seed } from './seed.ts'
-import { TEST_DB, testDb } from './testing.ts'
+import { TEST_DB, testDb, testOwner } from './testing.ts'
 
 describe('seed', () => {
   it('inserts one trip with ordered stops and stays idempotent', async () => {
     const db = await testDb()
-    await seed(db)
-    await seed(db)
+    const owner = await testOwner(db)
+    await seed(db, owner.id)
+    await seed(db, owner.id)
 
     const allTrips = await db.select().from(trips)
     expect(allTrips).toHaveLength(1)

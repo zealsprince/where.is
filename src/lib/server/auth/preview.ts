@@ -1,6 +1,6 @@
 import type { Cookies } from '@sveltejs/kit'
-import type { User } from '../db/schema.ts'
 import { dev } from '$app/env'
+import { canViewAs } from '../policy.ts'
 
 export const VIEW_AS_COOKIE = 'view_as'
 
@@ -28,14 +28,15 @@ export function clearViewAs(cookies: Cookies) {
 }
 
 // Who the pages should think is looking. The cookie only counts on the owner's own session, on anyone else's it's ignored
-export function viewAs(user: User | null, cookie: string | undefined): { user: User | null, view: View | null } {
-  if (user?.role !== 'owner' || !isView(cookie))
+export function viewAs(user: App.Locals['user'], cookie: string | undefined): { user: App.Locals['user'], view: View | null } {
+  if (!canViewAs(user) || !isView(cookie))
     return { user, view: null }
 
   return {
-    // The same row with the role turned down, so everything that asks "may this reader see it" answers as for a guest
+    // The same row turned into one of my guests: the role down, and standIn so the policy treats nothing as mine
+    // while still counting me as the host. Without it my own private trips would still show
     user: cookie === 'guest'
-      ? { ...user, role: 'guest' }
+      ? { ...user!, role: 'guest', standIn: true }
       : null,
     view: cookie,
   }

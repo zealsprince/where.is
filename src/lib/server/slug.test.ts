@@ -2,7 +2,7 @@ import type { Db } from './db/client.ts'
 import type { Trip } from './db/schema.ts'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { trips } from './db/schema.ts'
-import { testDb } from './db/testing.ts'
+import { testDb, testOwner } from './db/testing.ts'
 import { slugify, uniqueSlug } from './slug.ts'
 
 describe('slugify', () => {
@@ -27,12 +27,24 @@ describe('slugify', () => {
 describe('uniqueSlug', () => {
   let db: Db
   let first: Trip
+  let ownerId: number
 
   beforeAll(async () => {
     db = await testDb()
+    ownerId = (await testOwner(db)).id
     ;[first] = await db.insert(trips).values([
-      { slug: 'lisbon', title: 'Lisbon', startDate: '2026-01-01' },
-      { slug: 'lisbon-2', title: 'Lisbon again', startDate: '2026-02-01' },
+      {
+        ownerId,
+        slug: 'lisbon',
+        title: 'Lisbon',
+        startDate: '2026-01-01',
+      },
+      {
+        ownerId,
+        slug: 'lisbon-2',
+        title: 'Lisbon again',
+        startDate: '2026-02-01',
+      },
     ]).returning()
   })
 
@@ -47,7 +59,12 @@ describe('uniqueSlug', () => {
 
   it('keeps suffixed slugs within 64 characters', async () => {
     const long = 'y'.repeat(64)
-    await db.insert(trips).values({ slug: long, title: 'Long', startDate: '2026-03-01' })
+    await db.insert(trips).values({
+      ownerId,
+      slug: long,
+      title: 'Long',
+      startDate: '2026-03-01',
+    })
     expect(await uniqueSlug(db, long)).toBe(`${'y'.repeat(62)}-2`)
   })
 })

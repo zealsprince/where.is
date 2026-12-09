@@ -10,7 +10,8 @@ declare global {
   namespace App {
     // interface Error {}
     interface Locals {
-      user: User | null
+      // standIn is set while I look at the site as one of my guests, see preview.ts
+      user: (User & { standIn?: boolean }) | null
       locale: Locale
       // Set while I'm looking at the site as a guest or a visitor. user is then who I'm standing in for
       viewingAs: View | null

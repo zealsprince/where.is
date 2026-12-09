@@ -1,5 +1,6 @@
 import type { MessageKey } from '#lib/i18n/index.ts'
 import type { Db } from './db/client.ts'
+import type { User } from './db/schema.ts'
 import { Buffer } from 'node:buffer'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,19 +8,21 @@ import { join } from 'node:path'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { photos, trips } from './db/schema.ts'
-import { testDb } from './db/testing.ts'
+import { testDb, testGuest, testOwner } from './db/testing.ts'
 import { addPhoto, assignEntryPhotos, deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photoKey, photosForTrip, photoType, processImage, replacePhoto, updatePhoto } from './photos.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { addJournalEntry, addStop, createTrip, deleteJournalEntry, ValidationError } from './trips.ts'
 
 let db: Db
+let owner: User
 let root: string
 let tripId: number
 
 beforeEach(async () => {
   db = await testDb()
+  owner = await testOwner(db)
   root = mkdtempSync(join(tmpdir(), 'photos-'))
-  tripId = (await createTrip(db, { title: 'Portugal', startDate: '2026-05-01' })).id
+  tripId = (await createTrip(db, owner, { title: 'Portugal', startDate: '2026-05-01' })).id
 })
 
 afterEach(() => {
@@ -187,19 +190,16 @@ describe('processImage', () => {
   })
 })
 
-const OWNER = { role: 'owner' } as const
-const GUEST = { role: 'guest' } as const
-
 describe('photos', () => {
   const storage = () => createLocalStorage(root)
 
   async function add(input = {}) {
-    return addPhoto(db, storage(), tripId, { buffer: await png(300), type: 'image/png', name: 'a.png' }, input)
+    return (await addPhoto(db, owner, storage(), tripId, { buffer: await png(300), type: 'image/png', name: 'a.png' }, input))!
   }
 
   it('knows a photo only on its own trip', async () => {
     const photo = await add()
-    const other = await createTrip(db, { title: 'Elsewhere', startDate: '2026-06-01' })
+    const other = await createTrip(db, owner, { title: 'Elsewhere', startDate: '2026-06-01' })
 
     expect(await photoInTrip(db, photo.id, tripId)).toBe(true)
     expect(await photoInTrip(db, photo.id, other.id)).toBe(false)
@@ -212,14 +212,14 @@ describe('photos', () => {
     expect(files()).toEqual([`${photo.id}-large.webp`, `${photo.id}-thumb.webp`])
     expect(await db.select().from(photos)).toHaveLength(1)
 
-    expect(await deletePhoto(db, storage(), photo.id)).toBe(true)
+    expect(await deletePhoto(db, owner, storage(), photo.id)).toBe(true)
     expect(files()).toEqual([])
     expect(await db.select().from(photos)).toHaveLength(0)
-    expect(await deletePhoto(db, storage(), photo.id)).toBe(false)
+    expect(await deletePhoto(db, owner, storage(), photo.id)).toBe(false)
   })
 
   it('leaves nothing behind when the file isn\'t an image', async () => {
-    await expectInvalid(() => addPhoto(db, storage(), tripId, {
+    await expectInvalid(() => addPhoto(db, owner, storage(), tripId, {
       buffer: Buffer.from('hello'),
       type: 'image/jpeg',
       name: 'notes.jpg',
@@ -234,13 +234,13 @@ describe('photos', () => {
       put: () => Promise.reject(new Error('disk full')),
     }
     const buffer = await png(50)
-    await expectInvalid(() => addPhoto(db, broken, tripId, { buffer, type: 'image/png', name: 'a.png' }), 'errors.photoFailed')
+    await expectInvalid(() => addPhoto(db, owner, broken, tripId, { buffer, type: 'image/png', name: 'a.png' }), 'errors.photoFailed')
     expect(await db.select().from(photos)).toHaveLength(0)
   })
 
   it('checks the type and size', async () => {
-    await expectInvalid(async () => addPhoto(db, storage(), tripId, { buffer: await png(10), type: 'image/heic', name: 'a.heic' }), 'errors.photoType')
-    await expectInvalid(() => addPhoto(db, storage(), tripId, {
+    await expectInvalid(async () => addPhoto(db, owner, storage(), tripId, { buffer: await png(10), type: 'image/heic', name: 'a.heic' }), 'errors.photoType')
+    await expectInvalid(() => addPhoto(db, owner, storage(), tripId, {
       buffer: Buffer.alloc(25 * 1024 * 1024 + 1),
       type: 'image/jpeg',
       name: 'big.jpg',
@@ -252,63 +252,64 @@ describe('photos', () => {
     const second = await add()
     await db.update(trips).set({ updatedAt: '2000-01-01T00:00:00.000Z' })
 
-    expect(await movePhoto(db, second.id, 'up')).toBe(true)
-    expect((await photosForTrip(db, tripId, OWNER)).map(photo => photo.id)).toEqual([second.id, first.id])
-    expect(await movePhoto(db, second.id, 'up')).toBe(false)
+    expect(await movePhoto(db, owner, second.id, 'up')).toBe(true)
+    expect((await photosForTrip(db, tripId, owner)).map(photo => photo.id)).toEqual([second.id, first.id])
+    expect(await movePhoto(db, owner, second.id, 'up')).toBe(false)
     expect((await db.select().from(trips))[0]!.updatedAt).not.toBe('2000-01-01T00:00:00.000Z')
   })
 
   it('updates the caption and only takes stops of the same trip', async () => {
-    const stop = await addStop(db, tripId, { name: 'Lisbon' })
-    const other = await createTrip(db, { title: 'Elsewhere', startDate: '2026-06-01' })
-    const foreign = await addStop(db, other.id, { name: 'Oslo' })
+    const stop = (await addStop(db, owner, tripId, { name: 'Lisbon' }))!
+    const other = await createTrip(db, owner, { title: 'Elsewhere', startDate: '2026-06-01' })
+    const foreign = (await addStop(db, owner, other.id, { name: 'Oslo' }))!
     const photo = await add()
 
-    const updated = await updatePhoto(db, photo.id, {
+    const updated = await updatePhoto(db, owner, photo.id, {
       caption: '  Tram 28 ',
       stopId: String(stop.id),
     })
     expect(updated?.caption).toBe('Tram 28')
-    expect((await photosForTrip(db, tripId, OWNER))[0].stopName).toBe('Lisbon')
+    expect((await photosForTrip(db, tripId, owner))[0].stopName).toBe('Lisbon')
 
-    await expectInvalid(async () => updatePhoto(db, photo.id, {
+    await expectInvalid(async () => updatePhoto(db, owner, photo.id, {
       caption: '',
       stopId: String(foreign.id),
     }), 'errors.invalidStop')
-    expect(await updatePhoto(db, 999, { caption: 'x' })).toBeUndefined()
+    expect(await updatePhoto(db, owner, 999, { caption: 'x' })).toBeUndefined()
   })
 
   it('holds a photo back to guests or to me alone', async () => {
     const open = await add()
     const guests = await add({ visibility: 'guests' })
     const mine = await add({ visibility: 'private' })
-    const seenBy = async (viewer: typeof OWNER | typeof GUEST | null) => (await photosForTrip(db, tripId, viewer)).map(photo => photo.id)
+    const guest = await testGuest(db, owner.id, 'guest@example.com')
+    const seenBy = async (viewer: User | null) => (await photosForTrip(db, tripId, viewer)).map(photo => photo.id)
 
     expect(await seenBy(null)).toEqual([open.id])
-    expect(await seenBy(GUEST)).toEqual([open.id, guests.id])
-    expect(await seenBy(OWNER)).toEqual([open.id, guests.id, mine.id])
+    expect(await seenBy(guest)).toEqual([open.id, guests.id])
+    expect(await seenBy(owner)).toEqual([open.id, guests.id, mine.id])
   })
 
   it('takes guests, private or nothing as a visibility, and never public', async () => {
     const photo = await add({ visibility: 'guests' })
     expect(photo.visibility).toBe('guests')
-    expect((await updatePhoto(db, photo.id, { visibility: 'private' }))?.visibility).toBe('private')
-    expect((await updatePhoto(db, photo.id, { visibility: '' }))?.visibility).toBeNull()
+    expect((await updatePhoto(db, owner, photo.id, { visibility: 'private' }))?.visibility).toBe('private')
+    expect((await updatePhoto(db, owner, photo.id, { visibility: '' }))?.visibility).toBeNull()
 
-    await expectInvalid(async () => updatePhoto(db, photo.id, { visibility: 'public' }), 'errors.invalidVisibility')
+    await expectInvalid(async () => updatePhoto(db, owner, photo.id, { visibility: 'public' }), 'errors.invalidVisibility')
     await expectInvalid(() => add({ visibility: 'everyone' }), 'errors.invalidVisibility')
   })
 
   it('removes the files of a whole trip', async () => {
     await add()
     await add()
-    await deleteTripPhotos(db, storage(), tripId)
+    await deleteTripPhotos(db, owner, storage(), tripId)
     expect(files()).toEqual([])
   })
 
   it('swaps a photo\'s image and keeps everything else about it', async () => {
     const photo = await add({ caption: 'Porto', visibility: 'guests' })
-    const replaced = await replacePhoto(db, storage(), photo.id, { buffer: await jpeg(3000, 2000), type: 'image/jpeg', name: 'better.jpg' })
+    const replaced = await replacePhoto(db, owner, storage(), photo.id, { buffer: await jpeg(3000, 2000), type: 'image/jpeg', name: 'better.jpg' })
 
     expect(replaced).toMatchObject({
       id: photo.id,
@@ -328,11 +329,11 @@ describe('photos', () => {
   })
 
   it('turns a replacement away for a photo that isn\'t there or a file it can\'t take', async () => {
-    expect(await replacePhoto(db, storage(), 999, { buffer: await png(10), type: 'image/png', name: 'a.png' })).toBeUndefined()
+    expect(await replacePhoto(db, owner, storage(), 999, { buffer: await png(10), type: 'image/png', name: 'a.png' })).toBeUndefined()
 
     const photo = await add()
     const buffer = await png(10)
-    await expectInvalid(() => replacePhoto(db, storage(), photo.id, { buffer, type: 'image/gif', name: 'a.gif' }), 'errors.photoType')
+    await expectInvalid(() => replacePhoto(db, owner, storage(), photo.id, { buffer, type: 'image/gif', name: 'a.gif' }), 'errors.photoType')
   })
 
   it('keeps an HDR large image as a JPEG and everything else as WebP', () => {
@@ -360,6 +361,7 @@ describe('photos on journal entries', () => {
 
   beforeEach(async () => {
     db = await testDb()
+    owner = await testOwner(db)
   })
 
   // Rows straight in: these tests are about which entry a photo sits with, not about the files
@@ -373,35 +375,35 @@ describe('photos on journal entries', () => {
   }
 
   it('gives an entry the photos I tick and takes back the ones I untick', async () => {
-    const trip = await createTrip(db, { title: 'Helsinki', startDate: '2024-09-17' })
-    const entry = await addJournalEntry(db, trip.id, { date: '2024-09-26', body: 'Coastal hiking with the boys' })
+    const trip = await createTrip(db, owner, { title: 'Helsinki', startDate: '2024-09-17' })
+    const entry = (await addJournalEntry(db, owner, trip.id, { date: '2024-09-26', body: 'Coastal hiking with the boys' }))!
     const added = []
     for (const position of [1, 2, 3])
       added.push(await photoRow(trip.id, position))
     const [a, b, c] = added
 
-    await assignEntryPhotos(db, trip.id, entry.id, [a.id, b.id])
+    await assignEntryPhotos(db, owner, trip.id, entry.id, [a.id, b.id])
     expect((await photosForTrip(db, trip.id, null)).map(photo => photo.entryId)).toEqual([entry.id, entry.id, null])
 
-    await assignEntryPhotos(db, trip.id, entry.id, [c.id])
+    await assignEntryPhotos(db, owner, trip.id, entry.id, [c.id])
     expect((await photosForTrip(db, trip.id, null)).map(photo => photo.entryId)).toEqual([null, null, entry.id])
   })
 
   it('only takes an entry of the photo\'s own trip, and lets go when the entry goes', async () => {
-    const trip = await createTrip(db, { title: 'Helsinki', startDate: '2024-09-17' })
-    const other = await createTrip(db, { title: 'Glasgow', startDate: '2023-07-20' })
-    const entry = await addJournalEntry(db, trip.id, { date: '2024-09-26', body: 'Assorted Helsinki moments' })
-    const foreign = await addJournalEntry(db, other.id, { date: '2023-07-21', body: 'Edinburgh quiet sights' })
+    const trip = await createTrip(db, owner, { title: 'Helsinki', startDate: '2024-09-17' })
+    const other = await createTrip(db, owner, { title: 'Glasgow', startDate: '2023-07-20' })
+    const entry = (await addJournalEntry(db, owner, trip.id, { date: '2024-09-26', body: 'Assorted Helsinki moments' }))!
+    const foreign = (await addJournalEntry(db, owner, other.id, { date: '2023-07-21', body: 'Edinburgh quiet sights' }))!
     const photo = await photoRow(trip.id, 1)
 
-    expect((await updatePhoto(db, photo.id, {
+    expect((await updatePhoto(db, owner, photo.id, {
       entryId: String(entry.id),
     }))?.entryId).toBe(entry.id)
-    await expect(updatePhoto(db, photo.id, {
+    await expect(updatePhoto(db, owner, photo.id, {
       entryId: String(foreign.id),
     })).rejects.toThrow(ValidationError)
 
-    await deleteJournalEntry(db, entry.id)
+    await deleteJournalEntry(db, owner, entry.id)
     expect((await photosForTrip(db, trip.id, null))[0].entryId).toBeNull()
   })
 })

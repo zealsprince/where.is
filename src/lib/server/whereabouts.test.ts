@@ -93,6 +93,7 @@ describe('whereabouts', () => {
   it('names the home I have on file, to signed-in readers only', () => {
     const home = {
       id: 1,
+      ownerId: 1,
       name: 'Calgary',
       country: 'Canada',
       lat: 51.05,

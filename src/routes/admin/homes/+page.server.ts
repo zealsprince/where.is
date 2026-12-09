@@ -1,5 +1,6 @@
 import type { Actions, PageServerLoad } from './$types'
 import { today } from '#lib/itinerary.ts'
+import { admin } from '#lib/server/auth/guard.ts'
 import { createHomeCommand, updateHomeCommand } from '#lib/server/commands.ts'
 import { db } from '#lib/server/db/index.ts'
 import { attempt, fields, notFound } from '#lib/server/form.ts'
@@ -13,17 +14,19 @@ const HOME_FIELDS = [
   'since',
 ] as const
 
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = async ({ locals }) => {
+  const user = admin(locals)
+
   return {
-    homes: await listHomes(db),
-    currentId: (await homeOn(db, today()))?.id ?? null,
+    homes: await listHomes(db, user.id),
+    currentId: (await homeOn(db, user.id, today()))?.id ?? null,
   }
 }
 
 export const actions: Actions = {
   create: async ({ request, locals }) => {
     const values = fields(await request.formData(), HOME_FIELDS)
-    const created = await attempt(locals.locale, 'newHome', values, () => createHomeCommand(db, values))
+    const created = await attempt(locals.locale, 'newHome', values, () => createHomeCommand(db, admin(locals), values))
     if (!created.ok)
       return created.failure
 
@@ -33,7 +36,7 @@ export const actions: Actions = {
     const form = await request.formData()
     const scope = `home-${form.get('id')}`
     const values = fields(form, HOME_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updateHomeCommand(db, Number(form.get('id')), values))
+    const updated = await attempt(locals.locale, scope, values, () => updateHomeCommand(db, admin(locals), Number(form.get('id')), values))
     if (!updated.ok)
       return updated.failure
 
@@ -43,7 +46,7 @@ export const actions: Actions = {
   },
   delete: async ({ request, locals }) => {
     const form = await request.formData()
-    if (!await deleteHome(db, Number(form.get('id'))))
+    if (!await deleteHome(db, admin(locals), Number(form.get('id'))))
       return notFound(locals.locale, `home-${form.get('id')}`, 'errors.homeNotFound')
   },
 }

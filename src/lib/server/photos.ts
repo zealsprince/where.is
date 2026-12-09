@@ -3,16 +3,16 @@ import type { Metadata, Sharp } from 'sharp'
 import type { PhotoExif } from '#lib/exif.ts'
 import type { Db } from './db/client.ts'
 import type { Photo } from './db/schema.ts'
+import type { Actor, Viewer } from './policy.ts'
 import type { Storage } from './storage/client.ts'
 import type { Field } from './trips.ts'
-import type { Viewer } from './visibility.ts'
 import { and, asc, desc, eq, gt, inArray, lt, max } from 'drizzle-orm'
 import exifReader from 'exif-reader'
 import sharp from 'sharp'
 import { PHOTO_VISIBILITIES } from '#lib/visibility.ts'
 import { photos, stops } from './db/schema.ts'
-import { choice, touch, tripEntryId, tripStopId, ValidationError } from './trips.ts'
-import { photoVisibleTo } from './visibility.ts'
+import { photosEditableBy, photosReadableBy } from './policy.ts'
+import { choice, editableTrip, touch, tripEntryId, tripStopId, ValidationError } from './trips.ts'
 
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024
@@ -230,7 +230,7 @@ export async function processImage(buffer: Buffer) {
   }
 }
 
-async function photoValues(db: Db, tripId: number, input: PhotoInput) {
+async function photoValues(db: Pick<Db, 'select'>, tripId: number, input: PhotoInput) {
   return {
     caption: input.caption?.trim() || null,
     stopId: await tripStopId(db, tripId, input.stopId),
@@ -239,7 +239,12 @@ async function photoValues(db: Db, tripId: number, input: PhotoInput) {
   }
 }
 
-export async function addPhoto(db: Db, storage: Storage, tripId: number, file: PhotoFile, input: PhotoInput = {}): Promise<Photo> {
+// Undefined for a trip that isn't there or isn't the actor's to add to. That's asked before the image is worked on,
+// and again in the transaction that adds the row
+export async function addPhoto(db: Db, actor: Actor, storage: Storage, tripId: number, file: PhotoFile, input: PhotoInput = {}): Promise<Photo | undefined> {
+  if (!await editableTrip(db, actor, tripId))
+    return undefined
+
   if (!(PHOTO_TYPES as readonly string[]).includes(file.type))
     throw new ValidationError('errors.photoType')
   if (file.buffer.length > MAX_PHOTO_BYTES)
@@ -249,6 +254,9 @@ export async function addPhoto(db: Db, storage: Storage, tripId: number, file: P
   const image = await processImage(file.buffer)
 
   const photo = await db.transaction(async (tx) => {
+    if (!await editableTrip(tx, actor, tripId))
+      return undefined
+
     const { last } = (await tx.select({
       last: max(photos.position),
     }).from(photos).where(eq(photos.tripId, tripId)))[0] ?? {}
@@ -264,13 +272,15 @@ export async function addPhoto(db: Db, storage: Storage, tripId: number, file: P
     }).returning()
     return row
   })
+  if (!photo)
+    return undefined
 
   try {
     await storage.put(photoKey(photo, 'large'), image.large, photoType(photo, 'large'))
     await storage.put(photoKey(photo, 'thumb'), image.thumb, photoType(photo, 'thumb'))
   }
   catch {
-    await db.delete(photos).where(eq(photos.id, photo.id))
+    await db.delete(photos).where(and(eq(photos.id, photo.id), photosEditableBy(actor)))
     await storage.delete(VARIANTS.map(variant => photoKey(photo, variant))).catch(() => {})
     throw new ValidationError('errors.photoFailed')
   }
@@ -282,13 +292,15 @@ export async function addPhoto(db: Db, storage: Storage, tripId: number, file: P
 // A new image for a photo already on the site, say a better render of the same shot. Its place, caption, entry and
 // who sees it all stay. The capture time stays too, unless it had none. What the new file says about itself goes
 // over what the old one did, so sending the original fills in what an export left out
-export async function replacePhoto(db: Db, storage: Storage, id: number, file: PhotoFile): Promise<Photo | undefined> {
+export async function replacePhoto(db: Db, actor: Actor, storage: Storage, id: number, file: PhotoFile): Promise<Photo | undefined> {
+  const mine = and(eq(photos.id, id), photosEditableBy(actor))
+
   if (!(PHOTO_TYPES as readonly string[]).includes(file.type))
     throw new ValidationError('errors.photoType')
   if (file.buffer.length > MAX_PHOTO_BYTES)
     throw new ValidationError('errors.photoTooLarge')
 
-  const [old] = await db.select().from(photos).where(eq(photos.id, id))
+  const [old] = await db.select().from(photos).where(mine)
   if (!old)
     return undefined
 
@@ -313,8 +325,10 @@ export async function replacePhoto(db: Db, storage: Storage, id: number, file: P
         ...image.exif,
       },
     })
-    .where(eq(photos.id, id))
+    .where(mine)
     .returning()
+  if (!photo)
+    return undefined
 
   // The large image moved to the other format's key, so the old one would only sit there
   if (old.hdr !== image.hdr) {
@@ -329,7 +343,7 @@ export async function replacePhoto(db: Db, storage: Storage, id: number, file: P
 
 // A batch lands in the order the files came in, and a phone doesn't hand them over in the order they were shot.
 // The new photos trade places among themselves by capture time, and one without a time keeps the place it got
-export async function orderByTakenAt(db: Db, added: Pick<Photo, 'id' | 'position' | 'takenAt'>[]) {
+export async function orderByTakenAt(db: Db, actor: Actor, added: Pick<Photo, 'id' | 'position' | 'takenAt'>[]) {
   const dated = added.filter(photo => photo.takenAt !== null)
   const slots = dated.map(photo => photo.position).toSorted((a, b) => a - b)
   const chronological = dated.toSorted((a, b) => a.takenAt!.localeCompare(b.takenAt!) || a.position - b.position)
@@ -337,25 +351,30 @@ export async function orderByTakenAt(db: Db, added: Pick<Photo, 'id' | 'position
   await db.transaction(async (tx) => {
     for (const [index, photo] of chronological.entries()) {
       if (photo.position !== slots[index])
-        await tx.update(photos).set({ position: slots[index] }).where(eq(photos.id, photo.id))
+        await tx.update(photos).set({ position: slots[index] }).where(and(eq(photos.id, photo.id), photosEditableBy(actor)))
     }
   })
 }
 
-export async function updatePhoto(db: Db, id: number, input: PhotoInput): Promise<Photo | undefined> {
-  const [existing] = await db.select({ tripId: photos.tripId }).from(photos).where(eq(photos.id, id))
-  if (!existing)
-    return undefined
-  const [photo] = await db.update(photos)
-    .set(await photoValues(db, existing.tripId, input))
-    .where(eq(photos.id, id))
-    .returning()
-  await touch(db, existing.tripId)
-  return photo
+export async function updatePhoto(db: Db, actor: Actor, id: number, input: PhotoInput): Promise<Photo | undefined> {
+  const mine = and(eq(photos.id, id), photosEditableBy(actor))
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx.select({ tripId: photos.tripId }).from(photos).where(mine)
+    if (!existing)
+      return undefined
+
+    const [photo] = await tx.update(photos)
+      .set(await photoValues(tx, existing.tripId, input))
+      .where(mine)
+      .returning()
+    await touch(tx, existing.tripId)
+    return photo
+  })
 }
 
-export async function deletePhoto(db: Db, storage: Storage, id: number) {
-  const [photo] = await db.delete(photos).where(eq(photos.id, id)).returning()
+export async function deletePhoto(db: Db, actor: Actor, storage: Storage, id: number) {
+  const [photo] = await db.delete(photos).where(and(eq(photos.id, id), photosEditableBy(actor))).returning()
   if (!photo)
     return false
   await touch(db, photo.tripId)
@@ -364,14 +383,16 @@ export async function deletePhoto(db: Db, storage: Storage, id: number) {
 }
 
 // The rows go with the trip through the cascade, the files have to be removed by hand
-export async function deleteTripPhotos(db: Db, storage: Storage, tripId: number) {
-  const rows = await db.select({ id: photos.id, tripId: photos.tripId, hdr: photos.hdr }).from(photos).where(eq(photos.tripId, tripId))
+export async function deleteTripPhotos(db: Db, actor: Actor, storage: Storage, tripId: number) {
+  const rows = await db.select({ id: photos.id, tripId: photos.tripId, hdr: photos.hdr })
+    .from(photos)
+    .where(and(eq(photos.tripId, tripId), photosEditableBy(actor)))
   await storage.delete(rows.flatMap(photo => VARIANTS.map(variant => photoKey(photo, variant))))
 }
 
-export async function movePhoto(db: Db, id: number, direction: 'up' | 'down') {
+export async function movePhoto(db: Db, actor: Actor, id: number, direction: 'up' | 'down') {
   return db.transaction(async (tx) => {
-    const [photo] = await tx.select().from(photos).where(eq(photos.id, id))
+    const [photo] = await tx.select().from(photos).where(and(eq(photos.id, id), photosEditableBy(actor)))
     if (!photo)
       return false
     const [neighbour] = await tx.select()
@@ -417,13 +438,16 @@ export async function photosForTrip(db: Db, tripId: number, viewer: Viewer) {
   })
     .from(photos)
     .leftJoin(stops, eq(stops.id, photos.stopId))
-    .where(and(eq(photos.tripId, tripId), photoVisibleTo(viewer)))
+    .where(and(eq(photos.tripId, tripId), photosReadableBy(viewer)))
     .orderBy(asc(photos.position))
 }
 
 // Sets which of a trip's photos go with one entry: the given ones join it, any others it had go back to none
-export async function assignEntryPhotos(db: Db, tripId: number, entryId: number, photoIds: readonly number[]) {
+export async function assignEntryPhotos(db: Db, actor: Actor, tripId: number, entryId: number, photoIds: readonly number[]) {
   await db.transaction(async (tx) => {
+    if (!await editableTrip(tx, actor, tripId))
+      return
+
     await tx.update(photos)
       .set({ entryId: null })
       .where(and(eq(photos.tripId, tripId), eq(photos.entryId, entryId)))

@@ -5,8 +5,8 @@ import { countryTally } from '#lib/passport.ts'
 import { signedIn } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { alias, destinations, stops, subscriptions, trips } from '#lib/server/db/schema.ts'
+import { destinationsReadableBy, isSiteOwner, tripsReadableBy } from '#lib/server/policy.ts'
 import { follow, followsEverything, unfollow, unfollowDestination } from '#lib/server/subscriptions.ts'
-import { destinationVisibleTo, tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
 
 export const load: PageServerLoad = async ({ locals }) => {
   const user = signedIn(locals)
@@ -31,12 +31,12 @@ export const load: PageServerLoad = async ({ locals }) => {
     .from(subscriptions)
     .leftJoin(trips, eq(trips.id, subscriptions.tripId))
     .leftJoin(destinations, eq(destinations.id, subscriptions.destinationId))
-    .leftJoin(planned, and(eq(planned.id, destinations.tripId), inArray(planned.visibility, visibleVisibilities(user))))
+    .leftJoin(planned, and(eq(planned.id, destinations.tripId), tripsReadableBy(user, planned)))
     .where(and(
       eq(subscriptions.userId, user.id),
       or(
-        and(isNotNull(subscriptions.tripId), tripVisibleTo(user)),
-        and(isNotNull(subscriptions.destinationId), destinationVisibleTo(user)),
+        and(isNotNull(subscriptions.tripId), tripsReadableBy(user)),
+        and(isNotNull(subscriptions.destinationId), destinationsReadableBy(user)),
       ),
     ))
     // Spelled out because Postgres sorts nulls to the other end from SQLite
@@ -44,7 +44,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 
   const visible = await db.select({ id: trips.id, startDate: trips.startDate })
     .from(trips)
-    .where(tripVisibleTo(user))
+    .where(tripsReadableBy(user))
     .orderBy(desc(trips.startDate))
   const rows = visible.length
     ? await db.select({ tripId: stops.tripId, country: stops.country })
@@ -59,6 +59,8 @@ export const load: PageServerLoad = async ({ locals }) => {
       email: user.email,
       name: user.name,
       role: user.role,
+      // Postcards are for the people I write about my trips to, so the passport doesn't offer them to me
+      owner: isSiteOwner(user),
       createdAt: user.createdAt,
     },
     // The passport's stamps: a country for every place I've stopped on a trip this reader can see

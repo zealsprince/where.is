@@ -2,7 +2,7 @@ import type { Db } from './client.ts'
 import type { NewJournalEntry, NewStop, NewTrip } from './schema.ts'
 import { dayTripPins, dayTrips, journalEntries, stops, trips } from './schema.ts'
 
-const trip: NewTrip = {
+const trip: Omit<NewTrip, 'ownerId'> = {
   slug: 'portugal-2026',
   title: 'Down the coast of Portugal',
   summary: 'A week by train from Porto to Lisbon, with a stop in Coimbra on the way.',
@@ -68,12 +68,12 @@ const sintra = {
   ],
 }
 
-export async function seed(db: Db) {
+export async function seed(db: Db, ownerId: number) {
   await db.transaction(async (tx) => {
     if ((await tx.select({ id: trips.id }).from(trips).limit(1))[0])
       return
 
-    const { id } = (await tx.insert(trips).values(trip).returning({ id: trips.id }))[0]
+    const { id } = (await tx.insert(trips).values({ ...trip, ownerId }).returning({ id: trips.id }))[0]
     const inserted = await tx.insert(stops)
       .values(tripStops.map(stop => ({ ...stop, tripId: id })))
       .returning({ id: stops.id, name: stops.name })

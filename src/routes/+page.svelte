@@ -295,7 +295,7 @@
 
   // ── A right click on the map, mine alone ──
 
-  const owner = $derived(data.user?.role === 'owner')
+  const owner = $derived(Boolean(data.user?.owner))
   let menu = $state<{ lat: number, lng: number, x: number, y: number } | null>(null)
 
   function openMenu(at: { lat: number, lng: number, x: number, y: number }) {

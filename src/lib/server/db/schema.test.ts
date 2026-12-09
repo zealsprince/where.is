@@ -69,6 +69,8 @@ expectTypeOf<typeof pg.homes.$inferSelect>().toEqualTypeOf<typeof sqlite.homes.$
 expectTypeOf<typeof pg.homes.$inferInsert>().toEqualTypeOf<typeof sqlite.homes.$inferInsert>()
 expectTypeOf<typeof pg.users.$inferSelect>().toEqualTypeOf<typeof sqlite.users.$inferSelect>()
 expectTypeOf<typeof pg.users.$inferInsert>().toEqualTypeOf<typeof sqlite.users.$inferInsert>()
+expectTypeOf<typeof pg.guests.$inferSelect>().toEqualTypeOf<typeof sqlite.guests.$inferSelect>()
+expectTypeOf<typeof pg.guests.$inferInsert>().toEqualTypeOf<typeof sqlite.guests.$inferInsert>()
 expectTypeOf<typeof pg.sessions.$inferSelect>().toEqualTypeOf<typeof sqlite.sessions.$inferSelect>()
 expectTypeOf<typeof pg.sessions.$inferInsert>().toEqualTypeOf<typeof sqlite.sessions.$inferInsert>()
 expectTypeOf<typeof pg.loginTokens.$inferSelect>().toEqualTypeOf<typeof sqlite.loginTokens.$inferSelect>()

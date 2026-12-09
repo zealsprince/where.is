@@ -3,14 +3,14 @@ import type { Destination, Notification, Trip, User } from './db/schema.ts'
 import type { Email } from './email.ts'
 import type { LetterSection } from './letter.ts'
 import { ORIGIN } from '$app/env/private'
-import { and, asc, eq, inArray, isNull, lt, ne, or } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, lt, or } from 'drizzle-orm'
 import { groupBy } from '#lib/group.ts'
 import { createT, DEFAULT_LOCALE, formatDate } from '#lib/i18n/index.ts'
 import { POSTCARDS } from '#lib/postcards.ts'
 import { destinations, journalEntries, notifications, subscriptions, trips, users } from './db/schema.ts'
 import { letterEmail, sendEmail } from './email.ts'
+import { canReadTrip } from './policy.ts'
 import { destinationFollowerIds, unsubscribeToken } from './subscriptions.ts'
-import { visibleVisibilities } from './visibility.ts'
 
 export const DEBOUNCE_MS = 5 * 60 * 1000
 export const MAX_ATTEMPTS = 6
@@ -27,22 +27,29 @@ export interface EnqueueInput {
 
 const everything = () => and(isNull(subscriptions.tripId), isNull(subscriptions.destinationId))
 
+// Only the followers who may read the trip, and never its own owner
+async function mayRead(db: Pick<Db, 'select'>, users: User[], trip: Pick<Trip, 'ownerId' | 'visibility'>) {
+  const allowed: User[] = []
+  for (const user of users) {
+    if (user.id !== trip.ownerId && await canReadTrip(db, user, trip))
+      allowed.push(user)
+  }
+  return allowed
+}
+
 export async function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId: number): Promise<User[]> {
-  const [trip] = await db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
+  const [trip] = await db.select({ ownerId: trips.ownerId, visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
   if (!trip)
     return []
 
   const followers = (await db.selectDistinct({ user: users })
     .from(subscriptions)
     .innerJoin(users, eq(users.id, subscriptions.userId))
-    .where(and(
-      or(eq(subscriptions.tripId, tripId), everything()),
-      ne(users.role, 'owner'),
-    ))
+    .where(or(eq(subscriptions.tripId, tripId), everything()))
     .orderBy(asc(users.id)))
     .map(row => row.user)
 
-  return followers.filter(user => visibleVisibilities(user).includes(trip.visibility))
+  return mayRead(db, followers, trip)
 }
 
 // Unsent rows that still get retried, the ones that gave up stay unsent for admin to see
@@ -50,7 +57,7 @@ const pending = () => and(isNull(notifications.sentAt), lt(notifications.attempt
 
 // Everyone following everything hears about the trip itself, so a destination row would only say it twice
 export async function destinationRecipientsFor(db: Pick<Db, 'select'>, destinationId: number, tripId: number): Promise<User[]> {
-  const [trip] = await db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
+  const [trip] = await db.select({ ownerId: trips.ownerId, visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
   if (!trip)
     return []
 
@@ -65,11 +72,10 @@ export async function destinationRecipientsFor(db: Pick<Db, 'select'>, destinati
   if (!ids.length)
     return []
 
-  return (await db.select()
+  return mayRead(db, await db.select()
     .from(users)
-    .where(and(inArray(users.id, ids), ne(users.role, 'owner')))
-    .orderBy(asc(users.id)))
-    .filter(user => visibleVisibilities(user).includes(trip.visibility))
+    .where(inArray(users.id, ids))
+    .orderBy(asc(users.id)), trip)
 }
 
 export async function enqueue(db: Db, { kind, tripId, refId = null, count = 1 }: EnqueueInput) {
@@ -239,6 +245,7 @@ async function itemsFor(db: Db, user: User, rows: Notification[]) {
   const tripsById = new Map(tripIds.size
     ? (await db.select({
         id: trips.id,
+        ownerId: trips.ownerId,
         slug: trips.slug,
         title: trips.title,
         visibility: trips.visibility,
@@ -248,7 +255,6 @@ async function itemsFor(db: Db, user: User, rows: Notification[]) {
         .map(trip => [trip.id, trip])
     : [])
 
-  const visible = visibleVisibilities(user)
   const items: Item[] = []
   const stale: number[] = []
   for (const row of rows) {
@@ -262,7 +268,7 @@ async function itemsFor(db: Db, user: User, rows: Notification[]) {
       ? destinationsById.get(row.refId ?? -1) ?? null
       : null
     // The trip went private or the entry or destination got deleted since
-    if (!trip || !visible.includes(trip.visibility) || (row.kind === 'journal' && !entry) || (row.kind === 'destination' && !destination)) {
+    if (!trip || !await canReadTrip(db, user, trip) || (row.kind === 'journal' && !entry) || (row.kind === 'destination' && !destination)) {
       stale.push(row.id)
     }
     else {

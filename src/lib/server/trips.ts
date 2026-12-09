@@ -1,10 +1,12 @@
 import type { MessageKey, Params } from '#lib/i18n/index.ts'
 import type { Db } from './db/client.ts'
 import type { JournalEntry, Stop, Trip } from './db/schema.ts'
+import type { Actor } from './policy.ts'
 import { and, asc, desc, eq, gt, lt, max } from 'drizzle-orm'
 import { INK_NAMES, MODES, STAMP_SHAPES } from '#lib/look.ts'
 import { VISIBILITIES } from '#lib/visibility.ts'
 import { journalEntries, stops, trips } from './db/schema.ts'
+import { entriesEditableBy, stopsEditableBy, tripsDeletableBy, tripsEditableBy } from './policy.ts'
 import { slugify, uniqueSlug } from './slug.ts'
 
 export class ValidationError extends Error {
@@ -167,7 +169,14 @@ async function chosenSlug(db: Db, value: Field, tripId?: number) {
   return slug
 }
 
-export async function createTrip(db: Db, input: TripInput): Promise<Trip> {
+// One of the actor's trips by id, or undefined for one that isn't there or isn't theirs to change. A write that hangs
+// something off a trip asks this inside its own transaction, with the tx
+export async function editableTrip(db: Pick<Db, 'select'>, actor: Actor, id: number): Promise<Trip | undefined> {
+  return (await db.select().from(trips).where(and(eq(trips.id, id), tripsEditableBy(actor))))[0]
+}
+
+// Whoever creates a trip owns it. Who may create one at all is for the route to have asked the policy
+export async function createTrip(db: Db, owner: Actor, input: TripInput): Promise<Trip> {
   const values = tripValues(input)
   const slug = input.slug === undefined
     ? await uniqueSlug(db, slugify(values.title) || 'trip')
@@ -176,13 +185,14 @@ export async function createTrip(db: Db, input: TripInput): Promise<Trip> {
   const [row] = await db.insert(trips)
     .values({
       ...values,
+      ownerId: owner.id,
       slug,
     })
     .returning()
   return row
 }
 
-export async function updateTrip(db: Db, id: number, input: TripInput): Promise<Trip | undefined> {
+export async function updateTrip(db: Db, actor: Actor, id: number, input: TripInput): Promise<Trip | undefined> {
   const values = tripValues(input)
   const changes: Partial<Trip> = {
     ...values,
@@ -190,16 +200,19 @@ export async function updateTrip(db: Db, id: number, input: TripInput): Promise<
   }
   if (input.slug !== undefined)
     changes.slug = await chosenSlug(db, input.slug, id)
-  return (await db.update(trips).set(changes).where(eq(trips.id, id)).returning())[0]
+  return (await db.update(trips).set(changes).where(and(eq(trips.id, id), tripsEditableBy(actor))).returning())[0]
 }
 
-export async function deleteTrip(db: Db, id: number) {
-  return (await db.delete(trips).where(eq(trips.id, id)).returning({ id: trips.id })).length > 0
+export async function deleteTrip(db: Db, actor: Actor, id: number) {
+  return (await db.delete(trips).where(and(eq(trips.id, id), tripsDeletableBy(actor))).returning({ id: trips.id })).length > 0
 }
 
-export async function addStop(db: Db, tripId: number, input: StopInput): Promise<Stop> {
+export async function addStop(db: Db, actor: Actor, tripId: number, input: StopInput): Promise<Stop | undefined> {
   const values = stopValues(input)
   return db.transaction(async (tx) => {
+    if (!await editableTrip(tx, actor, tripId))
+      return undefined
+
     const { last } = (await tx.select({
       last: max(stops.position),
     }).from(stops).where(eq(stops.tripId, tripId)))[0] ?? {}
@@ -209,17 +222,17 @@ export async function addStop(db: Db, tripId: number, input: StopInput): Promise
   })
 }
 
-export async function updateStop(db: Db, id: number, input: StopInput): Promise<Stop | undefined> {
+export async function updateStop(db: Db, actor: Actor, id: number, input: StopInput): Promise<Stop | undefined> {
   const values = stopValues(input)
-  const [stop] = await db.update(stops).set(values).where(eq(stops.id, id)).returning()
+  const [stop] = await db.update(stops).set(values).where(and(eq(stops.id, id), stopsEditableBy(actor))).returning()
   if (stop)
     await touch(db, stop.tripId)
   return stop
 }
 
-export async function deleteStop(db: Db, id: number) {
+export async function deleteStop(db: Db, actor: Actor, id: number) {
   return db.transaction(async (tx) => {
-    const [stop] = await tx.delete(stops).where(eq(stops.id, id)).returning()
+    const [stop] = await tx.delete(stops).where(and(eq(stops.id, id), stopsEditableBy(actor))).returning()
     if (!stop)
       return false
     const rest = await tx.select({ id: stops.id }).from(stops).where(eq(stops.tripId, stop.tripId)).orderBy(asc(stops.position))
@@ -230,9 +243,9 @@ export async function deleteStop(db: Db, id: number) {
   })
 }
 
-export async function moveStop(db: Db, id: number, direction: 'up' | 'down') {
+export async function moveStop(db: Db, actor: Actor, id: number, direction: 'up' | 'down') {
   return db.transaction(async (tx) => {
-    const [stop] = await tx.select().from(stops).where(eq(stops.id, id))
+    const [stop] = await tx.select().from(stops).where(and(eq(stops.id, id), stopsEditableBy(actor)))
     if (!stop)
       return false
     const [neighbour] = await tx.select()
@@ -257,7 +270,7 @@ export async function moveStop(db: Db, id: number, direction: 'up' | 'down') {
 }
 
 // An empty value means no stop, anything else has to be a stop of this trip
-export async function tripStopId(db: Db, tripId: number, value: Field | number) {
+export async function tripStopId(db: Pick<Db, 'select'>, tripId: number, value: Field | number) {
   const raw = typeof value === 'number'
     ? value
     : optional(value)
@@ -273,7 +286,7 @@ export async function tripStopId(db: Db, tripId: number, value: Field | number) 
 }
 
 // Like tripStopId for journal entries: empty means none, anything else has to be an entry of this trip
-export async function tripEntryId(db: Db, tripId: number, value: Field | number) {
+export async function tripEntryId(db: Pick<Db, 'select'>, tripId: number, value: Field | number) {
   const raw = typeof value === 'number'
     ? value
     : optional(value)
@@ -288,7 +301,7 @@ export async function tripEntryId(db: Db, tripId: number, value: Field | number)
   return entryId
 }
 
-async function journalValues(db: Db, tripId: number, input: JournalInput) {
+async function journalValues(db: Pick<Db, 'select'>, tripId: number, input: JournalInput) {
   const day = date(input.date)
   if (!day)
     throw new ValidationError('errors.dateRequired')
@@ -301,31 +314,41 @@ async function journalValues(db: Db, tripId: number, input: JournalInput) {
   }
 }
 
-export async function addJournalEntry(db: Db, tripId: number, input: JournalInput): Promise<JournalEntry> {
-  const values = await journalValues(db, tripId, input)
-  const [entry] = await db.insert(journalEntries).values({ ...values, tripId }).returning()
-  await touch(db, tripId)
-  return entry
+export async function addJournalEntry(db: Db, actor: Actor, tripId: number, input: JournalInput): Promise<JournalEntry | undefined> {
+  return db.transaction(async (tx) => {
+    if (!await editableTrip(tx, actor, tripId))
+      return undefined
+
+    const values = await journalValues(tx, tripId, input)
+    const [entry] = await tx.insert(journalEntries).values({ ...values, tripId }).returning()
+    await touch(tx, tripId)
+    return entry
+  })
 }
 
-export async function updateJournalEntry(db: Db, id: number, input: JournalInput): Promise<JournalEntry | undefined> {
-  const [existing] = await db.select({ tripId: journalEntries.tripId }).from(journalEntries).where(eq(journalEntries.id, id))
-  if (!existing)
-    return undefined
-  const values = await journalValues(db, existing.tripId, input)
-  const [entry] = await db.update(journalEntries)
-    .set({
-      ...values,
-      updatedAt: new Date().toISOString(),
-    })
-    .where(eq(journalEntries.id, id))
-    .returning()
-  await touch(db, existing.tripId)
-  return entry
+export async function updateJournalEntry(db: Db, actor: Actor, id: number, input: JournalInput): Promise<JournalEntry | undefined> {
+  const mine = and(eq(journalEntries.id, id), entriesEditableBy(actor))
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx.select({ tripId: journalEntries.tripId }).from(journalEntries).where(mine)
+    if (!existing)
+      return undefined
+
+    const values = await journalValues(tx, existing.tripId, input)
+    const [entry] = await tx.update(journalEntries)
+      .set({
+        ...values,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(mine)
+      .returning()
+    await touch(tx, existing.tripId)
+    return entry
+  })
 }
 
-export async function deleteJournalEntry(db: Db, id: number) {
-  const [entry] = await db.delete(journalEntries).where(eq(journalEntries.id, id)).returning()
+export async function deleteJournalEntry(db: Db, actor: Actor, id: number) {
+  const [entry] = await db.delete(journalEntries).where(and(eq(journalEntries.id, id), entriesEditableBy(actor))).returning()
   if (entry)
     await touch(db, entry.tripId)
   return Boolean(entry)

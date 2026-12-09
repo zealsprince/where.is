@@ -127,17 +127,17 @@ describe('invites', () => {
 
 describe('access requests', () => {
   it('dedupes by email, and says which knock was the first', async () => {
-    expect(await upsertAccessRequest(db, 'sam@example.com', 'hi')).toBe(true)
-    expect(await upsertAccessRequest(db, ' SAM@example.com', 'it\'s me again')).toBe(false)
+    expect(await upsertAccessRequest(db, owner.id, 'sam@example.com', 'hi')).toBe(true)
+    expect(await upsertAccessRequest(db, owner.id, ' SAM@example.com', 'it\'s me again')).toBe(false)
     const all = await db.select().from(accessRequests)
     expect(all).toHaveLength(1)
     expect(all[0].message).toBe('it\'s me again')
   })
 
   it('creates a guest on approval', async () => {
-    await upsertAccessRequest(db, 'sam@example.com', null)
+    await upsertAccessRequest(db, owner.id, 'sam@example.com', null)
     const request = (await db.select().from(accessRequests))[0]!
-    const user = await approveRequest(db, request.id)
+    const user = await approveRequest(db, owner, request.id)
     expect(user?.email).toBe('sam@example.com')
     expect(user?.role).toBe('guest')
     expect((await db.select().from(accessRequests).where(eq(accessRequests.id, request.id)))[0]?.status).toBe('approved')
@@ -148,23 +148,23 @@ describe('answered requests', () => {
   const only = async () => (await db.select().from(accessRequests))[0]!
 
   it('keeps a no when they ask again', async () => {
-    await upsertAccessRequest(db, 'sam@example.com', null)
-    await denyRequest(db, (await only()).id)
+    await upsertAccessRequest(db, owner.id, 'sam@example.com', null)
+    await denyRequest(db, owner, (await only()).id)
 
-    expect(await upsertAccessRequest(db, 'sam@example.com', 'please')).toBe(false)
+    expect(await upsertAccessRequest(db, owner.id, 'sam@example.com', 'please')).toBe(false)
     expect(await only()).toMatchObject({ status: 'denied', message: 'please' })
   })
 
   it('forgets one I\'ve answered, and never one that\'s waiting', async () => {
-    await upsertAccessRequest(db, 'sam@example.com', null)
-    expect(await forgetRequest(db, (await only()).id)).toBe(false)
+    await upsertAccessRequest(db, owner.id, 'sam@example.com', null)
+    expect(await forgetRequest(db, owner, (await only()).id)).toBe(false)
 
-    await denyRequest(db, (await only()).id)
-    expect(await forgetRequest(db, (await only()).id)).toBe(true)
+    await denyRequest(db, owner, (await only()).id)
+    expect(await forgetRequest(db, owner, (await only()).id)).toBe(true)
     expect(await db.select().from(accessRequests)).toHaveLength(0)
 
     // Forgotten, so it's a first knock again
-    expect(await upsertAccessRequest(db, 'sam@example.com', null)).toBe(true)
+    expect(await upsertAccessRequest(db, owner.id, 'sam@example.com', null)).toBe(true)
   })
 })
 
@@ -176,14 +176,19 @@ describe('guests', () => {
 
   it('lists guests with what they follow, and leaves the owner out', async () => {
     const guest = await sam()
-    const [trip] = await db.insert(trips).values({ slug: 'porto', title: 'Porto', startDate: '2026-05-01' }).returning()
-    const [place] = await db.insert(destinations).values({ name: 'Svalbard' }).returning()
+    const [trip] = await db.insert(trips).values({
+      ownerId: owner.id,
+      slug: 'porto',
+      title: 'Porto',
+      startDate: '2026-05-01',
+    }).returning()
+    const [place] = await db.insert(destinations).values({ ownerId: owner.id, name: 'Svalbard' }).returning()
     await db.insert(subscriptions).values([
       { userId: guest.id, tripId: trip.id },
       { userId: guest.id, destinationId: place.id },
     ])
 
-    expect(await listGuests(db)).toMatchObject([
+    expect(await listGuests(db, owner)).toMatchObject([
       {
         email: 'sam@example.com',
         inviteNote: 'Sam from Glasgow',
@@ -194,25 +199,25 @@ describe('guests', () => {
     ])
 
     await db.insert(subscriptions).values({ userId: guest.id })
-    expect((await listGuests(db))[0].followsEverything).toBe(true)
+    expect((await listGuests(db, owner))[0].followsEverything).toBe(true)
   })
 
   it('names a guest, clears the name again and never touches the owner', async () => {
     const guest = await sam()
 
-    expect((await renameGuest(db, guest.id, '  Sam  '))?.name).toBe('Sam')
-    expect((await renameGuest(db, guest.id, ' '))?.name).toBeNull()
-    expect(await renameGuest(db, owner.id, 'Me')).toBeUndefined()
+    expect((await renameGuest(db, owner, guest.id, '  Sam  '))?.name).toBe('Sam')
+    expect((await renameGuest(db, owner, guest.id, ' '))?.name).toBeNull()
+    expect(await renameGuest(db, owner, owner.id, 'Me')).toBeUndefined()
   })
 
   it('removes a guest with their sessions, follows, request and unused links', async () => {
-    await upsertAccessRequest(db, 'sam@example.com', 'let me in')
+    await upsertAccessRequest(db, owner.id, 'sam@example.com', 'let me in')
     const guest = await sam()
     const session = await createSession(db, guest.id)
     const link = await issueLoginToken(db, guest.email)
     await db.insert(subscriptions).values({ userId: guest.id })
 
-    expect(await removeGuest(db, guest.id)).toMatchObject({ email: 'sam@example.com' })
+    expect(await removeGuest(db, owner, guest.id)).toMatchObject({ email: 'sam@example.com' })
 
     expect(await getSessionUser(db, session)).toBeNull()
     expect(await consumeLoginToken(db, link)).toBeNull()
@@ -222,12 +227,12 @@ describe('guests', () => {
 
     // The invite stays in the list without its guest
     expect((await db.select().from(invites))[0]).toMatchObject({ note: 'Sam from Glasgow', usedBy: null })
-    expect(await listGuests(db)).toEqual([])
+    expect(await listGuests(db, owner)).toEqual([])
   })
 
   it('refuses to remove the owner or someone who is not there', async () => {
-    expect(await removeGuest(db, owner.id)).toBeUndefined()
-    expect(await removeGuest(db, 999)).toBeUndefined()
+    expect(await removeGuest(db, owner, owner.id)).toBeUndefined()
+    expect(await removeGuest(db, owner, 999)).toBeUndefined()
     expect(await db.select().from(users)).toHaveLength(1)
   })
 })

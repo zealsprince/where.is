@@ -2,12 +2,14 @@ import type { Actions, PageServerLoad } from './$types'
 import { resolve } from '$app/paths'
 import { redirect } from '@sveltejs/kit'
 import { count, desc, eq } from 'drizzle-orm'
+import { admin } from '#lib/server/auth/guard.ts'
 import { createTripCommand } from '#lib/server/commands.ts'
 import { db } from '#lib/server/db/index.ts'
 import { stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
+import { tripsEditableBy } from '#lib/server/policy.ts'
 
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = async ({ locals }) => {
   return {
     trips: await db.select({
       id: trips.id,
@@ -19,6 +21,7 @@ export const load: PageServerLoad = async () => {
     })
       .from(trips)
       .leftJoin(stops, eq(stops.tripId, trips.id))
+      .where(tripsEditableBy(admin(locals)))
       .groupBy(trips.id)
       .orderBy(desc(trips.startDate)),
   }
@@ -34,7 +37,7 @@ export const actions: Actions = {
       'mode',
       'summary',
     ])
-    const created = await attempt(locals.locale, 'newTrip', values, () => createTripCommand(db, values))
+    const created = await attempt(locals.locale, 'newTrip', values, () => createTripCommand(db, admin(locals), values))
     if (!created.ok)
       return created.failure
     redirect(303, resolve('/admin/trips/[id]', {

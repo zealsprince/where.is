@@ -3,8 +3,8 @@ import type { Email } from './email.ts'
 import type { Send } from './notifications.ts'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { notifications, trips, users } from './db/schema.ts'
-import { testDb } from './db/testing.ts'
+import { guests, notifications, trips, users } from './db/schema.ts'
+import { testDb, testOwner } from './db/testing.ts'
 import { DEBOUNCE_MS, enqueue, MAX_ATTEMPTS, notifyTripPublished, processOutbox, recipientsFor } from './notifications.ts'
 import { follow } from './subscriptions.ts'
 import { addJournalEntry } from './trips.ts'
@@ -14,13 +14,18 @@ vi.mock('#lib/postcards.ts', () => ({ POSTCARDS: true }))
 vi.mock('$app/env/private', () => ({ ORIGIN: 'https://where.example', RESEND_API_KEY: undefined, EMAIL_FROM: 'test@example.com' }))
 
 let db: Db
+let owner: typeof users.$inferSelect
 
+// Everyone signed in here is one of the owner's guests, as everyone but the owner always was
 async function user(email: string, values: Partial<typeof users.$inferInsert> = {}) {
-  return (await db.insert(users).values({ email, ...values }).returning())[0]
+  const [row] = await db.insert(users).values({ email, ...values }).returning()
+  await db.insert(guests).values({ ownerId: owner.id, guestId: row.id })
+  return row
 }
 
 async function trip(slug: string, visibility: 'public' | 'guests' | 'private' = 'guests') {
   return (await db.insert(trips).values({
+    ownerId: owner.id,
     slug,
     title: `Trip ${slug}`,
     startDate: '2026-05-01',
@@ -42,6 +47,7 @@ const outbox = async () => await db.select().from(notifications)
 
 beforeEach(async () => {
   db = await testDb()
+  owner = await testOwner(db)
 })
 
 describe('recipientsFor', () => {
@@ -51,7 +57,6 @@ describe('recipientsFor', () => {
     const hidden = await trip('hidden', 'private')
     const follower = await user('follower@example.com')
     const everything = await user('everything@example.com')
-    const owner = await user('owner@example.com', { role: 'owner' })
     const elsewhere = await user('elsewhere@example.com')
 
     await follow(db, follower.id, portugal.id)
@@ -102,7 +107,7 @@ describe('processOutbox', () => {
   })
 
   async function addEntry(title?: string) {
-    const entry = await addJournalEntry(db, portugal.id, { date: '2026-05-09', title, body: 'Text' })
+    const entry = (await addJournalEntry(db, owner, portugal.id, { date: '2026-05-09', title, body: 'Text' }))!
     await enqueue(db, { kind: 'journal', tripId: portugal.id, refId: entry.id })
   }
 
@@ -124,7 +129,7 @@ describe('processOutbox', () => {
     expect(sent[0].text).toContain('https://where.example/me')
 
     // The same news as a postcard, with a way out that needs no sign-in
-    const token = (await db.select().from(users))[0]!.unsubscribeToken
+    const token = (await db.select().from(users).where(eq(users.email, 'en@example.com')))[0]!.unsubscribeToken
     expect(token).toMatch(/^[\w-]{43}$/)
     expect(sent[0].text).toContain(`Stop all postcards: https://where.example/unsubscribe/${token}`)
     expect(sent[0].html).toContain('Porto at night')

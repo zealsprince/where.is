@@ -1,8 +1,10 @@
 import type { Db } from './db/client.ts'
 import type { Home } from './db/schema.ts'
+import type { Actor } from './policy.ts'
 import type { Field } from './trips.ts'
-import { desc, eq, lte } from 'drizzle-orm'
+import { and, desc, eq, lte } from 'drizzle-orm'
 import { homes } from './db/schema.ts'
+import { homesEditableBy } from './policy.ts'
 import { coordinate, date, optional, required, ValidationError } from './trips.ts'
 import { coarse } from './whereabouts.ts'
 
@@ -33,21 +35,24 @@ function homeValues(input: HomeInput) {
   }
 }
 
-export async function createHome(db: Db, input: HomeInput): Promise<Home> {
-  return (await db.insert(homes).values(homeValues(input)).returning())[0]
+export async function createHome(db: Db, owner: Actor, input: HomeInput): Promise<Home> {
+  return (await db.insert(homes).values({
+    ...homeValues(input),
+    ownerId: owner.id,
+  }).returning())[0]
 }
 
-export async function updateHome(db: Db, id: number, input: HomeInput): Promise<Home | undefined> {
-  return (await db.update(homes).set(homeValues(input)).where(eq(homes.id, id)).returning())[0]
+export async function updateHome(db: Db, actor: Actor, id: number, input: HomeInput): Promise<Home | undefined> {
+  return (await db.update(homes).set(homeValues(input)).where(and(eq(homes.id, id), homesEditableBy(actor))).returning())[0]
 }
 
-export async function deleteHome(db: Db, id: number) {
-  return (await db.delete(homes).where(eq(homes.id, id)).returning({ id: homes.id })).length > 0
+export async function deleteHome(db: Db, actor: Actor, id: number) {
+  return (await db.delete(homes).where(and(eq(homes.id, id), homesEditableBy(actor))).returning({ id: homes.id })).length > 0
 }
 
-// Newest move first
-export async function listHomes(db: Db) {
-  return db.select().from(homes).orderBy(desc(homes.since), desc(homes.id))
+// One person's moves, newest first. Who may read them is for the caller to have asked canSeeHomesOf
+export async function listHomes(db: Db, ownerId: number) {
+  return db.select().from(homes).where(eq(homes.ownerId, ownerId)).orderBy(desc(homes.since), desc(homes.id))
 }
 
 // homeOn over moves I've already read, newest first, for when I need it for many days at once
@@ -83,6 +88,6 @@ export function placedHome(moves: readonly Home[], day: string | null) {
 }
 
 // Where I lived on a given day: the last place I'd moved to by then. A move I've only planned doesn't count until its day comes
-export async function homeOn(db: Db, day: string): Promise<Home | undefined> {
-  return (await db.select().from(homes).where(lte(homes.since, day)).orderBy(desc(homes.since), desc(homes.id)).limit(1))[0]
+export async function homeOn(db: Db, ownerId: number, day: string): Promise<Home | undefined> {
+  return (await db.select().from(homes).where(and(eq(homes.ownerId, ownerId), lte(homes.since, day))).orderBy(desc(homes.since), desc(homes.id)).limit(1))[0]
 }

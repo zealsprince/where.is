@@ -61,7 +61,7 @@ describe('the API gate', () => {
 
   it('answers 401 for a revoked key', async () => {
     const { key, row } = await createApiKey(db, owner.id, 'old laptop')
-    await revokeApiKey(db, row.id, owner.id)
+    await revokeApiKey(db, owner, row.id)
     const { response, resolve } = await call(apiEvent(`Bearer ${key}`))
 
     expect(response.status).toBe(401)

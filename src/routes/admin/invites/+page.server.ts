@@ -1,16 +1,20 @@
 import type { Actions, PageServerLoad } from './$types'
 import { ORIGIN } from '$app/env/private'
-import { error, fail } from '@sveltejs/kit'
+import { fail } from '@sveltejs/kit'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { createT, isLocale } from '#lib/i18n/index.ts'
 import { DAY_MS } from '#lib/itinerary.ts'
+import { admin } from '#lib/server/auth/guard.ts'
 import { createInvite } from '#lib/server/auth/invites.ts'
 import { isEmail, normalizeEmail } from '#lib/server/auth/login.ts'
 import { db } from '#lib/server/db/index.ts'
 import { invites, users } from '#lib/server/db/schema.ts'
 import { sendInvite } from '#lib/server/email.ts'
+import { invitesEditableBy } from '#lib/server/policy.ts'
 
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = async ({ locals }) => {
+  const user = admin(locals)
+
   return {
     invites: await db.select({
       id: invites.id,
@@ -23,6 +27,7 @@ export const load: PageServerLoad = async () => {
     })
       .from(invites)
       .leftJoin(users, eq(users.id, invites.usedBy))
+      .where(invitesEditableBy(user))
       .orderBy(desc(invites.createdAt)),
     now: new Date().toISOString(),
   }
@@ -31,8 +36,7 @@ export const load: PageServerLoad = async () => {
 export const actions: Actions = {
   create: async ({ request, locals }) => {
     const t = createT(locals.locale)
-    if (!locals.user)
-      error(404, t('errors.notFound'))
+    const user = admin(locals)
 
     const form = await request.formData()
     const note = String(form.get('note') ?? '').trim() || null
@@ -65,7 +69,7 @@ export const actions: Actions = {
       expiresAt = new Date(Date.now() + count * DAY_MS).toISOString()
     }
 
-    const token = await createInvite(db, locals.user.id, note, expiresAt, email || null)
+    const token = await createInvite(db, user.id, note, expiresAt, email || null)
     const inviteUrl = `${ORIGIN}/invite/${token}`
     if (!email)
       return { inviteUrl }
@@ -79,13 +83,13 @@ export const actions: Actions = {
         }
       : { sentTo: email }
   },
-  revoke: async ({ request }) => {
+  revoke: async ({ request, locals }) => {
     const form = await request.formData()
     const id = Number(form.get('id'))
     await db.update(invites)
       .set({
         expiresAt: new Date().toISOString(),
       })
-      .where(and(eq(invites.id, id), isNull(invites.usedAt)))
+      .where(and(eq(invites.id, id), invitesEditableBy(admin(locals)), isNull(invites.usedAt)))
   },
 }

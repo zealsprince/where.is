@@ -4,7 +4,7 @@ import { rmSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { db } from '#lib/server/db/index.ts'
-import { photos, trips, users } from '#lib/server/db/schema.ts'
+import { guests, photos, trips, users } from '#lib/server/db/schema.ts'
 import { photoKey } from '#lib/server/photos.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { GET } from './[id]/[variant]/+server.ts'
@@ -57,6 +57,7 @@ async function status(id: number, user: Reader) {
 beforeAll(async () => {
   owner = await ensureOwner(db, 'owner@example.com')
   guest = (await db.insert(users).values({ email: 'guest@example.com' }).returning())[0]
+  await db.insert(guests).values({ ownerId: owner.id, guestId: guest.id })
 })
 
 afterAll(() => {
@@ -66,6 +67,7 @@ afterAll(() => {
 describe('fetching a photo by id', () => {
   it('goes by the photo\'s own visibility on a trip anyone can see', async () => {
     const [trip] = await db.insert(trips).values({
+      ownerId: owner!.id,
       slug: 'open',
       title: 'Open',
       startDate: '2026-05-01',
@@ -82,6 +84,7 @@ describe('fetching a photo by id', () => {
 
   it('still turns away whoever can\'t see the trip', async () => {
     const [trip] = await db.insert(trips).values({
+      ownerId: owner!.id,
       slug: 'ours',
       title: 'Ours',
       startDate: '2026-06-01',

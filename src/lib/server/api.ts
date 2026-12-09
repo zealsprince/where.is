@@ -2,12 +2,14 @@ import type { DayTripInput, PinInput } from './daytrips.ts'
 import type { DestinationInput } from './destinations.ts'
 import type { LegInput } from './legs.ts'
 import type { PhotoInput } from './photos.ts'
+import type { Actor } from './policy.ts'
 import type { Field, JournalInput, StopInput, TripInput } from './trips.ts'
 import { json } from '@sveltejs/kit'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { db } from './db/index.ts'
 import { dayTripPins, dayTrips, destinations, journalEntries, legs, photos, stops, trips } from './db/schema.ts'
+import { canUseApi, dayTripsEditableBy, destinationsEditableBy, entriesEditableBy, legsEditableBy, photosEditableBy, pinsEditableBy, stopsEditableBy, tripsEditableBy } from './policy.ts'
 import { ValidationError } from './trips.ts'
 
 export type Value = string | number | boolean | null
@@ -112,6 +114,15 @@ export function pathId(param: string) {
   return id
 }
 
+// Whoever the key belongs to. The hook only lets a request this far with a key the policy accepts, so this is for the
+// type, and for a hole in the hook
+export function actor(locals: App.Locals): Actor {
+  if (!canUseApi(locals.user))
+    throw new ApiError(401, { error: 'unauthorized' })
+
+  return locals.user
+}
+
 export function endpoint<Event>(handler: (event: Event) => Response | Promise<Response>) {
   return async (event: Event) => {
     try {
@@ -213,18 +224,19 @@ export function direction(body: Body): Direction {
   return value
 }
 
-export async function findTrip(slug: string) {
-  return (await db.select().from(trips).where(eq(trips.slug, slug)))[0]
+// The API only ever reaches the key holder's own things. Anything else is a 404, the same as if it weren't there
+export async function findTrip(actor: Actor, slug: string) {
+  return (await db.select().from(trips).where(and(eq(trips.slug, slug), tripsEditableBy(actor))))[0]
 }
 
-export async function tripBySlug(slug: string) {
-  return found(await findTrip(slug))
+export async function tripBySlug(actor: Actor, slug: string) {
+  return found(await findTrip(actor, slug))
 }
 
-export const stopById = async (id: number) => found((await db.select().from(stops).where(eq(stops.id, id)))[0])
-export const legById = async (id: number) => found((await db.select().from(legs).where(eq(legs.id, id)))[0])
-export const entryById = async (id: number) => found((await db.select().from(journalEntries).where(eq(journalEntries.id, id)))[0])
-export const photoById = async (id: number) => found((await db.select().from(photos).where(eq(photos.id, id)))[0])
-export const dayTripById = async (id: number) => found((await db.select().from(dayTrips).where(eq(dayTrips.id, id)))[0])
-export const pinById = async (id: number) => found((await db.select().from(dayTripPins).where(eq(dayTripPins.id, id)))[0])
-export const destinationById = async (id: number) => found((await db.select().from(destinations).where(eq(destinations.id, id)))[0])
+export const stopById = async (actor: Actor, id: number) => found((await db.select().from(stops).where(and(eq(stops.id, id), stopsEditableBy(actor))))[0])
+export const legById = async (actor: Actor, id: number) => found((await db.select().from(legs).where(and(eq(legs.id, id), legsEditableBy(actor))))[0])
+export const entryById = async (actor: Actor, id: number) => found((await db.select().from(journalEntries).where(and(eq(journalEntries.id, id), entriesEditableBy(actor))))[0])
+export const photoById = async (actor: Actor, id: number) => found((await db.select().from(photos).where(and(eq(photos.id, id), photosEditableBy(actor))))[0])
+export const dayTripById = async (actor: Actor, id: number) => found((await db.select().from(dayTrips).where(and(eq(dayTrips.id, id), dayTripsEditableBy(actor))))[0])
+export const pinById = async (actor: Actor, id: number) => found((await db.select().from(dayTripPins).where(and(eq(dayTripPins.id, id), pinsEditableBy(actor))))[0])
+export const destinationById = async (actor: Actor, id: number) => found((await db.select().from(destinations).where(and(eq(destinations.id, id), destinationsEditableBy(actor))))[0])

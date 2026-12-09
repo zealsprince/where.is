@@ -1,11 +1,12 @@
 import type { Db } from './db/client.ts'
-import type { Destination, Trip, User } from './db/schema.ts'
+import type { Destination, Trip } from './db/schema.ts'
+import type { Actor, Viewer } from './policy.ts'
 import type { Field } from './trips.ts'
-import { asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { VISIBILITIES } from '#lib/visibility.ts'
 import { destinations, trips } from './db/schema.ts'
-import { coordinate, optional, required, ValidationError } from './trips.ts'
-import { visibleVisibilities } from './visibility.ts'
+import { destinationsEditableBy, destinationsReadableBy } from './policy.ts'
+import { coordinate, editableTrip, optional, required, ValidationError } from './trips.ts'
 
 export interface DestinationInput {
   name: Field
@@ -36,30 +37,39 @@ function destinationValues(input: DestinationInput) {
   }
 }
 
-export async function createDestination(db: Db, input: DestinationInput): Promise<Destination> {
-  return (await db.insert(destinations).values(destinationValues(input)).returning())[0]
+export async function createDestination(db: Db, owner: Actor, input: DestinationInput): Promise<Destination> {
+  return (await db.insert(destinations).values({
+    ...destinationValues(input),
+    ownerId: owner.id,
+  }).returning())[0]
 }
 
-export async function updateDestination(db: Db, id: number, input: DestinationInput): Promise<Destination | undefined> {
+export async function updateDestination(db: Db, actor: Actor, id: number, input: DestinationInput): Promise<Destination | undefined> {
   const [row] = await db.update(destinations)
     .set({
       ...destinationValues(input),
       updatedAt: new Date().toISOString(),
     })
-    .where(eq(destinations.id, id))
+    .where(and(eq(destinations.id, id), destinationsEditableBy(actor)))
     .returning()
   return row
 }
 
-export async function deleteDestination(db: Db, id: number) {
-  return (await db.delete(destinations).where(eq(destinations.id, id)).returning({ id: destinations.id })).length > 0
+export async function deleteDestination(db: Db, actor: Actor, id: number) {
+  return (await db.delete(destinations).where(and(eq(destinations.id, id), destinationsEditableBy(actor))).returning({ id: destinations.id })).length > 0
 }
 
-export async function findDestination(db: Db, id: number) {
-  return (await db.select().from(destinations).where(eq(destinations.id, id)))[0]
+// One of the actor's own places
+export async function findDestination(db: Db, actor: Actor, id: number) {
+  return (await db.select().from(destinations).where(and(eq(destinations.id, id), destinationsEditableBy(actor))))[0]
 }
 
-export async function listDestinations(db: Db) {
+// One this viewer may see, for following it
+export async function readableDestination(db: Db, viewer: Viewer, id: number) {
+  return (await db.select().from(destinations).where(and(eq(destinations.id, id), destinationsReadableBy(viewer))))[0]
+}
+
+export async function listDestinations(db: Db, actor: Actor) {
   return (await db.select({
     destination: destinations,
     tripSlug: trips.slug,
@@ -67,27 +77,31 @@ export async function listDestinations(db: Db) {
   })
     .from(destinations)
     .leftJoin(trips, eq(trips.id, destinations.tripId))
+    .where(destinationsEditableBy(actor))
     .orderBy(asc(destinations.name), asc(destinations.id)))
     .map(({ destination, tripSlug, tripTitle }) => ({ ...destination, tripSlug, tripTitle }))
 }
 
-export async function visibleDestinations(db: Db, user: Pick<User, 'role'> | null): Promise<Destination[]> {
+export async function visibleDestinations(db: Db, viewer: Viewer): Promise<Destination[]> {
   return db.select()
     .from(destinations)
-    .where(inArray(destinations.visibility, visibleVisibilities(user)))
+    .where(destinationsReadableBy(viewer))
     .orderBy(asc(destinations.name), asc(destinations.id))
 }
 
-export async function planDestination(db: Db, id: number, tripId: number): Promise<Destination | undefined> {
-  if (!(await db.select({ id: trips.id }).from(trips).where(eq(trips.id, tripId)))[0])
-    throw new ValidationError('errors.tripNotFound')
+// Both the place and the trip have to be the actor's. A trip that isn't reads the same as one that isn't there
+export async function planDestination(db: Db, actor: Actor, id: number, tripId: number): Promise<Destination | undefined> {
+  return db.transaction(async (tx) => {
+    if (!await editableTrip(tx, actor, tripId))
+      throw new ValidationError('errors.tripNotFound')
 
-  const [row] = await db.update(destinations)
-    .set({
-      tripId,
-      updatedAt: new Date().toISOString(),
-    })
-    .where(eq(destinations.id, id))
-    .returning()
-  return row
+    const [row] = await tx.update(destinations)
+      .set({
+        tripId,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(and(eq(destinations.id, id), destinationsEditableBy(actor)))
+      .returning()
+    return row
+  })
 }

@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { db } from '#lib/server/db/index.ts'
 import { destinations, notifications, stops as stopRows, trips, users } from '#lib/server/db/schema.ts'
+import { testGuest } from '#lib/server/db/testing.ts'
 import { geocode } from '#lib/server/geocode.ts'
 import { route } from '#lib/server/routing.ts'
 import { follow, followDestination } from '#lib/server/subscriptions.ts'
@@ -50,9 +51,9 @@ beforeAll(async () => {
   owner = await ensureOwner(db, 'owner@example.com')
 
   // Following everything puts the guest on the list, so anything that notifies shows up in the outbox
-  const [guest] = await db.insert(users).values({ email: 'guest@example.com' }).returning()
+  const guest = await testGuest(db, owner.id, 'guest@example.com')
   await follow(db, guest.id, null)
-  follower = (await db.insert(users).values({ email: 'sam@example.com' }).returning())[0]
+  follower = await testGuest(db, owner.id, 'sam@example.com')
 })
 
 beforeEach(async () => {

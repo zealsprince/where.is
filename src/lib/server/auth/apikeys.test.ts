@@ -32,14 +32,14 @@ describe('api keys', () => {
 
   it('returns null once revoked', async () => {
     const { key, row } = await createApiKey(db, owner.id, 'laptop')
-    await revokeApiKey(db, row.id, owner.id)
+    await revokeApiKey(db, owner, row.id)
     expect(await resolveApiKey(db, key)).toBeNull()
   })
 
   it('doesn\'t revoke another user\'s key', async () => {
     const [guest] = await db.insert(users).values({ email: 'sam@example.com' }).returning()
     const { key, row } = await createApiKey(db, owner.id, 'laptop')
-    await revokeApiKey(db, row.id, guest.id)
+    await revokeApiKey(db, guest, row.id)
     expect((await resolveApiKey(db, key))?.id).toBe(owner.id)
   })
 

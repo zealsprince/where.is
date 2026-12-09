@@ -2,19 +2,31 @@ import type { Db } from './db/client.ts'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { destinations, notifications, subscriptions, trips, users } from './db/schema.ts'
-import { testDb } from './db/testing.ts'
+import { testDb, testOwner } from './db/testing.ts'
 import { follow, followDestination, followsEverything, isFollowing, unfollow, unsubscribeAll, unsubscriber, unsubscribeToken } from './subscriptions.ts'
 
 let db: Db
+let ownerId: number
 let userId: number
 let tripIds: number[]
 
 beforeEach(async () => {
   db = await testDb()
+  ownerId = (await testOwner(db)).id
   userId = (await db.insert(users).values({ email: 'sam@example.com' }).returning())[0].id
   tripIds = (await db.insert(trips).values([
-    { slug: 'one', title: 'One', startDate: '2026-01-01' },
-    { slug: 'two', title: 'Two', startDate: '2026-02-01' },
+    {
+      ownerId,
+      slug: 'one',
+      title: 'One',
+      startDate: '2026-01-01',
+    },
+    {
+      ownerId,
+      slug: 'two',
+      title: 'Two',
+      startDate: '2026-02-01',
+    },
   ]).returning()).map(trip => trip.id)
 })
 
@@ -66,7 +78,7 @@ describe('unsubscribing by link', () => {
 
   it('drops every follow and whatever was still queued, and leaves other people alone', async () => {
     const [other] = await db.insert(users).values({ email: 'alex@example.com' }).returning()
-    const [place] = await db.insert(destinations).values({ name: 'Svalbard' }).returning()
+    const [place] = await db.insert(destinations).values({ ownerId, name: 'Svalbard' }).returning()
     await follow(db, userId, null)
     await follow(db, userId, tripIds[0])
     await followDestination(db, userId, place.id)

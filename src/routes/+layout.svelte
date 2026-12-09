@@ -128,7 +128,7 @@
     </a>
     <!-- One kind of paper chip for everything in here. My passport is the home page's, so its chip only shows there,
          and only on a phone, where the passport would otherwise sit at the very end of the list -->
-    <nav class:crowded={data.user?.role === 'owner'}>
+    <nav class:crowded={data.user?.admin}>
       {#if page.route.id === '/'}
         <button type="button" class="chip passport" aria-haspopup="dialog" title={t('nav.passport')} onclick={() => sheets.passport = true}>
           <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -162,7 +162,7 @@
       {#if data.user}
         <!-- Glyph and word on a wide screen. On a phone the words would push the header onto two rows, so only the
              glyph shows and the word stays for screen readers -->
-        {#if data.user.role === 'owner'}
+        {#if data.user.admin}
           <a class="chip glyphed" href={resolve('/admin')} title={t('nav.admin')}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M2 4h12M2 8h12M2 12h12" />

@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/pglite'
 import { createDb, register } from './client.ts'
 import { runMigrations } from './migrate.ts'
 import * as pg from './schema.pg.ts'
+import { guests, users } from './schema.ts'
 
 // TEST_DB=postgres runs the suite on an in-process Postgres, anything else on SQLite in memory
 export const TEST_DB = process.env.TEST_DB === 'postgres'
@@ -43,4 +44,17 @@ export async function testDb() {
 // vi.mock('#lib/server/db/index.ts', async () => (await import('#lib/server/db/testing.ts')).testDbModule())
 export async function testDbModule() {
   return { db: await testDb() }
+}
+
+// Someone who can own things, the way ensureOwner leaves the site's owner. A test after a second, separate owner
+// calls it again with another address: the code never makes one, but the policy has to hold for it
+export async function testOwner(db: Db, email = 'owner@example.com') {
+  return (await db.insert(users).values({ email, role: 'owner' }).returning())[0]
+}
+
+// Someone let in as a guest of that owner
+export async function testGuest(db: Db, ownerId: number, email: string) {
+  const [user] = await db.insert(users).values({ email }).returning()
+  await db.insert(guests).values({ ownerId, guestId: user.id })
+  return user
 }

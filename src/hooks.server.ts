@@ -17,6 +17,7 @@ import { runMigrations } from '#lib/server/db/migrate.ts'
 import { seed } from '#lib/server/db/seed.ts'
 import { LOCALE_COOKIE } from '#lib/server/locale.ts'
 import { startTicker } from '#lib/server/notifications.ts'
+import { canUseAdmin, takesLargeBodies } from '#lib/server/policy.ts'
 import { THEME_COOKIE } from '#lib/theme.ts'
 
 // A bare startsWith('/api') would also catch a route like /apiary
@@ -33,11 +34,12 @@ const PREVIEW_WRITES = new Set([
 export const init: ServerInit = async () => {
   await runMigrations(db)
 
+  // src/env.ts lets it through empty while building, never at boot. The owner comes first, the demo trip is theirs
+  const owner = await ensureOwner(db, OWNER_EMAIL!)
+
   // The demo trip is for local development only, production holds real trips
   if (dev)
-    await seed(db)
-  // src/env.ts lets it through empty while building, never at boot
-  await ensureOwner(db, OWNER_EMAIL!)
+    await seed(db, owner.id)
   await deleteExpiredSessions(db)
   if (!building && !process.env.VITEST && POSTCARDS)
     startTicker(db)
@@ -91,7 +93,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.theme = theme
 
   // Matched on the route id, since the raw pathname can be percent-encoded past a string check
-  if (event.route.id?.startsWith('/admin') && event.locals.user?.role !== 'owner')
+  if (event.route.id?.startsWith('/admin') && !canUseAdmin(event.locals.user))
     error(404, createT(locale)('errors.notFound'))
 
   // The stand-in guest is my own row, so a follow made in disguise would be mine. Looking changes nothing
@@ -99,9 +101,9 @@ export const handle: Handle = async ({ event, resolve }) => {
   if (event.locals.viewingAs && !reading && !PREVIEW_WRITES.has(event.route.id ?? ''))
     error(403, createT(locale)('errors.previewOnly'))
 
-  // Photo uploads are why the site takes large bodies at all, and only I upload: in admin, on a trip page, my
-  // passport photo. Everyone else only ever sends a short form, so their bodies get the small limit
-  const capped = !reading && event.locals.user?.role !== 'owner'
+  // Photo uploads are why the site takes large bodies at all: in admin, on a trip page, my passport photo. Everyone
+  // the policy doesn't trust with them gets the small limit
+  const capped = !reading && !takesLargeBodies(event.locals.user)
     ? {
         ...event,
         request: capBody(event.request),

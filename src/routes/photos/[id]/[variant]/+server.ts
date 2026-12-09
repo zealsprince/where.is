@@ -5,8 +5,8 @@ import { createT } from '#lib/i18n/index.ts'
 import { db } from '#lib/server/db/index.ts'
 import { photos, trips } from '#lib/server/db/schema.ts'
 import { isVariant, photoKey, photoType } from '#lib/server/photos.ts'
+import { photosReadableBy, tripsReadableBy } from '#lib/server/policy.ts'
 import { storage, usesS3 } from '#lib/server/storage/index.ts'
-import { photoVisibleTo, tripVisibleTo } from '#lib/server/visibility.ts'
 
 export const GET: RequestHandler = async ({ params, locals }) => {
   function notFound(): never {
@@ -20,7 +20,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   const [photo] = await db.select({ id: photos.id, tripId: photos.tripId, hdr: photos.hdr })
     .from(photos)
     .innerJoin(trips, eq(trips.id, photos.tripId))
-    .where(and(eq(photos.id, id), tripVisibleTo(locals.user), photoVisibleTo(locals.user)))
+    .where(and(eq(photos.id, id), tripsReadableBy(locals.user), photosReadableBy(locals.user)))
   if (!photo)
     notFound()
 
