@@ -18,6 +18,7 @@
   import VisibilityChoice from '#lib/components/form/VisibilityChoice.svelte'
   import Where from '#lib/components/form/Where.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
+  import PhotoPicker from '#lib/components/PhotoPicker.svelte'
   import PhotoViewer from '#lib/components/PhotoViewer.svelte'
   import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
   import Postcard from '#lib/components/Postcard.svelte'
@@ -635,19 +636,7 @@
       <textarea name="body" rows="6" required>{values.body ?? ''}</textarea>
     </label>
     {#if pickable.length}
-      <!-- A photo already with another entry is dimmed, ticking it here moves it over -->
-      <fieldset class="picker">
-        <legend>{t('trip.entryPhotos')}</legend>
-        <input type="hidden" name="photos" value="on" />
-        {#each pickable as photo (photo.id)}
-          <label class:taken={photo.entryId !== null && photo.entryId !== values.id}>
-            <input type="checkbox" name="photoIds" value={photo.id} checked={values.photoIds
-              ? values.photoIds.includes(photo.id)
-              : values.id !== undefined && photo.entryId === values.id} />
-            <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" />
-          </label>
-        {/each}
-      </fieldset>
+      <PhotoPicker photos={pickable} entryId={values.id} chosen={values.photoIds ?? undefined} />
     {/if}
   {/snippet}
 
@@ -1365,47 +1354,6 @@
     float: inline-end;
   }
 
-  .picker {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr));
-    gap: 0.4rem;
-    margin: 0;
-    padding: 0.5rem;
-    border: 1px dashed var(--line);
-
-    legend {
-      @include type.label;
-      color: var(--ink-soft);
-    }
-
-    label {
-      position: relative;
-      display: block;
-    }
-
-    input {
-      position: absolute;
-      top: 0.2rem;
-      left: 0.2rem;
-    }
-
-    img {
-      display: block;
-      width: 100%;
-      aspect-ratio: 1;
-      object-fit: cover;
-      border-radius: 2px;
-    }
-
-    label:has(input:checked) img {
-      outline: 2px solid var(--stamp);
-    }
-
-    .taken img {
-      opacity: 0.45;
-    }
-  }
-
   // A few hours on the way: the stay's own lines, smaller, so it reads as part of the drive
   .stopover h3 {
     font-size: 1rem;
@@ -1470,13 +1418,5 @@
     > :global(:last-child) {
       margin-bottom: 0;
     }
-  }
-
-  // The entry form's photo picker
-  img {
-    display: block;
-    width: 100%;
-    max-width: 100%;
-    height: auto;
   }
 </style>

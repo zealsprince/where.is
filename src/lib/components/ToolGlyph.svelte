@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Tool = 'edit' | 'up' | 'down' | 'route' | 'add' | 'straight' | 'remove' | 'plan' | 'overview' | 'sliders' | 'pin' | 'house' | 'people' | 'envelope' | 'bell' | 'key' | 'postcard' | 'compass' | 'cog' | 'camera'
+  export type Tool = 'edit' | 'up' | 'down' | 'left' | 'right' | 'cover' | 'route' | 'add' | 'straight' | 'remove' | 'plan' | 'overview' | 'sliders' | 'pin' | 'house' | 'people' | 'envelope' | 'bell' | 'key' | 'postcard' | 'compass' | 'cog' | 'camera'
 </script>
 
 <script lang="ts">
@@ -19,6 +19,12 @@
     <path d="M8 13V3M4 7l4-4 4 4" />
   {:else if tool === 'down'}
     <path d="M8 3v10M4 9l4 4 4-4" />
+  {:else if tool === 'left'}
+    <path d="M13 8H3M7 4 3 8l4 4" />
+  {:else if tool === 'right'}
+    <path d="M3 8h10M9 4l4 4-4 4" />
+  {:else if tool === 'cover'}
+    <path d="M8 2.5 9.6 6l3.8.4-2.8 2.6.8 3.8L8 10.9l-3.4 1.9.8-3.8L2.6 6.4 6.4 6z" />
   {:else if tool === 'route'}
     <circle cx="4" cy="3.5" r="1.6" />
     <circle cx="12" cy="12.5" r="1.6" />

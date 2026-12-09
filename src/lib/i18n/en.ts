@@ -134,6 +134,10 @@ export const en = {
   },
   trip: {
     entryPhotos: 'Photos with this entry',
+    cover: 'Cover',
+    makeCover: 'Make it the cover',
+    tick: 'Add to this entry',
+    untick: 'Take off this entry',
     edit: 'Edit',
     save: 'Save',
     cancel: 'Cancel',

@@ -523,7 +523,9 @@ export async function photosForTrip(db: Db, tripId: number, viewer: Viewer) {
 }
 
 // Sets which of a trip's photos go with one entry: the given ones join it, any others it had go back to none. An
-// editor does this only for an entry of their own, and moves only photos of their own
+// editor does this only for an entry of their own, and moves only photos of their own. The photos come in the order
+// I want them on the entry, the first its cover. They trade places only among the spots they already hold in the trip,
+// so every other photo stays where it was
 export async function assignEntryPhotos(db: Db, actor: Actor, tripId: number, entryId: number, photoIds: readonly number[]) {
   await db.transaction(async (tx) => {
     if (!await editableTrip(tx, actor, tripId))
@@ -543,6 +545,21 @@ export async function assignEntryPhotos(db: Db, actor: Actor, tripId: number, en
         .set({ entryId })
         .where(and(eq(photos.tripId, tripId), inArray(photos.id, [...photoIds]), photosEditableBy(actor)))
     }
+
+    // Only the photos this editor may move trade places, so someone else's photo on the entry keeps its spot
+    const held = await tx.select({ id: photos.id, position: photos.position })
+      .from(photos)
+      .where(and(eq(photos.tripId, tripId), eq(photos.entryId, entryId), photosEditableBy(actor)))
+      .orderBy(asc(photos.position))
+    const order = [
+      ...new Set(photoIds),
+    ].filter(id => held.some(photo => photo.id === id))
+
+    for (const [index, id] of order.entries()) {
+      if (held[index].id !== id)
+        await tx.update(photos).set({ position: held[index].position }).where(eq(photos.id, id))
+    }
+
     await touch(tx, tripId)
   })
 }

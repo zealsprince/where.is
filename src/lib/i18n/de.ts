@@ -134,6 +134,10 @@ export const de: Messages = {
   },
   trip: {
     entryPhotos: 'Fotos zu diesem Eintrag',
+    cover: 'Titelbild',
+    makeCover: 'Zum Titelbild machen',
+    tick: 'Zu diesem Eintrag',
+    untick: 'Von diesem Eintrag nehmen',
     edit: 'Bearbeiten',
     save: 'Speichern',
     cancel: 'Abbrechen',

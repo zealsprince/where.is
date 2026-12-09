@@ -416,6 +416,16 @@ describe('photos on journal entries', () => {
     expect((await photosForTrip(db, trip.id, null)).map(photo => photo.entryId)).toEqual([null, null, entry.id])
   })
 
+  it('puts an entry\'s photos in the order I tick them, among the spots they held, leaving the rest be', async () => {
+    const trip = await createTrip(db, owner, { title: 'Helsinki', startDate: '2024-09-17' })
+    const entry = (await addJournalEntry(db, owner, trip.id, { date: '2024-09-21', body: 'Porkkala' }))!
+    const [a, other, b, c] = await Promise.all([1, 2, 3, 4].map(position => photoRow(trip.id, position)))
+
+    await assignEntryPhotos(db, owner, trip.id, entry.id, [c.id, a.id, b.id])
+
+    expect((await photosForTrip(db, trip.id, null)).map(photo => photo.id)).toEqual([c.id, other.id, a.id, b.id])
+  })
+
   it('only takes an entry of the photo\'s own trip, and lets go when the entry goes', async () => {
     const trip = await createTrip(db, owner, { title: 'Helsinki', startDate: '2024-09-17' })
     const other = await createTrip(db, owner, { title: 'Glasgow', startDate: '2023-07-20' })

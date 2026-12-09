@@ -251,12 +251,13 @@ describe('an editor', () => {
     expect(await canReadPhoto(db, editor, mine.trip, photo)).toBe(true)
     expect(await canReadPhoto(db, companion, mine.trip, photo)).toBe(false)
 
-    // Their photos go with their entries, and never take mine along
-    await assignEntryPhotos(db, editor, mine.trip.id, entry.id, [photo.id, mine.photo.id])
+    // Their photos go with their entries, and never take mine along, in place or in order
+    const [before] = await db.select({ position: photos.position }).from(photos).where(eq(photos.id, mine.photo.id))
+    await assignEntryPhotos(db, editor, mine.trip.id, entry.id, [mine.photo.id, photo.id])
     const [moved] = await db.select({ entryId: photos.entryId }).from(photos).where(eq(photos.id, photo.id))
-    const [kept] = await db.select({ entryId: photos.entryId }).from(photos).where(eq(photos.id, mine.photo.id))
+    const [kept] = await db.select({ entryId: photos.entryId, position: photos.position }).from(photos).where(eq(photos.id, mine.photo.id))
     expect(moved.entryId).toBe(entry.id)
-    expect(kept.entryId).toBeNull()
+    expect(kept).toEqual({ entryId: null, position: before.position })
 
     expect(await deletePhoto(db, editor, storage(), photo.id)).toBe(true)
     expect(await deleteJournalEntry(db, editor, entry.id)).toBe(true)
