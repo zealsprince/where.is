@@ -8,25 +8,50 @@ import { parseBytes } from '../bytes.ts'
 import { isHandle, normalizeHandle, spaceParam } from '../spaces.ts'
 import { accessRequests, apiKeys, destinations, guests, homes, invites, photos, subscriptions, suggestions, trips, users } from './db/schema.ts'
 import { bytesUsed, photoKey, VARIANTS } from './photos.ts'
-import { canAskForSpace, canManageTravellers, canOpenSpace, canRenameSpace, canWithdrawSpaceRequest, isSiteOwner, openSpaces, siteOwners, spaceAt, spaceHolders, spacesDeletableBy, storageLimitOf } from './policy.ts'
+import { canAskForSpace, canManageTravellers, canOpenSpace, canRenameSpace, canRunSite, canWithdrawSpaceRequest, isSiteOwner, landingShown, openSpaces, siteOwners, spaceAt, spaceHolders, spacesDeletableBy, storageLimitOf } from './policy.ts'
 import { followsAll, followsEverything } from './subscriptions.ts'
 import { ValidationError } from './trips.ts'
 
 type Querier = Pick<Db, 'select'>
 
-// Whose pages these are. Mine have no handle and sit at the site's root, a traveller's sit under /@handle
+// Whose pages these are. A traveller's sit under /@handle. Mine sit at the site's root with no handle, or under my
+// own /@handle once the root is the site's landing page
 export interface Space {
   owner: User
   handle: string | null
 }
 
+// My space, wherever it lives right now
+export async function siteSpace(db: Querier): Promise<Space | null> {
+  const [owner] = await db.select().from(users).where(siteOwners()).orderBy(asc(users.id)).limit(1)
+  if (!owner)
+    return null
+
+  return {
+    owner,
+    handle: landingShown(owner)
+      ? owner.handle
+      : null,
+  }
+}
+
+// Where my space went once the root became the landing, as resolve() takes it, for an old address to be sent on to.
+// Undefined while it's still at the root
+export async function movedSpaceParam(db: Querier) {
+  const site = await siteSpace(db)
+  return site?.handle
+    ? spaceParam(site.handle)
+    : undefined
+}
+
 // The space an address names, or null for one that isn't there or isn't open: a handle nobody has, a space taken
-// away, or any /@handle at all while spaces are off. Each of those is the same 404
+// away, or any /@handle at all while spaces are off. Each of those is the same 404. The root is null too once it's
+// the landing, which isn't anyone's space
 export async function spaceOf(db: Querier, param: string | undefined): Promise<Space | null> {
   if (!param) {
-    const [owner] = await db.select().from(users).where(siteOwners()).orderBy(asc(users.id)).limit(1)
-    return owner
-      ? { owner, handle: null }
+    const site = await siteSpace(db)
+    return site?.handle === null
+      ? site
       : null
   }
 
@@ -38,15 +63,15 @@ export async function spaceOf(db: Querier, param: string | undefined): Promise<S
 }
 
 // The space a path on the site is in, /@handle/... or anywhere else for mine. A handle that isn't open falls back to
-// mine, the same as a path with no handle
+// mine, the same as a path with no handle, and so does the landing
 export async function spaceOfPath(db: Querier, path: string | null) {
   const param = path?.match(/^\/(@[^/?#]+)/)?.[1]
-  return (param && await spaceOf(db, param)) || spaceOf(db, undefined)
+  return (param && await spaceOf(db, param)) || siteSpace(db)
 }
 
-// Rows of this space. Mine is whatever the site's owner keeps, a traveller's is theirs alone
+// Rows of this space. Mine is whatever the site's owner keeps, wherever it lives. A traveller's is theirs alone
 export function inSpace(space: Space, ownerId: Column): SQL {
-  return space.handle === null
+  return isSiteOwner(space.owner)
     ? sql`${ownerId} in (select ${users.id} from ${users} where ${siteOwners()})`
     : eq(ownerId, space.owner.id)
 }
@@ -61,7 +86,7 @@ export function spaceShown(space: Space) {
 // The spaces a reader could hear everything from, and whether they do: mine, and each open traveller's they're a guest
 // of or already follow. Never their own. Under off that's mine alone, as it always was
 export async function followableSpaces(db: Querier, reader: Actor) {
-  const site = await spaceOf(db, undefined)
+  const site = await siteSpace(db)
   const travellers = await db.select().from(users).where(and(
     openSpaces(),
     ne(users.id, reader.id),
@@ -91,10 +116,12 @@ export function spaceParamOf(handle: string | null) {
     : spaceParam(handle)
 }
 
+// Mine is at the root until the landing takes it, and then at my handle like everyone else's
 function ownerSpaceParam(owner: Pick<User, 'id' | 'role' | 'handle'> | undefined) {
-  return owner && !isSiteOwner(owner)
-    ? spaceParamOf(owner.handle)
-    : undefined
+  if (!owner || (isSiteOwner(owner) && !landingShown(owner)))
+    return undefined
+
+  return spaceParamOf(owner.handle)
 }
 
 // The address of whoever keeps a row
@@ -183,6 +210,26 @@ export async function renameSpace(db: Db, user: Viewer, value: string) {
   return db.transaction(async (tx) => {
     const handle = await freeHandle(tx, value, user.id)
     return setSpace(tx, user.id, { handle, space: 'active' }, eq(users.space, 'active'))
+  })
+}
+
+// ── My own handle ──
+
+// The handle my space moves to, which turns the root into the landing. Empty takes it back, and my space returns to
+// the root. The rules are a traveller's: the same pattern, none of the reserved words, nobody else's
+export async function setSiteHandle(db: Db, actor: Actor, value: string) {
+  if (!canRunSite(actor))
+    return undefined
+
+  return db.transaction(async (tx) => {
+    const handle = value.trim() === ''
+      ? null
+      : await freeHandle(tx, value, actor.id)
+
+    return (await tx.update(users)
+      .set({ handle })
+      .where(and(eq(users.id, actor.id), siteOwners()))
+      .returning())[0]
   })
 }
 

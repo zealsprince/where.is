@@ -7,7 +7,7 @@ import { testGuest, testOwner, testTraveller } from '#lib/server/db/testing.ts'
 import { setSpacesMode } from '#lib/server/policy.ts'
 import { createTrip } from '#lib/server/trips.ts'
 import { GET as exportSpace } from './admin/export/+server.ts'
-import { actions as travellerActions } from './admin/travellers/+page.server.ts'
+import { actions as travellerActions } from './admin/site/travellers/+page.server.ts'
 import { actions as spaceActions } from './space/+page.server.ts'
 
 vi.mock('#lib/server/db/index.ts', async () => (await import('#lib/server/db/testing.ts')).testDbModule())

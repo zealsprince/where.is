@@ -1,14 +1,14 @@
 import type { SQL } from 'drizzle-orm'
 import type { PgTable } from 'drizzle-orm/pg-core'
 import type { PageServerLoad } from './$types'
-import { and, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
+import { and, count, desc, gt, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import { today, tripPhase } from '#lib/itinerary.ts'
 import { admin } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
-import { apiKeys, destinations, guests, invites, notifications, stops, trips, users } from '#lib/server/db/schema.ts'
-import { MAX_ATTEMPTS } from '#lib/server/notifications.ts'
+import { apiKeys, destinations, guests, invites, stops, trips } from '#lib/server/db/schema.ts'
+import { outboxTally } from '#lib/server/notifications.ts'
 import { storageRoom } from '#lib/server/photos.ts'
-import { apiKeysEditableBy, canManageTravellers, canRunOutbox, destinationsEditableBy, guestsEditableBy, invitesEditableBy, tripsOwnedBy } from '#lib/server/policy.ts'
+import { apiKeysEditableBy, canRunSite, destinationsEditableBy, guestsEditableBy, invitesEditableBy, tripsOwnedBy } from '#lib/server/policy.ts'
 
 export const load: PageServerLoad = async ({ locals }) => {
   const user = admin(locals)
@@ -36,12 +36,6 @@ export const load: PageServerLoad = async ({ locals }) => {
     phase: tripPhase(trip, day, dated.filter(stop => stop.tripId === trip.id)),
   }))
 
-  // Postcards about my own trips and places
-  const unsent = and(isNull(notifications.sentAt), or(
-    sql`${notifications.tripId} in (select ${trips.id} from ${trips} where ${tripsOwnedBy(user)})`,
-    and(eq(notifications.kind, 'destination'), sql`${notifications.refId} in (select ${destinations.id} from ${destinations} where ${destinationsEditableBy(user)})`),
-  ))
-
   // A space with a limit says how close to it it is. Mine has none
   const room = await storageRoom(db, user.id)
 
@@ -61,16 +55,10 @@ export const load: PageServerLoad = async ({ locals }) => {
     },
     guests: await total(guests, guestsEditableBy(user)),
     openInvites: await total(invites, and(invitesEditableBy(user), isNull(invites.usedAt), or(isNull(invites.expiresAt), gt(invites.expiresAt, now.toISOString())))),
-    // The outbox is the site's, so a traveller's overview leaves it out
-    notifications: canRunOutbox(user)
-      ? {
-          waiting: await total(notifications, and(unsent, lt(notifications.attempts, MAX_ATTEMPTS))),
-          gaveUp: await total(notifications, and(unsent, gte(notifications.attempts, MAX_ATTEMPTS))),
-        }
-      : null,
+    // The outbox is the site's, so a traveller's overview leaves it out. With spaces on it lives in the site's half
+    notifications: canRunSite(user)
+      ? null
+      : await outboxTally(db, user),
     activeKeys: await total(apiKeys, and(apiKeysEditableBy(user), isNull(apiKeys.revokedAt))),
-    travellers: canManageTravellers(user)
-      ? await total(users, eq(users.space, 'active'))
-      : 0,
   }
 }

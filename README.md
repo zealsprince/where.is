@@ -32,12 +32,14 @@ DATABASE_URL=postgres://user:password@host:5432/where
 
 ```sh
 SPACES=off      # nobody, the default
-SPACES=invite   # the owner hands spaces out from /admin/travellers
+SPACES=invite   # the owner hands spaces out from /admin/site/travellers
 SPACES=request  # signed-in users ask from /space, the owner answers
 SPACES=open     # signed-in users make their own from /space
 ```
 
-`SPACE_STORAGE_LIMIT` is how much storage a traveller's photos may fill unless it's set otherwise on `/admin/travellers`, 1 GB when unset. A KB is 1024 bytes:
+With spaces on, the owner's space stays at `/` until they pick a handle on `/admin/site/settings`. Then `/` becomes the site's front page and the owner's space moves to `/@handle`.
+
+`SPACE_STORAGE_LIMIT` is how much storage a traveller's photos may fill unless it's set otherwise on `/admin/site/travellers`, 1 GB when unset. A KB is 1024 bytes:
 
 ```sh
 SPACE_STORAGE_LIMIT=1GB

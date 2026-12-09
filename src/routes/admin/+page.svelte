@@ -2,17 +2,17 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import { formatBytes } from '#lib/bytes.ts'
-  import Stamp from '#lib/components/Stamp.svelte'
+  import Pigeonholes from '#lib/components/Pigeonholes.svelte'
+  import ViewAs from '#lib/components/ViewAs.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data }: PageProps = $props()
   const i18n = useI18n()
   const { t } = i18n
 
-  // One pigeonhole per corner of the admin: how much is in it, and one line about what's on top
   const holes = $derived([
     {
-      path: '/admin/trips',
+      href: resolve('/admin/trips'),
       label: t('admin.trips.title'),
       figure: data.trips.total,
       line: data.trips.underway
@@ -22,7 +22,7 @@
           : t('admin.home.nothingPlanned'),
     },
     {
-      path: '/admin/someday',
+      href: resolve('/admin/someday'),
       label: t('admin.someday.title'),
       figure: data.someday.total,
       line: data.pendingSuggestions
@@ -31,19 +31,19 @@
       urgent: data.pendingSuggestions > 0,
     },
     {
-      path: '/admin/guests',
+      href: resolve('/admin/guests'),
       label: t('admin.guests.title'),
       figure: data.guests,
       line: t('admin.home.withAccess'),
     },
     {
-      path: '/admin/invites',
+      href: resolve('/admin/invites'),
       label: t('admin.invites.title'),
       figure: data.openInvites,
       line: t('admin.home.openInvites'),
     },
     {
-      path: '/admin/requests',
+      href: resolve('/admin/requests'),
       label: t('admin.requests.title'),
       figure: data.pendingRequests,
       line: data.pendingRequests
@@ -54,7 +54,7 @@
     ...data.notifications
       ? [
           {
-            path: '/admin/notifications',
+            href: resolve('/admin/site/outbox'),
             label: t('admin.notifications.title'),
             figure: data.notifications.waiting,
             line: data.notifications.gaveUp
@@ -64,28 +64,15 @@
                 : t('admin.home.outboxEmpty'),
             urgent: data.notifications.gaveUp > 0,
           },
-        ] as const
+        ]
       : [],
     {
-      path: '/admin/keys',
+      href: resolve('/admin/keys'),
       label: t('admin.keys.title'),
       figure: data.activeKeys,
       line: t('admin.home.activeKeys'),
     },
-    ...data.site.travellers
-      ? [
-          {
-            path: '/admin/travellers',
-            label: t('admin.travellers.title'),
-            figure: data.travellers,
-            line: data.pendingSpaces
-              ? t('admin.home.spacesAsked', { count: data.pendingSpaces })
-              : t('admin.home.travellers'),
-            urgent: data.pendingSpaces > 0,
-          },
-        ] as const
-      : [],
-  ] as const)
+  ])
 </script>
 
 <svelte:head>
@@ -107,29 +94,12 @@
     })}</p>
   {/if}
 
-  <!-- Looks through someone else's eyes until I switch back from the strip that appears under the header -->
-  {#if data.site.viewAs}
-    <form class="view-as" method="POST" action={resolve('/view-as')}>
-      <span>{t('preview.seeAs')}</span>
-      <button type="submit" name="as" value="guest">{t('preview.asGuest')}</button>
-      <button type="submit" name="as" value="public">{t('preview.asPublic')}</button>
-    </form>
+  <!-- With spaces on, looking as someone else is the site's and sits in its half -->
+  {#if data.site.viewAs && !data.site.travellers}
+    <ViewAs />
   {/if}
 
-  <ul class="holes plain-list">
-    {#each holes as hole (hole.path)}
-      <li>
-        <a class="hole torn" href={resolve(hole.path)}>
-          <span class="label">{hole.label}</span>
-          <span class="figure">{hole.figure}</span>
-          <span class="line">{hole.line}</span>
-          {#if 'urgent' in hole && hole.urgent}
-            <Stamp size="small" tilt={6} class="flag">{t('admin.home.needsYou')}</Stamp>
-          {/if}
-        </a>
-      </li>
-    {/each}
-  </ul>
+  <Pigeonholes {holes} />
 
   <section class="export">
     <h2>{t('admin.export.title')}</h2>
@@ -191,93 +161,6 @@
 
     .action {
       display: inline-block;
-    }
-  }
-
-  .view-as {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 0.6rem;
-    align-items: center;
-    margin: 0 0 1.5rem;
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.9rem;
-
-    button {
-      padding: 0.3rem 0.75rem;
-      font-size: 0.85rem;
-    }
-  }
-
-  .holes {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
-    gap: 1rem;
-    margin: 0;
-  }
-
-  // A pigeonhole in a sorting frame: a label on the rail, then what's inside
-  .hole {
-    position: relative;
-    display: grid;
-    gap: 0.15rem;
-    height: 100%;
-    padding: 0 1rem 0.9rem;
-    color: inherit;
-    text-decoration: none;
-    transition: translate 160ms ease-out;
-
-    &:hover,
-    &:focus-visible {
-      --torn-lift: 0 12px 16px color-mix(in srgb, var(--shade) 22%, transparent);
-
-      color: inherit;
-      translate: 0 -2px;
-    }
-
-    :global(.flag) {
-      position: absolute;
-      top: 2.6rem;
-      right: 0.9rem;
-    }
-  }
-
-  .label {
-    margin: 0 -1rem 0.5rem;
-    padding: 0.45rem 1rem 0.35rem;
-    border-bottom: 1.5px dashed var(--line);
-    background-color: var(--paper-light);
-    background-image: linear-gradient(color-mix(in srgb, var(--paper-light) 70%, transparent), color-mix(in srgb, var(--paper-light) 70%, transparent)), var(--grain-kraft);
-    background-size: auto, 512px;
-    background-blend-mode: normal, var(--grain-blend);
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.82rem;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-  }
-
-  .figure {
-    font-family: var(--font-type);
-    font-size: 2.6rem;
-    line-height: 1.1;
-  }
-
-  .line {
-    color: var(--ink-soft);
-    font-size: 0.95rem;
-    line-height: 1.35;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .hole {
-      transition: none;
-
-      &:hover,
-      &:focus-visible {
-        translate: none;
-      }
     }
   }
 </style>

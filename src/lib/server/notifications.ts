@@ -2,14 +2,15 @@ import type { Db } from './db/client.ts'
 import type { Destination, Notification, Trip, User } from './db/schema.ts'
 import type { Email } from './email.ts'
 import type { LetterSection } from './letter.ts'
+import type { Actor } from './policy.ts'
 import { ORIGIN } from '$app/env/private'
-import { and, asc, eq, inArray, isNull, lt, or } from 'drizzle-orm'
+import { and, asc, count, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm'
 import { groupBy } from '#lib/group.ts'
 import { createT, DEFAULT_LOCALE, formatDate } from '#lib/i18n/index.ts'
 import { POSTCARDS } from '#lib/postcards.ts'
 import { destinations, journalEntries, notifications, subscriptions, trips, users } from './db/schema.ts'
 import { letterEmail, sendEmail } from './email.ts'
-import { canReadTrip, isSiteOwner } from './policy.ts'
+import { canReadTrip, canRunOutbox, destinationsEditableBy, isSiteOwner, landingShown, tripsOwnedBy } from './policy.ts'
 import { destinationFollowerIds, followsAll, unsubscribeToken } from './subscriptions.ts'
 
 export const DEBOUNCE_MS = 5 * 60 * 1000
@@ -56,6 +57,27 @@ export async function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, t
 
 // Unsent rows that still get retried, the ones that gave up stay unsent for admin to see
 const pending = () => and(isNull(notifications.sentAt), lt(notifications.attempts, MAX_ATTEMPTS))
+
+// How the outbox stands, for the overview: postcards about my own trips and places still to go, and the ones it gave
+// up on. Null for anyone the outbox isn't for
+export async function outboxTally(db: Pick<Db, 'select'>, user: Actor) {
+  if (!canRunOutbox(user))
+    return null
+
+  const unsent = and(isNull(notifications.sentAt), or(
+    sql`${notifications.tripId} in (select ${trips.id} from ${trips} where ${tripsOwnedBy(user)})`,
+    and(eq(notifications.kind, 'destination'), sql`${notifications.refId} in (select ${destinations.id} from ${destinations} where ${destinationsEditableBy(user)})`),
+  ))
+  const total = async (attempts: ReturnType<typeof lt>) =>
+    (await db.select({
+      total: count(),
+    }).from(notifications).where(and(unsent, attempts)))[0]?.total ?? 0
+
+  return {
+    waiting: await total(lt(notifications.attempts, MAX_ATTEMPTS)),
+    gaveUp: await total(gte(notifications.attempts, MAX_ATTEMPTS)),
+  }
+}
 
 // Everyone following everything in the trip's space hears about the trip itself, so a destination row would only say it twice
 export async function destinationRecipientsFor(db: Pick<Db, 'select'>, destinationId: number, tripId: number): Promise<User[]> {
@@ -283,7 +305,8 @@ async function itemsFor(db: Db, user: User, rows: Notification[]) {
               by: site
                 ? null
                 : ownerName ?? (ownerHandle && `@${ownerHandle}`),
-              space: site
+              // Mine sit at the root until the landing takes it, and the redirect there would only cost a hop
+              space: site && !landingShown({ id: trip.ownerId, role: ownerRole, handle: ownerHandle })
                 ? null
                 : ownerHandle,
             },

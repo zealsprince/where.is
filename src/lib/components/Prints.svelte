@@ -16,12 +16,14 @@
     total?: number
     /** Every print leads into this trip. Left out, each one leads to its own large photo */
     trip?: string
+    /** The space the trip is in, for a pile shown outside it. The page's own space when left out */
+    space?: string
     /** Takes the click instead of following the link, the photo viewer say */
     onopen?: (event: MouseEvent, index: number) => void
     class?: string
   }
 
-  const { photos, seed, total = photos.length, trip, onopen, class: className = '' }: Props = $props()
+  const { photos, seed, total = photos.length, trip, space, onopen, class: className = '' }: Props = $props()
   const pile = $derived(scatter(seed, photos.length))
 </script>
 
@@ -32,7 +34,7 @@
     <a
       class="print"
       href={trip
-        ? resolve('/[[space=space]]/trips/[slug]', { space: page.params.space, slug: trip })
+        ? resolve('/[[space=space]]/trips/[slug]', { space: space ?? page.params.space, slug: trip })
         : photoUrl(photo.id, 'large')}
       onclick={onopen && (event => onopen(event, index))}
       style:translate="{print.x}rem {print.y}rem"

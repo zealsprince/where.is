@@ -4,7 +4,7 @@ import { error, fail, redirect } from '@sveltejs/kit'
 import { createT } from '#lib/i18n/index.ts'
 import { signedIn } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
-import { attempt } from '#lib/server/form.ts'
+import { attempt, savedOrRefused } from '#lib/server/form.ts'
 import { canAskForSpace, canOpenSpace, canRenameSpace, canWithdrawSpaceRequest, hasSpacePage, spacesOffered } from '#lib/server/policy.ts'
 import { askForSpace, deleteSpace, openSpace, renameSpace, withdrawSpaceRequest } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
@@ -37,17 +37,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 // Each of these asks the policy itself, through spaces.ts, and comes back empty when it says no
 async function handled(locals: App.Locals, form: FormData, write: (handle: string) => Promise<unknown>) {
   const handle = normalizeHandle(String(form.get('handle') ?? ''))
-  const done = await attempt(locals.locale, 'space', { handle }, () => write(handle))
-  if (!done.ok)
-    return done.failure
-  if (!done.result) {
-    return fail(403, {
-      scope: 'space',
-      handle,
-      error: createT(locals.locale)('errors.spaceRefused'),
-    })
-  }
-  return { scope: 'space', saved: true }
+  return savedOrRefused(locals.locale, 'space', { handle }, () => write(handle))
 }
 
 export const actions: Actions = {

@@ -2,7 +2,8 @@ import type { Locale } from '#lib/i18n/index.ts'
 import type { Trip } from '#lib/server/db/schema.ts'
 import type { Viewer } from '#lib/server/policy.ts'
 import type { Actions, PageServerLoad } from './$types'
-import { error, fail } from '@sveltejs/kit'
+import { resolve } from '$app/paths'
+import { error, fail, redirect } from '@sveltejs/kit'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
@@ -19,7 +20,7 @@ import { renderMarkdown } from '#lib/server/markdown.ts'
 import { namesOn } from '#lib/server/members.ts'
 import { assignEntryPhotos, deletePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { canContributeTo, canEditAdditions, canEditTrip, canSeeHomesOf, canSeeNames, tripsReadableBy } from '#lib/server/policy.ts'
-import { inSpace, spaceOf, spaceShown } from '#lib/server/spaces.ts'
+import { inSpace, movedSpaceParam, spaceOf, spaceShown } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
@@ -63,7 +64,16 @@ async function followFor(user: Viewer, trip: Trip) {
     : 'none'
 }
 
-export const load: PageServerLoad = async ({ params, locals }) => {
+export const load: PageServerLoad = async ({ params, locals, url }) => {
+  // My trips moved with my space once the root became the landing. An old link to one is sent on, whoever follows it:
+  // the trip page there asks the policy as this one would have. Temporary, since my handle can change again and a
+  // browser holds on to a permanent one
+  const moved = params.space
+    ? undefined
+    : await movedSpaceParam(db)
+  if (moved)
+    redirect(302, `${resolve('/[[space=space]]/trips/[slug]', { space: moved, slug: params.slug })}${url.search}`)
+
   const { trip, space } = await visibleTripIn(params, locals.user, locals.locale)
 
   const entries = await db.select({

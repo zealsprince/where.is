@@ -44,3 +44,26 @@ export function notFound(locale: Locale, scope: string, key: MessageKey) {
     error: createT(locale)(key),
   })
 }
+
+// A write that comes back empty when the policy says no, as most of the space and handle writes do. Empty reads as a
+// 403 under the form's scope, carrying the values back like a validation error would
+export async function savedOrRefused<Values extends Record<string, string>>(
+  locale: Locale,
+  scope: string,
+  values: Values,
+  write: () => Promise<unknown>,
+) {
+  const done = await attempt(locale, scope, values, write)
+  if (!done.ok)
+    return done.failure
+
+  if (!done.result) {
+    return fail(403, {
+      scope,
+      ...values,
+      error: createT(locale)('errors.spaceRefused'),
+    })
+  }
+
+  return { scope, saved: true }
+}

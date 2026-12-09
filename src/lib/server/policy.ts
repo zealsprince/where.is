@@ -79,9 +79,22 @@ export function openSpaces(): SQL {
     : and(spaceHolders(), eq(users.space, 'active'), sql`${users.handle} is not null`)!
 }
 
-// The user whose space /@handle is, as a condition. Only a traveller's, never mine: mine is the site itself
+// With spaces on, my space moves to /@handle once I've picked a handle, and the site's root becomes a landing page of
+// its own. Until I pick one it stays at the root, so switching spaces on moves nothing by surprise
+export function landingShown(owner: Viewer | undefined) {
+  return mode !== 'off' && isSiteOwner(owner ?? null) && Boolean(owner?.handle)
+}
+
+// Me, as a condition on the users table, when my space has moved out to /@handle
+function movedSiteOwner(): SQL {
+  return mode === 'off'
+    ? sql`1 = 0`
+    : and(siteOwners(), sql`${users.handle} is not null`)!
+}
+
+// The user whose space /@handle is, as a condition: a traveller's, or mine once it has moved off the root
 export function spaceAt(handle: string): SQL {
-  return and(eq(users.handle, handle), openSpaces())!
+  return and(eq(users.handle, handle), or(openSpaces(), movedSiteOwner()))!
 }
 
 // Whether someone signed out could get anywhere by signing in to start a space
@@ -91,6 +104,12 @@ export function spacesOffered() {
 
 // Handing out spaces and answering for them is mine, and only while there are spaces at all
 export function canManageTravellers(user: Viewer): user is Actor {
+  return mode !== 'off' && isSiteOwner(user)
+}
+
+// The site's own half of the admin: the travellers, the outbox, the mode in force and my own handle. Mine, and only
+// while there are spaces. With them off, the outbox and view-as stay in my one admin, the way they always were
+export function canRunSite(user: Viewer): user is Actor {
   return mode !== 'off' && isSiteOwner(user)
 }
 

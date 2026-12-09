@@ -4,8 +4,10 @@ import type { Home } from '#lib/server/db/schema.ts'
 import type { Viewer } from '#lib/server/policy.ts'
 import type { Actions, PageServerLoad } from './$types'
 import { Buffer } from 'node:buffer'
-import { error, fail } from '@sveltejs/kit'
+import { resolve } from '$app/paths'
+import { error, fail, redirect } from '@sveltejs/kit'
 import { and, asc, desc, eq, inArray, not } from 'drizzle-orm'
+import { FILTER_KEYS } from '#lib/filters.ts'
 import { groupBy } from '#lib/group.ts'
 import { createT } from '#lib/i18n/index.ts'
 import { byPhase, currentStop, PHASES, today, tripPhase } from '#lib/itinerary.ts'
@@ -19,10 +21,11 @@ import { photos, destinations as places, stops, trips } from '#lib/server/db/sch
 import { readableDestination, visibleDestinations } from '#lib/server/destinations.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 import { homeOn, listHomes, placedHome } from '#lib/server/homes.ts'
+import { feedCursor, landingFeed, landingMap, landingTravellers } from '#lib/server/landing.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
-import { canEditDestination, canSeeHomesOf, isGuestOf, isSiteOwner, isSpaceOwner, photosReadableBy, tripsReadableBy } from '#lib/server/policy.ts'
+import { canAskForSpace, canEditDestination, canOpenSpace, canSeeHomesOf, canWithdrawSpaceRequest, isGuestOf, isSiteOwner, isSpaceOwner, photosReadableBy, spacesMode, spacesOffered, tripsReadableBy } from '#lib/server/policy.ts'
 import { clearPortrait, portraitStamp, setPortrait } from '#lib/server/portrait.ts'
-import { inSpace, spaceOf, spaceShown } from '#lib/server/spaces.ts'
+import { inSpace, movedSpaceParam, spaceOf, spaceParamFor, spaceShown } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
@@ -53,7 +56,45 @@ async function spaceFor(params: { space?: string }, locale: Locale) {
   return space
 }
 
-export const load: PageServerLoad = async ({ locals, params }) => {
+// The site's own front page, at the root once my space has moved out to /@handle
+async function landing(user: Viewer, before: string | null) {
+  const now = new Date()
+
+  return {
+    first: before === null,
+    feed: await landingFeed(db, user, before),
+    travellers: await landingTravellers(db, user, today(now)),
+    // The map is for the top of the feed. Further back it would only be drawn again
+    map: before === null
+      ? await landingMap(db, user)
+      : { trips: [], legs: [] },
+    // The way in to a space of one's own, as far as this reader could go with it
+    mode: spacesMode(),
+    offered: spacesOffered(),
+    own: user && isSpaceOwner(user, user.id)
+      ? (await spaceParamFor(db, user.id)) ?? null
+      : null,
+    canStart: canAskForSpace(user) || canOpenSpace(user),
+    waiting: canWithdrawSpaceRequest(user),
+    now: now.toISOString(),
+  }
+}
+
+export const load: PageServerLoad = async ({ locals, params, url }) => {
+  if (!params.space) {
+    const moved = await movedSpaceParam(db)
+
+    // An old link to my map with its filters on still lands on my map
+    if (moved && FILTER_KEYS.some(key => url.searchParams.has(key)))
+      redirect(302, `${resolve('/[[space=space]]', { space: moved })}?${url.searchParams}`)
+
+    if (moved) {
+      return {
+        landing: await landing(locals.user, feedCursor(url.searchParams.get('before'))),
+      }
+    }
+  }
+
   const space = await spaceFor(params, locals.locale)
   const owner = space.owner
   const visible = and(inSpace(space, trips.ownerId), tripsReadableBy(locals.user))!
@@ -191,6 +232,9 @@ export const load: PageServerLoad = async ({ locals, params }) => {
       : [])
 
   return {
+    landing: null,
+    // The site owner's space, wherever it lives. The passport photo and the letter are theirs
+    site: isSiteOwner(owner),
     // In the order the sidebar lists them. Only a trip that's underway has a stop I can be at
     trips: PHASES.flatMap(phase => phases[phase].map(trip => ({
       ...trip,
@@ -223,7 +267,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
     somedayPins,
     somedayFollow: follow,
     // The passport photo and the letter are the site's, mine alone. A traveller's space has neither
-    portrait: space.handle === null
+    portrait: isSiteOwner(owner)
       ? await portraitStamp(db)
       : null,
     // For display only, every action asks the policy again
@@ -260,10 +304,10 @@ async function mine(locals: App.Locals, params: { space?: string }) {
   return { user, space }
 }
 
-// The passport photo is the site's, so only mine, on my own space
+// The passport photo is the site's, so only mine, on my own space wherever it lives
 async function mineOnSite(locals: App.Locals, params: { space?: string }) {
   const { user, space } = await mine(locals, params)
-  if (space.handle !== null || !isSiteOwner(user))
+  if (!isSiteOwner(space.owner) || !isSiteOwner(user))
     error(403, createT(locals.locale)('errors.forbidden'))
 }
 

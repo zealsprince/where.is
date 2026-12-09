@@ -3,8 +3,8 @@ import { and, count, eq } from 'drizzle-orm'
 import { admin } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { accessRequests, users } from '#lib/server/db/schema.ts'
-import { canManageTravellers, canRunOutbox, canUseAdmin, canViewAs, isTraveller, requestsEditableBy } from '#lib/server/policy.ts'
-import { spaceParamOf } from '#lib/server/spaces.ts'
+import { canManageTravellers, canRenameSpace, canRunOutbox, canRunSite, canUseAdmin, canViewAs, requestsEditableBy } from '#lib/server/policy.ts'
+import { spaceParamFor } from '#lib/server/spaces.ts'
 import { waitingSuggestions } from '#lib/server/suggestions.ts'
 
 export const load: LayoutServerLoad = async ({ locals, route }) => {
@@ -13,6 +13,8 @@ export const load: LayoutServerLoad = async ({ locals, route }) => {
   if (route.id === '/admin/trips/[id]' && !canUseAdmin(locals.user)) {
     return {
       desk: false,
+      part: 'space' as const,
+      settings: false,
       pendingRequests: 0,
       pendingSuggestions: 0,
       pendingSpaces: 0,
@@ -29,6 +31,12 @@ export const load: LayoutServerLoad = async ({ locals, route }) => {
 
   return {
     desk: true,
+    // Which half of the admin this page is in: my own space, or the site's. With spaces off there's only the one
+    part: route.id?.startsWith('/admin/site') && canRunSite(user)
+      ? 'site' as const
+      : 'space' as const,
+    // The page about the space itself: a traveller's handle and deleting it, or how much my own holds
+    settings: canRenameSpace(user) || canRunSite(user),
     // Shown on the nav, so someone knocking gets seen from any admin page
     pendingRequests: (await db.select({
       total: count(),
@@ -41,10 +49,8 @@ export const load: LayoutServerLoad = async ({ locals, route }) => {
           total: count(),
         }).from(users).where(eq(users.space, 'requested')))[0]?.total ?? 0
       : 0,
-    // Where my own pages are, for the links back to them. Nothing for me, a traveller's @handle for them
-    space: isTraveller(user)
-      ? spaceParamOf(user.handle)
-      : undefined,
+    // Where my own pages are, for the links back to them. Nothing for mine at the root, an @handle anywhere else
+    space: await spaceParamFor(db, user.id),
     // What's the site's and not anyone's own, for showing only. The pages behind them ask the policy again
     site: {
       outbox: canRunOutbox(user),
