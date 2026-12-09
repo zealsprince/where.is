@@ -62,7 +62,7 @@ async function landing(user: Viewer, before: string | null) {
 
   return {
     first: before === null,
-    feed: await landingFeed(db, user, before),
+    feed: await landingFeed(db, user, today(now), before),
     travellers: await landingTravellers(db, user, today(now)),
     // The map is for the top of the feed. Further back it would only be drawn again
     map: before === null
@@ -76,7 +76,6 @@ async function landing(user: Viewer, before: string | null) {
       : null,
     canStart: canAskForSpace(user) || canOpenSpace(user),
     waiting: canWithdrawSpaceRequest(user),
-    now: now.toISOString(),
   }
 }
 

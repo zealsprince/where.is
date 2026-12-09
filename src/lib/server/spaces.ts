@@ -8,7 +8,7 @@ import { parseBytes } from '../bytes.ts'
 import { isHandle, normalizeHandle, spaceParam } from '../spaces.ts'
 import { accessRequests, apiKeys, destinations, guests, homes, invites, photos, subscriptions, suggestions, trips, users } from './db/schema.ts'
 import { bytesUsed, photoKey, VARIANTS } from './photos.ts'
-import { canAskForSpace, canManageTravellers, canOpenSpace, canRenameSpace, canRunSite, canWithdrawSpaceRequest, isSiteOwner, landingShown, openSpaces, siteOwners, spaceAt, spaceHolders, spacesDeletableBy, storageLimitOf } from './policy.ts'
+import { canAskForSpace, canManageTravellers, canOpenSpace, canRenameSpace, canRunSite, canWithdrawSpaceRequest, isSiteOwner, landingShown, openSpaces, sharesSite, siteOwners, spaceAt, spaceHolders, spacesDeletableBy, storageLimitOf } from './policy.ts'
 import { followsAll, followsEverything } from './subscriptions.ts'
 import { ValidationError } from './trips.ts'
 
@@ -76,9 +76,10 @@ export function inSpace(space: Space, ownerId: Column): SQL {
     : eq(ownerId, space.owner.id)
 }
 
-// Whose space a page is in, for the page to say so and keep its links inside it. Null for mine, which needs no saying
+// Whose space a page is in, for the page to say so and keep its links inside it. Null on a site that's mine alone,
+// where the pages speak as me. With spaces on every space is named, mine too, even before it has a handle
 export function spaceShown(space: Space) {
-  return space.handle === null
+  return space.handle === null && !sharesSite()
     ? null
     : { handle: space.handle, name: space.owner.name }
 }

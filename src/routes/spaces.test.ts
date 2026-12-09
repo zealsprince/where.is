@@ -252,7 +252,7 @@ describe('a space I hand out', () => {
     const [oslo] = await db.select().from(trips).where(eq(trips.title, 'Ines in Oslo'))
     const [mine] = await db.select().from(trips).where(eq(trips.title, 'Mine open'))
 
-    // Their trip page says whose it is, mine says nothing
+    // With spaces on every trip page says whose it is, mine too. Mine has no handle yet and no name in this world
     const theirs = await run(tripLoad as Run, event(null, {
       params: { space: '@ines', slug: oslo.slug },
     }))
@@ -260,7 +260,15 @@ describe('a space I hand out', () => {
     expect(theirs.data.space).toEqual({ handle: 'ines', name: null })
     expect((await run(tripLoad as Run, event(null, {
       params: { slug: mine.slug },
+    }))).data.space).toEqual({ handle: null, name: null })
+
+    // On a site that's mine alone the page speaks as me and names nobody
+    mode('off')
+    expect((await run(tripLoad as Run, event(null, {
+      params: { slug: mine.slug },
     }))).data.space).toBeNull()
+    mode('invite')
+
     // A slug only means something in its own space, so the wrong one is a 404 and goes nowhere else
     expect((await run(tripLoad as Run, event(null, {
       params: { slug: oslo.slug },

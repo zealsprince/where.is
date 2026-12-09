@@ -513,7 +513,7 @@
           {/if}
         </article>
       {:else}
-        {#if data.space && whose}
+        {#if data.space?.handle && whose}
           <!-- Whose space this is, at the top of the list where mine has the letter, and the way out to the site -->
           <aside class="tag whose">
             <p class="label">{t('theirs.address', { handle: `@${data.space.handle}` })}</p>

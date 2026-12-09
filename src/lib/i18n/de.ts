@@ -83,9 +83,9 @@ export const de: Messages = {
     description: 'Reisen, Tagebücher und Fotos von den Leuten, die einen Bereich auf where.is haben.',
     feed: {
       heading: 'Zuletzt',
-      trip: 'Neue Reise',
+      trip: 'Aufgebrochen',
       entry: 'Aus dem Tagebuch',
-      photos: 'Neue Fotos',
+      photos: 'Fotos',
       from: 'Von',
       photoCount: 'Fotos: {count}',
       empty: 'Noch nichts hier. Sobald jemand eine Reise teilt, taucht sie hier auf.',

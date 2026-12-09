@@ -20,7 +20,7 @@
   }
 
   const { landing, signedIn }: Props = $props()
-  const { t, formatDate, formatDateRange, formatRelative } = useI18n()
+  const { t, formatDate, formatDateRange } = useI18n()
 
   const TITLE = 'where.is.zealsprince.com'
 
@@ -113,7 +113,7 @@
               <p class="meta">
                 <span class="kind">{t(`landing.feed.${item.kind}`)}</span>
                 <a class="whose" href={resolve('/[[space=space]]', { space: item.space })}>{item.name}</a>
-                <time datetime={item.at}>{formatRelative(item.at, landing.now)}</time>
+                <time datetime={item.at}>{formatDate(item.at)}</time>
               </p>
 
               {#if item.kind === 'trip'}
@@ -142,7 +142,7 @@
                 {#if item.entry.excerpt}
                   <p class="excerpt">{item.entry.excerpt}</p>
                 {/if}
-                <p class="muted from">{t('landing.feed.from')} <a {href}>{item.trip.title}</a>, {formatDate(item.entry.date)}</p>
+                <p class="muted from">{t('landing.feed.from')} <a {href}>{item.trip.title}</a></p>
               {:else}
                 <div class="batch">
                   <Prints photos={item.photos} total={item.count} seed={item.photos[0].id} trip={item.trip.slug} space={item.space} class="pile" />

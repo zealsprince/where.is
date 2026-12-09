@@ -507,61 +507,63 @@ describe('the feed', () => {
     ;[a] = await db.update(users).set({ handle: 'andrew' }).where(eq(users.id, a.id)).returning()
 
     trip = (await createTrip(db, a, { title: 'Long one', startDate: '2025-01-01', visibility: 'public' })).id
-    await db.update(trips).set({ createdAt: '2020-01-01T00:00:00.000Z' }).where(eq(trips.id, trip))
+    // Put in years after the fact, and yet to happen. Neither changes where things sit
+    await db.update(trips).set({ createdAt: '2030-01-01T00:00:00.000Z' }).where(eq(trips.id, trip))
+    await createTrip(db, a, { title: 'Not yet', startDate: '2999-01-01', visibility: 'public' })
 
-    // Thirty entries a minute apart, then a burst of photos newer than all of them, and one more much later still
-    await db.insert(journalEntries).values(Array.from({ length: 30 }, (_, index) => ({
+    // Thirty entries on thirty days, written in the opposite order to the days they're about
+    const written = await db.insert(journalEntries).values(Array.from({ length: 30 }, (_, index) => ({
       tripId: trip,
-      date: '2025-01-02',
+      date: `2025-01-${String(index + 2).padStart(2, '0')}`,
       title: `Entry ${index}`,
       body: 'Words.',
       addedBy: a.id,
-      createdAt: `2026-01-01T00:${String(index).padStart(2, '0')}:00.000Z`,
-    })))
+      createdAt: `2026-01-01T00:${String(59 - index).padStart(2, '0')}:00.000Z`,
+    }))).returning()
+
+    // Three photos taken on one day and one the day after, one with no time of its own in an entry, and one with
+    // nothing to go by but its trip
     await db.insert(photos).values([
-      {
+      ...[
+        '2025-02-01T10:00:00.000Z',
+        '2025-02-01T10:30:00.000Z',
+        '2025-02-01T23:00:00.000Z',
+        '2025-02-02T09:00:00.000Z',
+      ].map((takenAt, index) => ({
         tripId: trip,
-        position: 1,
+        position: index + 1,
         width: 4,
         height: 3,
         addedBy: a.id,
-        createdAt: '2026-02-01T10:00:00.000Z',
+        takenAt,
+      })),
+      {
+        tripId: trip,
+        entryId: written[4].id,
+        position: 5,
+        width: 4,
+        height: 3,
+        addedBy: a.id,
       },
       {
         tripId: trip,
-        position: 2,
+        position: 6,
         width: 4,
         height: 3,
         addedBy: a.id,
-        createdAt: '2026-02-01T10:30:00.000Z',
-      },
-      {
-        tripId: trip,
-        position: 3,
-        width: 4,
-        height: 3,
-        addedBy: a.id,
-        createdAt: '2026-02-01T11:00:00.000Z',
-      },
-      {
-        tripId: trip,
-        position: 4,
-        width: 4,
-        height: 3,
-        addedBy: a.id,
-        createdAt: '2026-02-02T09:00:00.000Z',
       },
     ])
   })
 
-  it('runs newest first, a page at a time, with nothing missed or shown twice', async () => {
-    const seen: { key: string, at: string }[] = []
+  it('runs latest first by the day things happened, a page at a time, with nothing missed or shown twice', async () => {
+    const seen: { key: string, at: string, kind: string }[] = []
     let url = 'https://where.example/'
     let pages = 0
 
     for (;;) {
       const landing = await landingFor(null, url)
-      expect(landing.feed.items.length).toBeLessThanOrEqual(FEED_PAGE)
+      // A page is whole days, so it can run a little past FEED_PAGE and never far
+      expect(landing.feed.items.length).toBeLessThanOrEqual(FEED_PAGE + 2)
       seen.push(...landing.feed.items)
       pages++
       if (!landing.feed.older)
@@ -576,36 +578,49 @@ describe('the feed', () => {
       ...seen.map(item => item.at),
     ].sort().reverse())
 
-    // Two batches of photos, thirty entries and the trip
-    expect(seen.length).toBe(33)
-    expect(seen.filter(item => item.key.startsWith('entry-')).length).toBe(30)
-    expect(seen.at(-1)!.key).toBe(`trip-${trip}`)
+    // Four batches of photos, thirty entries and the trip that has begun
+    expect(seen.length).toBe(35)
+    expect(seen.filter(item => item.kind === 'entry').length).toBe(30)
+    expect(seen.filter(item => item.kind === 'trip').map(item => item.key)).toEqual([`trip-${trip}`])
+
+    // The trip sits on the day it began, under the photos that only have that day to go by
+    expect(seen.slice(-2).map(item => [item.kind, item.at])).toEqual([
+      ['photos', '2025-01-01'],
+      ['trip', '2025-01-01'],
+    ])
   })
 
-  it('groups a burst of photos into one item and starts another after a long gap', async () => {
+  it('makes one item of a trip\'s photos from one day, and dates a photo with no time of its own by its entry', async () => {
     const landing = await landingFor(null)
-    const [later, burst] = landing.feed.items.filter((item: { kind: string }) => item.kind === 'photos')
-    expect(later.count).toBe(1)
-    expect(burst.count).toBe(3)
-    expect(burst.photos.length).toBeLessThanOrEqual(3)
+    const [later, day] = landing.feed.items.filter((item: { kind: string }) => item.kind === 'photos')
+    expect([later.at, later.count]).toEqual(['2025-02-02', 1])
+    expect([day.at, day.count]).toEqual(['2025-02-01', 3])
+    expect(day.photos.length).toBeLessThanOrEqual(3)
     expect(landing.feed.items[0].kind).toBe('photos')
+
+    // Entry 4 is about the sixth of January, and its photo goes there with it, above it
+    const older = await landingFor(null, 'https://where.example/?before=2025-01-07')
+    expect(older.feed.items.slice(0, 2).map((item: { kind: string, at: string }) => [item.kind, item.at])).toEqual([
+      ['photos', '2025-01-06'],
+      ['entry', '2025-01-06'],
+    ])
   })
 
-  it('reads a cursor that isn\'t a timestamp as the first page', async () => {
+  it('reads a cursor that isn\'t a day as the first page', async () => {
     const landing = await landingFor(null, 'https://where.example/?before=nonsense')
     expect(landing.first).toBe(true)
     expect(landing.feed.items[0].kind).toBe('photos')
   })
 
   it('looks deliberate with nothing public in it', async () => {
-    await db.update(trips).set({ visibility: 'private' }).where(eq(trips.id, trip))
+    await db.update(trips).set({ visibility: 'private' })
     const landing = await landingFor(null)
     expect(landing.feed).toEqual({ items: [], older: null })
     expect(landing.map.trips).toEqual([])
     expect(landing.travellers.map((person: { space: string, trips: number }) => [person.space, person.trips])).toEqual([
       ['@andrew', 0],
     ])
-    await db.update(trips).set({ visibility: 'public' }).where(eq(trips.id, trip))
+    await db.update(trips).set({ visibility: 'public' })
   })
 })
 

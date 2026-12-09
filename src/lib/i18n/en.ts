@@ -83,9 +83,9 @@ export const en = {
     description: 'Trips, journals and photos from the people who keep a space on where.is.',
     feed: {
       heading: 'Lately',
-      trip: 'New trip',
+      trip: 'Set off',
       entry: 'From the journal',
-      photos: 'New photos',
+      photos: 'Photos',
       from: 'From',
       photoCount: 'Photos: {count}',
       empty: 'Nothing here yet. When someone shares a trip, it turns up here.',

@@ -59,7 +59,15 @@ export function spaceParam(handle: string) {
   return `@${handle}`
 }
 
-// Whose space a page is in, as the page says it: the traveller's name, or their handle when they've given none
-export function spaceName(space: { handle: string, name: string | null }) {
-  return space.name ?? spaceParam(space.handle)
+// Whose space a page is in, as the page says it: the traveller's name, or their handle when they've given none.
+// Nothing when there's neither, and the page falls back to speaking as its owner
+export function spaceName(space: { handle: string, name: string | null }): string
+export function spaceName(space: { handle: string | null, name: string | null }): string | null
+export function spaceName(space: { handle: string | null, name: string | null }) {
+  if (space.name)
+    return space.name
+
+  return space.handle
+    ? spaceParam(space.handle)
+    : null
 }

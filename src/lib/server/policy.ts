@@ -97,6 +97,12 @@ export function spaceAt(handle: string): SQL {
   return and(eq(users.handle, handle), or(openSpaces(), movedSiteOwner()))!
 }
 
+// Whether this site is one person's or has room for several. With room for several a space says whose it is, mine
+// included, wherever it lives
+export function sharesSite() {
+  return mode !== 'off'
+}
+
 // Whether someone signed out could get anywhere by signing in to start a space
 export function spacesOffered() {
   return mode === 'request' || mode === 'open'

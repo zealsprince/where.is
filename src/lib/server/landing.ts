@@ -1,7 +1,7 @@
-import type { Column, SQL } from 'drizzle-orm'
+import type { SQL, SQLWrapper } from 'drizzle-orm'
 import type { Db } from './db/client.ts'
 import type { Viewer } from './policy.ts'
-import { and, asc, count, desc, eq, inArray, lt, not, or } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, inArray, lt, lte, not, or, sql } from 'drizzle-orm'
 import { groupBy } from '../group.ts'
 import { byPhase, tripPhase } from '../itinerary.ts'
 import { PILE } from '../photos.ts'
@@ -23,22 +23,16 @@ type Querier = Pick<Db, 'select'>
 // Items on one page of the feed, give or take a burst of photos that straddles the edge
 export const FEED_PAGE = 12
 
-// Photos put up on one trip by one person within this long of the newest of them read as one batch
-const BURST_MS = 6 * 60 * 60 * 1000
-
-// How many photo rows one page looks at. A batch has a few on show and a count, so this only bounds the work
-const PHOTO_ROWS = 400
-
 const EXCERPT = 180
 
 // The home map is zoomed out the same way, and a thousandth of a degree is about all it can show
 const MAP_DETAIL = 0.001
 
-// A timestamp the way the database writes them, for the older link. Anything else is ignored
-const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/
+// A day the way the database writes them, for the older link. Anything else is ignored
+const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 export function feedCursor(value: string | null) {
-  return value && STAMP.test(value)
+  return value && DAY.test(value)
     ? value
     : null
 }
@@ -91,37 +85,59 @@ interface PhotoRow {
   at: string
 }
 
-// Newest first in, newest first out. A batch is one trip and one person, and never spans more than BURST_MS
+// The day a photo is from: when it was taken, else the day of the entry it sits in, else the day its trip began
+const photoDay = sql<string>`substr(coalesce(${photos.takenAt}, ${journalEntries.date}, ${trips.startDate}), 1, 10)`
+
+// Within one day the feed reads backwards too: the photos, what was written, and the setting off under them
+const ORDER = { photos: 0, entry: 1, trip: 2 }
+
+// One trip's photos from one person on one day are one item
 function batches(rows: PhotoRow[]) {
-  const done: PhotoRow[][] = []
-  const open = new Map<string, PhotoRow[]>()
-
-  for (const row of rows) {
-    const key = `${row.tripId}:${row.addedBy ?? ''}`
-    const batch = open.get(key)
-    if (batch && Date.parse(batch[0].at) - Date.parse(row.at) <= BURST_MS) {
-      batch.push(row)
-      continue
-    }
-
-    const fresh = [row]
-    open.set(key, fresh)
-    done.push(fresh)
-  }
-
-  return done
+  return [
+    ...groupBy(rows, row => `${row.tripId}:${row.addedBy ?? ''}:${row.at}`).values(),
+  ]
 }
 
-// One page of what's new, newest first, from before the cursor when there is one. Each source is read up to its
-// limit, and the page is the stretch of time all of them cover in full, so nothing falls between two pages. A batch
-// of photos cut by the page's edge carries on at the top of the next one
-export async function landingFeed(db: Querier, viewer: Viewer, before: string | null) {
-  const until = (column: Column) => before
-    ? lt(column, before)
-    : undefined
+// One page of the feed, latest first by the day things happened, from before the cursor when there is one. A trip
+// counts on the day it began and an entry on its own date, so what I put in years late sits where it belongs and a
+// trip that hasn't begun isn't news yet. A page is whole days: as many of the latest as it takes to reach FEED_PAGE
+// items, so two things from one day are never split and nothing falls between two pages
+export async function landingFeed(db: Querier, viewer: Viewer, today: string, before: string | null) {
   const readable = tripsReadableBy(viewer)
+  const seen = and(readable, photosReadableBy(viewer))
+  const upTo = (day: SQLWrapper) => before
+    ? lt(day, before)
+    : lte(day, today)
 
-  const tripRows = await db.select({
+  // The latest days each kind has something on. The page's oldest day is somewhere in the first FEED_PAGE of them
+  const days = (await Promise.all([
+    db.select({ day: trips.startDate })
+      .from(trips)
+      .where(and(readable, upTo(trips.startDate)))
+      .orderBy(desc(trips.startDate))
+      .limit(FEED_PAGE),
+    db.select({ day: journalEntries.date })
+      .from(journalEntries)
+      .innerJoin(trips, eq(trips.id, journalEntries.tripId))
+      .where(and(readable, upTo(journalEntries.date)))
+      .orderBy(desc(journalEntries.date))
+      .limit(FEED_PAGE),
+    db.select({ day: photoDay })
+      .from(photos)
+      .innerJoin(trips, eq(trips.id, photos.tripId))
+      .leftJoin(journalEntries, eq(journalEntries.id, photos.entryId))
+      .where(and(seen, upTo(photoDay)))
+      .groupBy(photos.tripId, photos.addedBy, photoDay)
+      .orderBy(desc(photoDay))
+      .limit(FEED_PAGE),
+  ])).flat().map(row => row.day!).sort().reverse()
+  const edge = days[FEED_PAGE - 1] ?? days.at(-1) ?? null
+  if (edge === null)
+    return { items: [], older: null }
+
+  const within = (day: SQLWrapper) => and(upTo(day), gte(day, edge))
+
+  const shownTrips = await db.select({
     id: trips.id,
     slug: trips.slug,
     title: trips.title,
@@ -131,66 +147,54 @@ export async function landingFeed(db: Querier, viewer: Viewer, before: string | 
     ink: trips.ink,
     stamp: trips.stamp,
     mode: trips.mode,
-    at: trips.createdAt,
   })
     .from(trips)
-    .where(and(readable, until(trips.createdAt)))
-    .orderBy(desc(trips.createdAt), desc(trips.id))
-    .limit(FEED_PAGE + 1)
+    .where(and(readable, within(trips.startDate)))
 
-  const entryRows = await db.select({
+  const shownEntries = await db.select({
     id: journalEntries.id,
     title: journalEntries.title,
     body: journalEntries.body,
     date: journalEntries.date,
     stopId: journalEntries.stopId,
     tripId: journalEntries.tripId,
-    at: journalEntries.createdAt,
   })
     .from(journalEntries)
     .innerJoin(trips, eq(trips.id, journalEntries.tripId))
-    .where(and(readable, until(journalEntries.createdAt)))
-    .orderBy(desc(journalEntries.createdAt), desc(journalEntries.id))
-    .limit(FEED_PAGE + 1)
+    .where(and(readable, within(journalEntries.date)))
 
   const photoRows: PhotoRow[] = await db.select({
     id: photos.id,
     tripId: photos.tripId,
     caption: photos.caption,
     addedBy: photos.addedBy,
-    at: photos.createdAt,
+    at: photoDay,
   })
     .from(photos)
     .innerJoin(trips, eq(trips.id, photos.tripId))
-    .where(and(readable, photosReadableBy(viewer), until(photos.createdAt)))
-    .orderBy(desc(photos.createdAt), desc(photos.id))
-    .limit(PHOTO_ROWS)
+    .leftJoin(journalEntries, eq(journalEntries.id, photos.entryId))
+    .where(and(seen, within(photoDay)))
+    .orderBy(asc(photos.position), asc(photos.id))
+  const shownBatches = batches(photoRows)
 
-  // A source that came back full may have more just past its last row, so the page can't reach further back than that
-  const full = [
-    tripRows.length > FEED_PAGE && tripRows,
-    entryRows.length > FEED_PAGE && entryRows,
-    photoRows.length >= PHOTO_ROWS && photoRows,
-  ].filter(rows => rows !== false)
-  const horizon = full.map(rows => rows.at(-1)!.at).sort().at(-1) ?? null
-
-  // The newest FEED_PAGE items decide how far back this page goes
-  const spans = [
-    ...tripRows.map(row => ({ at: row.at, from: row.at })),
-    ...entryRows.map(row => ({ at: row.at, from: row.at })),
-    ...batches(photoRows).map(batch => ({ at: batch[0].at, from: batch.at(-1)!.at })),
-  ].sort((x, y) => y.at.localeCompare(x.at))
-  const reach = spans.length > FEED_PAGE || horizon
-    ? spans.slice(0, FEED_PAGE).map(span => span.from).sort()[0] ?? horizon
-    : null
-  const edge = reach && horizon && horizon > reach
-    ? horizon
-    : reach
-  const inPage = (row: { at: string }) => edge === null || row.at >= edge
-
-  const shownTrips = tripRows.filter(inPage)
-  const shownEntries = entryRows.filter(inPage)
-  const shownBatches = batches(photoRows.filter(inPage))
+  // Anything at all from before this page's oldest day means there's a page after it
+  const earlier = (await Promise.all([
+    db.select({ id: trips.id })
+      .from(trips)
+      .where(and(readable, lt(trips.startDate, edge)))
+      .limit(1),
+    db.select({ id: journalEntries.id })
+      .from(journalEntries)
+      .innerJoin(trips, eq(trips.id, journalEntries.tripId))
+      .where(and(readable, lt(journalEntries.date, edge)))
+      .limit(1),
+    db.select({ id: photos.id })
+      .from(photos)
+      .innerJoin(trips, eq(trips.id, photos.tripId))
+      .leftJoin(journalEntries, eq(journalEntries.id, photos.entryId))
+      .where(and(seen, lt(photoDay, edge)))
+      .limit(1),
+  ])).flat()
 
   // The trips the entries and photos belong to, for their titles and slugs. All of them passed the same condition
   const tripIds = [
@@ -237,7 +241,7 @@ export async function landingFeed(db: Querier, viewer: Viewer, before: string | 
     ...shownTrips.map(trip => ({
       kind: 'trip' as const,
       key: `trip-${trip.id}`,
-      at: trip.at,
+      at: trip.startDate!,
       ...whose(trip.ownerId),
       trip: {
         id: trip.id,
@@ -254,7 +258,7 @@ export async function landingFeed(db: Querier, viewer: Viewer, before: string | 
     ...shownEntries.map(entry => ({
       kind: 'entry' as const,
       key: `entry-${entry.id}`,
-      at: entry.at,
+      at: entry.date,
       ...tripRef(entry.tripId),
       entry: {
         title: entry.title,
@@ -271,16 +275,12 @@ export async function landingFeed(db: Querier, viewer: Viewer, before: string | 
       count: batch.length,
       photos: batch.slice(0, PILE).map(photo => ({ id: photo.id, caption: photo.caption })),
     })),
-  ].sort((x, y) => y.at.localeCompare(x.at) || x.key.localeCompare(y.key))
+  ].sort((x, y) => y.at.localeCompare(x.at) || ORDER[x.kind] - ORDER[y.kind] || x.key.localeCompare(y.key))
 
   return {
     items,
     // Where the next page starts, or null when this one went all the way back
-    older: edge !== null && (full.length > 0 || [
-      ...tripRows,
-      ...entryRows,
-      ...photoRows,
-    ].some(row => row.at < edge))
+    older: earlier.length
       ? edge
       : null,
   }
