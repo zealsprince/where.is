@@ -1,5 +1,6 @@
 import { building, dev } from '$app/env'
 import { defineEnvVars } from '@sveltejs/kit/env'
+import { SPACE_MODES } from './lib/spaces.ts'
 
 export const variables = defineEnvVars({
   DATABASE_PATH: {
@@ -40,6 +41,16 @@ export const variables = defineEnvVars({
       if (building)
         return undefined
       throw new Error('ORIGIN is required')
+    },
+  },
+  SPACES: {
+    description: 'Who can have a space of their own at /@handle: off, invite, request or open. Off when unset',
+    schema: (value) => {
+      const mode = value?.trim().toLowerCase() || 'off'
+      const known = SPACE_MODES.find(name => name === mode)
+      if (!known)
+        throw new Error(`SPACES has to be one of ${SPACE_MODES.join(', ')}`)
+      return known
     },
   },
   RESEND_API_KEY: {

@@ -2,6 +2,7 @@ import type { PhotoExif } from '../../exif.ts'
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { INK_NAMES, MODES, STAMP_SHAPES } from '../../look.ts'
+import { SPACE_STATES } from '../../spaces.ts'
 import { MEMBER_KINDS, PHOTO_VISIBILITIES, VISIBILITIES } from '../../visibility.ts'
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
@@ -24,9 +25,16 @@ export const users = sqliteTable('users', {
   portraitAt: text(),
   // When a guest read the letter that says what this site is, so it doesn't open for them again
   letterReadAt: text(),
+  // Their space is at /@handle. Null for anyone without one, and for me: my space is the site itself
+  handle: text(),
+  // Asked for a space, have one, or had it taken away. Null for never having had one
+  space: text({
+    enum: SPACE_STATES,
+  }),
 }, table => [
   // An index and not a column constraint. SQLite can only add that by rebuilding the table, and dropping users cascades into everything that points at it
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
+  uniqueIndex('users_handle_idx').on(table.handle),
 ])
 
 // The tables with an ownerId are the roots: whoever it names owns the row and everything that hangs off it. In SQLite

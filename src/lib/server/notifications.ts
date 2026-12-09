@@ -9,7 +9,7 @@ import { createT, DEFAULT_LOCALE, formatDate } from '#lib/i18n/index.ts'
 import { POSTCARDS } from '#lib/postcards.ts'
 import { destinations, journalEntries, notifications, subscriptions, trips, users } from './db/schema.ts'
 import { letterEmail, sendEmail } from './email.ts'
-import { canReadTrip } from './policy.ts'
+import { canReadTrip, isSiteOwner } from './policy.ts'
 import { destinationFollowerIds, unsubscribeToken } from './subscriptions.ts'
 
 export const DEBOUNCE_MS = 5 * 60 * 1000
@@ -26,6 +26,13 @@ export interface EnqueueInput {
 }
 
 const everything = () => and(isNull(subscriptions.tripId), isNull(subscriptions.destinationId))
+
+// Following everything is the button on my own pages, so it covers my trips. A traveller's trips reach only the people
+// who follow them one by one, or every follower of mine would start hearing about strangers' public trips
+async function coveredByEverything(db: Pick<Db, 'select'>, ownerId: number) {
+  const [owner] = await db.select({ id: users.id, role: users.role }).from(users).where(eq(users.id, ownerId))
+  return isSiteOwner(owner ?? null)
+}
 
 // Only the followers who may read the trip, and never its own owner
 async function mayRead(db: Pick<Db, 'select'>, users: User[], trip: Pick<Trip, 'id' | 'ownerId' | 'visibility'>) {
@@ -45,7 +52,9 @@ export async function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, t
   const followers = (await db.selectDistinct({ user: users })
     .from(subscriptions)
     .innerJoin(users, eq(users.id, subscriptions.userId))
-    .where(or(eq(subscriptions.tripId, tripId), everything()))
+    .where(await coveredByEverything(db, trip.ownerId)
+      ? or(eq(subscriptions.tripId, tripId), everything())
+      : eq(subscriptions.tripId, tripId))
     .orderBy(asc(users.id)))
     .map(row => row.user)
 
@@ -62,7 +71,9 @@ export async function destinationRecipientsFor(db: Pick<Db, 'select'>, destinati
     return []
 
   const told = new Set([
-    ...await db.select({ userId: subscriptions.userId }).from(subscriptions).where(everything()),
+    ...await coveredByEverything(db, trip.ownerId)
+      ? await db.select({ userId: subscriptions.userId }).from(subscriptions).where(everything())
+      : [],
     ...await db.select({ userId: notifications.userId })
       .from(notifications)
       .where(and(pending(), eq(notifications.tripId, tripId), eq(notifications.kind, 'trip'))),
@@ -139,7 +150,8 @@ export async function notifyTripPublished(db: Db, trip: Pick<Trip, 'id' | 'visib
 
 interface Item {
   row: Notification
-  trip: Pick<Trip, 'id' | 'slug' | 'title' | 'visibility'>
+  // by and space are set for a traveller's trip, so a postcard says whose it is and links into their space
+  trip: Pick<Trip, 'id' | 'slug' | 'title' | 'visibility'> & { by?: string | null, space?: string | null }
   entry: { title: string | null, date: string } | null
   destination: Pick<Destination, 'name'> | null
 }
@@ -191,11 +203,15 @@ function digest(user: User, items: Item[], unsubscribeUrl: string): Email {
       })
 
     return {
-      title: trip.title,
+      title: trip.by
+        ? t('email.digest.tripBy', { title: trip.title, name: trip.by })
+        : trip.title,
       lines,
       link: {
         label: t('email.digest.open'),
-        url: `${ORIGIN}/trips/${trip.slug}`,
+        url: trip.space
+          ? `${ORIGIN}/@${trip.space}/trips/${trip.slug}`
+          : `${ORIGIN}/trips/${trip.slug}`,
       },
     }
   })
@@ -255,10 +271,28 @@ async function itemsFor(db: Db, user: User, rows: Notification[]) {
         slug: trips.slug,
         title: trips.title,
         visibility: trips.visibility,
+        ownerRole: users.role,
+        ownerName: users.name,
+        ownerHandle: users.handle,
       })
         .from(trips)
+        .innerJoin(users, eq(users.id, trips.ownerId))
         .where(inArray(trips.id, [...tripIds])))
-        .map(trip => [trip.id, trip])
+        .map(({ ownerRole, ownerName, ownerHandle, ...trip }) => {
+          const site = isSiteOwner({ id: trip.ownerId, role: ownerRole })
+          return [
+            trip.id,
+            {
+              ...trip,
+              by: site
+                ? null
+                : ownerName ?? (ownerHandle && `@${ownerHandle}`),
+              space: site
+                ? null
+                : ownerHandle,
+            },
+          ]
+        })
     : [])
 
   const items: Item[] = []

@@ -25,7 +25,7 @@
   // home page's sidebar brings it back
   let offered = false
   $effect(() => {
-    if (data.unread && !offered && page.route.id === '/') {
+    if (data.unread && !offered && page.route.id === '/[[space=space]]' && !page.params.space) {
       offered = true
       sheets.letter = true
     }
@@ -123,13 +123,13 @@
 
 <header class="site-header" bind:offsetHeight={headerHeight}>
   <div class="inner">
-    <a class="brand" href={resolve('/')} title="where.is">
+    <a class="brand" href={resolve('/[[space=space]]', {})} title="where.is">
       <Mark label="where.is" class="mark" />
     </a>
     <!-- One kind of paper chip for everything in here. My passport is the home page's, so its chip only shows there,
          and only on a phone, where the passport would otherwise sit at the very end of the list -->
     <nav class:crowded={data.user?.admin}>
-      {#if page.route.id === '/'}
+      {#if page.route.id === '/[[space=space]]'}
         <button type="button" class="chip passport" aria-haspopup="dialog" title={t('nav.passport')} onclick={() => sheets.passport = true}>
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <rect x="3.5" y="1.5" width="9" height="13" rx="1" />

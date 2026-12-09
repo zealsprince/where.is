@@ -97,8 +97,9 @@ const HOUR_MS = 60 * 60 * 1000
 // What's capped is how many times an hour my own inbox hears about them
 const NOTICES_PER_HOUR = 6
 
-export async function sendRequestNotice(db: Db, email: string, message: string | null) {
-  const [owner] = await db.select().from(users).where(eq(users.role, 'owner'))
+// To whoever was asked: me, or the traveller whose space the request came from
+export async function sendRequestNotice(db: Db, ownerId: number, email: string, message: string | null) {
+  const [owner] = await db.select().from(users).where(eq(users.id, ownerId))
   if (!owner || !allow('notice:request', NOTICES_PER_HOUR, HOUR_MS))
     return
 

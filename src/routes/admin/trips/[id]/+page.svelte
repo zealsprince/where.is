@@ -44,7 +44,7 @@
       editing = null
   }
 
-  const tripPage = $derived(resolve('/trips/[slug]', { slug: data.trip.slug }))
+  const tripPage = $derived(resolve('/[[space=space]]/trips/[slug]', { space: data.space, slug: data.trip.slug }))
 
   // The pickers start on what's stored and the stamp in the header follows as I click, before anything is saved
   let ink = $derived(failed('trip')?.ink ?? data.trip.ink ?? '')

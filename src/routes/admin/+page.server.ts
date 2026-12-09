@@ -5,9 +5,9 @@ import { and, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql 
 import { today, tripPhase } from '#lib/itinerary.ts'
 import { admin } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
-import { apiKeys, destinations, guests, invites, notifications, stops, trips } from '#lib/server/db/schema.ts'
+import { apiKeys, destinations, guests, invites, notifications, stops, trips, users } from '#lib/server/db/schema.ts'
 import { MAX_ATTEMPTS } from '#lib/server/notifications.ts'
-import { apiKeysEditableBy, destinationsEditableBy, guestsEditableBy, invitesEditableBy, tripsEditableBy } from '#lib/server/policy.ts'
+import { apiKeysEditableBy, canManageTravellers, canRunOutbox, destinationsEditableBy, guestsEditableBy, invitesEditableBy, tripsEditableBy } from '#lib/server/policy.ts'
 
 export const load: PageServerLoad = async ({ locals }) => {
   const user = admin(locals)
@@ -54,10 +54,16 @@ export const load: PageServerLoad = async ({ locals }) => {
     },
     guests: await total(guests, guestsEditableBy(user)),
     openInvites: await total(invites, and(invitesEditableBy(user), isNull(invites.usedAt), or(isNull(invites.expiresAt), gt(invites.expiresAt, now.toISOString())))),
-    notifications: {
-      waiting: await total(notifications, and(unsent, lt(notifications.attempts, MAX_ATTEMPTS))),
-      gaveUp: await total(notifications, and(unsent, gte(notifications.attempts, MAX_ATTEMPTS))),
-    },
+    // The outbox is the site's, so a traveller's overview leaves it out
+    notifications: canRunOutbox(user)
+      ? {
+          waiting: await total(notifications, and(unsent, lt(notifications.attempts, MAX_ATTEMPTS))),
+          gaveUp: await total(notifications, and(unsent, gte(notifications.attempts, MAX_ATTEMPTS))),
+        }
+      : null,
     activeKeys: await total(apiKeys, and(apiKeysEditableBy(user), isNull(apiKeys.revokedAt))),
+    travellers: canManageTravellers(user)
+      ? await total(users, eq(users.space, 'active'))
+      : 0,
   }
 }

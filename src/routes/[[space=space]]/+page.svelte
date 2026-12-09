@@ -27,6 +27,7 @@
   import { stopNumbers } from '#lib/map/bounds.ts'
   import { MAP_CAP, tripStrengths, withHidden } from '#lib/map/emphasis.ts'
   import { stayDays } from '#lib/map/trace.ts'
+  import { loginPath } from '#lib/next.ts'
   import { countryTally } from '#lib/passport.ts'
   import { POSTCARDS } from '#lib/postcards.ts'
   import { sheets } from '#lib/sheets.svelte.ts'
@@ -46,11 +47,15 @@
   const filter = $derived(readFilter(page.url.searchParams))
   const shown = $derived(trips.filter(trip => matches(trip, filter)))
 
+  // Mine at the root, a traveller's at /@handle. Every link on the page stays inside the space it's on
+  const space = $derived(page.params.space)
+  const home = $derived(resolve('/[[space=space]]', { space }))
+
   const hrefFor = (params: { toString: () => string }) => {
     const query = params.toString()
-    return resolve(query
-      ? `/?${query}`
-      : '/')
+    return query
+      ? resolve(`${space ?? ''}?${query}`)
+      : home
   }
 
   // Where a passport stamp leads: every trip that stopped in that country
@@ -184,10 +189,15 @@
   }))))
   const countries = $derived(stamps.length)
 
+  // My name on my own passport, a traveller's on theirs
+  const holder = $derived(data.space
+    ? data.space.name ?? `@${data.space.handle}`
+    : t('home.traveller'))
+
   const passportFields = $derived([
     {
       label: t('passport.name'),
-      value: t('home.traveller'),
+      value: holder,
       wide: true,
     },
     ...data.home
@@ -271,7 +281,7 @@
       return
     }
 
-    await show(resolve('/'))
+    await show(home)
     await point(target.kind === 'someday'
       ? `place-${target.id}`
       : 'last-seen')
@@ -295,7 +305,7 @@
 
   // ── A right click on the map, mine alone ──
 
-  const owner = $derived(Boolean(data.user?.owner))
+  const owner = $derived(data.mine)
   let menu = $state<{ lat: number, lng: number, x: number, y: number } | null>(null)
 
   function openMenu(at: { lat: number, lng: number, x: number, y: number }) {
@@ -363,7 +373,7 @@
 {#snippet passport(compact: boolean)}
     <Passport
       {compact}
-      holder={t('home.traveller')}
+      holder={holder}
       fields={passportFields}
       code={`${trips.length} trips ${countries} countries`}
       countries={stamps}
@@ -406,7 +416,7 @@
           ? trip.countries[0]
           : null}
         <div class="top" style:--stamp={trip.look.color}>
-          <a class="return" href={resolve('/')} data-sveltekit-reset="false">{t('trip.allTrips')}</a>
+          <a class="return" href={home} data-sveltekit-reset="false">{t('trip.allTrips')}</a>
           {#if trip.phase !== 'past'}
             <Stamp tone="sepia" size="small" tilt={-2}>{t(`home.phases.${trip.phase}`)}</Stamp>
           {/if}
@@ -434,7 +444,7 @@
           </div>
 
           <!-- Above the stops, so a long list never pushes the way into the trip off the bottom of the sidebar -->
-          <a class="whole" href={resolve('/trips/[slug]', { slug: trip.slug })}>{t('home.openTrip')}</a>
+          <a class="whole" href={resolve('/[[space=space]]/trips/[slug]', { space, slug: trip.slug })}>{t('home.openTrip')}</a>
 
           {#if trip.stops.length}
             <ol class="itinerary plain-list">
@@ -442,7 +452,7 @@
                 <li class:passing={stop.id === passing}>
                   <span class="pin-number" class:base={stop.base || stop.stopover} aria-hidden="true">{stopNumbers(trip.stops).get(stop.id) ?? ''}</span>
                   <div>
-                    <h3><a href="{resolve('/trips/[slug]', { slug: trip.slug })}#stop-{stop.id}">{stop.name}</a>{#if stop.country && stop.country !== onlyCountry}, {stop.country}<Flag country={stop.country} />{/if}</h3>
+                    <h3><a href="{resolve('/[[space=space]]/trips/[slug]', { space, slug: trip.slug })}#stop-{stop.id}">{stop.name}</a>{#if stop.country && stop.country !== onlyCountry}, {stop.country}<Flag country={stop.country} />{/if}</h3>
                     {#if stop.id === trip.hereId}
                       <p class="here">{t('trip.here')}</p>
                     {/if}
@@ -488,8 +498,9 @@
           {/if}
         </article>
       {:else}
-        <!-- The letter that opened on the way in, for whoever wants to read it again. It takes scripts to open -->
-        {#if hydrated}
+        <!-- The letter that opened on the way in, for whoever wants to read it again. It takes scripts to open. The
+             letter is mine, so a traveller's space doesn't offer it -->
+        {#if hydrated && !data.space}
           <button type="button" class="reread" aria-haspopup="dialog" onclick={() => sheets.letter = true}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <rect x="1.5" y="3.5" width="13" height="9" rx="1" />
@@ -502,8 +513,8 @@
           <aside class="tag invite">
             <p>{t('home.invite')}</p>
             <p class="links">
-              <a href={resolve('/login')}>{t('home.signIn')}</a>
-              <a href={resolve('/login?request')}>{t('home.requestAccess')}</a>
+              <a href={resolve(loginPath(home))}>{t('home.signIn')}</a>
+              <a href={resolve(loginPath(home, true))}>{t('home.requestAccess')}</a>
             </p>
           </aside>
         {/if}

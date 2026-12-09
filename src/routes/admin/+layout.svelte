@@ -7,16 +7,18 @@
   const { children, data }: LayoutProps = $props()
   const { t } = useI18n()
 
-  const sections = [
-    { path: '/admin/trips', label: 'admin.trips.title' },
-    { path: '/admin/someday', label: 'admin.someday.title' },
-    { path: '/admin/homes', label: 'admin.homes.title' },
-    { path: '/admin/guests', label: 'admin.guests.title' },
-    { path: '/admin/invites', label: 'admin.invites.title' },
-    { path: '/admin/requests', label: 'admin.requests.title' },
-    { path: '/admin/notifications', label: 'admin.notifications.title' },
-    { path: '/admin/keys', label: 'admin.keys.title' },
-  ] as const
+  // The outbox and the travellers are the site's, so only I get those tabs
+  const sections = $derived([
+    { path: '/admin/trips', label: 'admin.trips.title', shown: true },
+    { path: '/admin/someday', label: 'admin.someday.title', shown: true },
+    { path: '/admin/homes', label: 'admin.homes.title', shown: true },
+    { path: '/admin/guests', label: 'admin.guests.title', shown: true },
+    { path: '/admin/invites', label: 'admin.invites.title', shown: true },
+    { path: '/admin/requests', label: 'admin.requests.title', shown: true },
+    { path: '/admin/notifications', label: 'admin.notifications.title', shown: data.site.outbox },
+    { path: '/admin/keys', label: 'admin.keys.title', shown: true },
+    { path: '/admin/travellers', label: 'admin.travellers.title', shown: data.site.travellers },
+  ] as const)
 
   const current = (path: string) => page.route.id === path || page.route.id?.startsWith(`${path}/`)
     ? 'page'
@@ -37,13 +39,15 @@
     <a href={resolve('/admin')} aria-current={current('/admin') && page.route.id === '/admin'
       ? 'page'
       : undefined}>{t('admin.overview')}</a>
-    {#each sections as { path, label } (path)}
+    {#each sections.filter(section => section.shown) as { path, label } (path)}
       <a href={resolve(path)} aria-current={current(path)}>
         {t(label)}
         {#if path === '/admin/requests' && data.pendingRequests}
           <span class="count">{data.pendingRequests}</span>
         {:else if path === '/admin/someday' && data.pendingSuggestions}
           <span class="count">{data.pendingSuggestions}</span>
+        {:else if path === '/admin/travellers' && data.pendingSpaces}
+          <span class="count">{data.pendingSpaces}</span>
         {/if}
       </a>
     {/each}

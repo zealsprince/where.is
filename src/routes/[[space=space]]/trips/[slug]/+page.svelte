@@ -8,6 +8,7 @@
   import { deserialize, enhance } from '$app/forms'
   import { afterNavigate, invalidateAll } from '$app/navigation'
   import { resolve } from '$app/paths'
+  import { page } from '$app/state'
   import { untrack } from 'svelte'
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
@@ -400,7 +401,7 @@
 <LinkPreview title={data.trip.title} description={blurb} image={cover} />
 
 <main class="page wide">
-  <p class="back"><a class="return" href={resolve('/')}>{t('trip.allTrips')}</a></p>
+  <p class="back"><a class="return" href={resolve('/[[space=space]]', { space: page.params.space })}>{t('trip.allTrips')}</a></p>
 
   <Postcard tag="header" tilt={false} class="trip-header">
     {#if editingTrip}

@@ -11,6 +11,7 @@ import { db } from '#lib/server/db/index.ts'
 import { users } from '#lib/server/db/schema.ts'
 import { sendLoginLink } from '#lib/server/email.ts'
 import { allowSubmission } from '#lib/server/ratelimit.ts'
+import { spaceParamFor, spacePathFor } from '#lib/server/spaces.ts'
 
 export const load: PageServerLoad = async ({ params, request, locals }) => {
   const invite = await getInvite(db, params.token)
@@ -42,8 +43,9 @@ export const actions: Actions = {
       if (!guest.locale)
         await db.update(users).set({ locale: locals.locale }).where(eq(users.id, guest.id))
 
+      // In through the door of whoever sent it
       setSessionCookie(cookies, await createSession(db, guest.id))
-      redirect(303, resolve('/'))
+      redirect(303, resolve('/[[space=space]]', { space: await spaceParamFor(db, invite.createdBy) }))
     }
 
     const form = await request.formData()
@@ -65,7 +67,7 @@ export const actions: Actions = {
     if (!await redeemInvite(db, params.token, email))
       error(404, t('errors.notFound'))
 
-    await sendLoginLink(db, email, locals.locale, true)
+    await sendLoginLink(db, email, locals.locale, true, await spacePathFor(db, invite.createdBy))
     return { sent: true }
   },
 }

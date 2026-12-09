@@ -2,7 +2,8 @@ import type { Locale } from '#lib/i18n/index.ts'
 import type { Trip } from '#lib/server/db/schema.ts'
 import type { Viewer } from '#lib/server/policy.ts'
 import type { Actions, PageServerLoad } from './$types'
-import { error, fail } from '@sveltejs/kit'
+import { resolve } from '$app/paths'
+import { error, fail, redirect } from '@sveltejs/kit'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
@@ -19,16 +20,38 @@ import { renderMarkdown } from '#lib/server/markdown.ts'
 import { namesOn } from '#lib/server/members.ts'
 import { assignEntryPhotos, deletePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
 import { canContributeTo, canEditAdditions, canEditTrip, canSeeHomesOf, canSeeNames, tripsReadableBy } from '#lib/server/policy.ts'
+import { inSpace, spaceOf, spaceParamFor } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
 import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#lib/server/trips.ts'
 import { parseLadder } from '#lib/stations.ts'
 
-async function visibleTrip(slug: string, user: Viewer, locale: Locale) {
-  const [trip] = await db.select().from(trips).where(and(eq(trips.slug, slug), tripsReadableBy(user)))
+interface TripParams {
+  space?: string
+  slug: string
+}
+
+// A trip of this space that this reader may see. One in another space reads the same as one that isn't there
+async function visibleTrip(params: TripParams, user: Viewer, locale: Locale) {
+  const space = await spaceOf(db, params.space)
+  const [trip] = space
+    ? await db.select().from(trips).where(and(eq(trips.slug, params.slug), inSpace(space, trips.ownerId), tripsReadableBy(user)))
+    : []
   if (!trip)
     error(404, createT(locale)('errors.tripNotFound'))
   return trip
+}
+
+// Slugs are unique across the whole site, so a link that came in through the wrong space, an old /trips one or a
+// postcard's, can only mean one trip. A reader who may see it goes on to where it lives. Anyone else gets the 404
+async function sendOnward(params: TripParams, user: Viewer) {
+  const [trip] = await db.select({ ownerId: trips.ownerId }).from(trips).where(and(eq(trips.slug, params.slug), tripsReadableBy(user)))
+  if (!trip)
+    return
+
+  const space = await spaceParamFor(db, trip.ownerId)
+  if (space !== params.space)
+    redirect(307, resolve('/[[space=space]]/trips/[slug]', { space, slug: params.slug }))
 }
 
 async function followFor(user: Viewer, trip: Trip) {
@@ -44,7 +67,8 @@ async function followFor(user: Viewer, trip: Trip) {
 }
 
 export const load: PageServerLoad = async ({ params, locals }) => {
-  const trip = await visibleTrip(params.slug, locals.user, locals.locale)
+  await sendOnward(params, locals.user)
+  const trip = await visibleTrip(params, locals.user, locals.locale)
 
   const entries = await db.select({
     id: journalEntries.id,
@@ -166,8 +190,8 @@ async function tripHome(trip: { id: number, ownerId: number, startDate: string, 
 // Editing on the page is for whoever the policy lets add to the trip, and the trip's own settings for whoever it lets
 // edit those. A reader who can see it but not change it gets a 403, whatever they post. One who can't see it gets the
 // same 404 as for a trip that isn't there
-async function writableTrip(params: { slug: string }, locals: App.Locals, may: (on: typeof db, user: Viewer, trip: Trip) => Promise<boolean> = canContributeTo) {
-  const trip = await visibleTrip(params.slug, locals.user, locals.locale)
+async function writableTrip(params: TripParams, locals: App.Locals, may: (on: typeof db, user: Viewer, trip: Trip) => Promise<boolean> = canContributeTo) {
+  const trip = await visibleTrip(params, locals.user, locals.locale)
   if (!locals.user || !await may(db, locals.user, trip))
     error(403, createT(locals.locale)('errors.forbidden'))
   return { trip, user: locals.user }
@@ -413,13 +437,13 @@ export const actions: Actions = {
   },
   follow: async ({ params, locals }) => {
     const user = signedIn(locals)
-    const trip = await visibleTrip(params.slug, user, locals.locale)
+    const trip = await visibleTrip(params, user, locals.locale)
     if (!await canEditTrip(db, user, trip))
       await follow(db, user.id, trip.id)
   },
   unfollow: async ({ params, locals }) => {
     const user = signedIn(locals)
-    const trip = await visibleTrip(params.slug, user, locals.locale)
+    const trip = await visibleTrip(params, user, locals.locale)
     await unfollow(db, user.id, trip.id)
   },
 }

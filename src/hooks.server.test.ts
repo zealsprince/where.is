@@ -112,7 +112,7 @@ describe('the size of a form', () => {
   })
 
   it('leaves my own uploads alone, in admin, on a trip and for my passport photo', async () => {
-    for (const route of ['/admin/trips/[id]', '/trips/[slug]', '/']) {
+    for (const route of ['/admin/trips/[id]', '/[[space=space]]/trips/[slug]', '/[[space=space]]']) {
       const mine = {
         session: await createSession(db, owner.id),
       }
@@ -145,7 +145,7 @@ describe('the size of a form', () => {
         }),
         url: new URL(url),
         params: { slug },
-        route: { id: '/trips/[slug]' },
+        route: { id: '/[[space=space]]/trips/[slug]' },
         cookies: {
           get: (name: string) => name === 'session'
             ? sessions.get(user.id)
@@ -220,7 +220,7 @@ describe('looking at the site as someone else', () => {
   })
 
   it('writes nothing, apart from the way back, signing out, the language and the theme', async () => {
-    await expect(call(pageEvent('/trips/[slug]', await asOwner('guest'), 'POST'))).rejects.toMatchObject({ status: 403 })
+    await expect(call(pageEvent('/[[space=space]]/trips/[slug]', await asOwner('guest'), 'POST'))).rejects.toMatchObject({ status: 403 })
 
     for (const route of [
       '/view-as',

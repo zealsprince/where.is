@@ -26,6 +26,17 @@ The data lives in SQLite at `DATABASE_PATH` unless `DATABASE_URL` is set to a Po
 DATABASE_URL=postgres://user:password@host:5432/where
 ```
 
+### Spaces
+
+`SPACES` sets who besides the owner can keep trips, at `/@handle`:
+
+```sh
+SPACES=off      # nobody, the default
+SPACES=invite   # the owner hands spaces out from /admin/travellers
+SPACES=request  # signed-in users ask from /space, the owner answers
+SPACES=open     # signed-in users make their own from /space
+```
+
 ### CLI
 
 `npm run where` drives the JSON API from a shell. It needs two variables: `WHERE_API_URL` is the site origin and `WHERE_API_KEY` is a key from `/admin/keys`. Locally they live in `.env.cli`.

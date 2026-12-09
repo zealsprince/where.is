@@ -49,23 +49,40 @@
         : t('admin.home.nothingWaiting'),
       urgent: data.pendingRequests > 0,
     },
-    {
-      path: '/admin/notifications',
-      label: t('admin.notifications.title'),
-      figure: data.notifications.waiting,
-      line: data.notifications.gaveUp
-        ? t('admin.home.gaveUp', { count: data.notifications.gaveUp })
-        : data.notifications.waiting
-          ? t('admin.home.queued')
-          : t('admin.home.outboxEmpty'),
-      urgent: data.notifications.gaveUp > 0,
-    },
+    ...data.notifications
+      ? [
+          {
+            path: '/admin/notifications',
+            label: t('admin.notifications.title'),
+            figure: data.notifications.waiting,
+            line: data.notifications.gaveUp
+              ? t('admin.home.gaveUp', { count: data.notifications.gaveUp })
+              : data.notifications.waiting
+                ? t('admin.home.queued')
+                : t('admin.home.outboxEmpty'),
+            urgent: data.notifications.gaveUp > 0,
+          },
+        ] as const
+      : [],
     {
       path: '/admin/keys',
       label: t('admin.keys.title'),
       figure: data.activeKeys,
       line: t('admin.home.activeKeys'),
     },
+    ...data.site.travellers
+      ? [
+          {
+            path: '/admin/travellers',
+            label: t('admin.travellers.title'),
+            figure: data.travellers,
+            line: data.pendingSpaces
+              ? t('admin.home.spacesAsked', { count: data.pendingSpaces })
+              : t('admin.home.travellers'),
+            urgent: data.pendingSpaces > 0,
+          },
+        ] as const
+      : [],
   ] as const)
 </script>
 
@@ -82,11 +99,13 @@
   </header>
 
   <!-- Looks through someone else's eyes until I switch back from the strip that appears under the header -->
-  <form class="view-as" method="POST" action={resolve('/view-as')}>
-    <span>{t('preview.seeAs')}</span>
-    <button type="submit" name="as" value="guest">{t('preview.asGuest')}</button>
-    <button type="submit" name="as" value="public">{t('preview.asPublic')}</button>
-  </form>
+  {#if data.site.viewAs}
+    <form class="view-as" method="POST" action={resolve('/view-as')}>
+      <span>{t('preview.seeAs')}</span>
+      <button type="submit" name="as" value="guest">{t('preview.asGuest')}</button>
+      <button type="submit" name="as" value="public">{t('preview.asPublic')}</button>
+    </form>
+  {/if}
 
   <ul class="holes plain-list">
     {#each holes as hole (hole.path)}

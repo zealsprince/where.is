@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
+  import { page } from '$app/state'
   import { photoUrl, PILE, scatter } from '#lib/photos.ts'
 
   interface Shot {
@@ -31,7 +32,7 @@
     <a
       class="print"
       href={trip
-        ? resolve('/trips/[slug]', { slug: trip })
+        ? resolve('/[[space=space]]/trips/[slug]', { space: page.params.space, slug: trip })
         : photoUrl(photo.id, 'large')}
       onclick={onopen && (event => onopen(event, index))}
       style:translate="{print.x}rem {print.y}rem"

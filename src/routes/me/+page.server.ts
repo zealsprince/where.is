@@ -6,7 +6,7 @@ import { signedIn } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { alias, destinations, stops, subscriptions, trips } from '#lib/server/db/schema.ts'
 import { leaveTrip, tripsOn } from '#lib/server/members.ts'
-import { destinationsReadableBy, isSiteOwner, tripsReadableBy } from '#lib/server/policy.ts'
+import { destinationsReadableBy, hasSpacePage, isSiteOwner, isTraveller, tripsReadableBy } from '#lib/server/policy.ts'
 import { follow, followsEverything, unfollow, unfollowDestination } from '#lib/server/subscriptions.ts'
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -70,6 +70,14 @@ export const load: PageServerLoad = async ({ locals }) => {
     followsEverything: await followsEverything(db, user.id),
     // The trips someone put me on, which I can take myself off
     tagged: await tripsOn(db, user),
+    // A space of their own, had or to be had. Nothing at all while spaces are off
+    space: hasSpacePage(user)
+      ? {
+          handle: isTraveller(user)
+            ? user.handle
+            : null,
+        }
+      : null,
     followed: subscribed.flatMap(({ trip }) => trip
       ? [trip]
       : []),

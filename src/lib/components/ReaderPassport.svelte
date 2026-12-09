@@ -7,6 +7,7 @@
   import Postcard from '#lib/components/Postcard.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { POSTCARDS } from '#lib/postcards.ts'
+  import { spaceParam } from '#lib/spaces.ts'
 
   interface Props {
     data: PageData
@@ -49,7 +50,8 @@
     },
   ])
 
-  // The forms post to /me wherever the passport is shown
+  // The forms post to /me wherever the passport is shown. Its trips span every space, and a trip link without one
+  // goes on to the space the trip lives in
   const me = resolve('/me')
 
   const submit: SubmitFunction = () => ({ result, update }) => result.type === 'success' && saved
@@ -74,7 +76,7 @@
     role={t(`passport.roles.${profile.role}`)}
     countries={data.stamps}
     tripCount={data.tripCount}
-    href={country => resolve(`/?country=${encodeURIComponent(country)}`)}
+    href={country => resolve(`?country=${encodeURIComponent(country)}`)}
   />
 
   {#if data.tagged.length}
@@ -83,7 +85,7 @@
       <ul class="plain-list followed">
         {#each data.tagged as trip (trip.id)}
           <li>
-            <span><a href={resolve('/trips/[slug]', { slug: trip.slug })}>{trip.title}</a><span class="country">, {t(`passport.kinds.${trip.kind}`)}</span></span>
+            <span><a href={resolve('/[[space=space]]/trips/[slug]', { slug: trip.slug })}>{trip.title}</a><span class="country">, {t(`passport.kinds.${trip.kind}`)}</span></span>
             <form method="POST" action="{me}?/leave" use:enhance={submit}>
               <input type="hidden" name="tripId" value={trip.id} />
               <button type="submit" onclick={confirmLeave(trip.title)}>{t('passport.leave')}</button>
@@ -91,6 +93,20 @@
           </li>
         {/each}
       </ul>
+    </Postcard>
+  {/if}
+
+  {#if data.space}
+    <Postcard tag="section" tilt={false} class="tagged">
+      <h2>{t('space.title')}</h2>
+      {#if data.space.handle}
+        <p>{t('space.yours')} <a href={resolve('/[[space=space]]', {
+          space: spaceParam(data.space.handle),
+        })}>/{spaceParam(data.space.handle)}</a></p>
+      {/if}
+      <p><a href={resolve('/space')}>{data.space.handle
+        ? t('space.manage')
+        : t('space.offer')}</a></p>
     </Postcard>
   {/if}
 
@@ -109,7 +125,7 @@
         <ul class="plain-list followed">
           {#each data.followed as trip (trip.id)}
             <li>
-              <a href={resolve('/trips/[slug]', { slug: trip.slug })}>{trip.title}</a>
+              <a href={resolve('/[[space=space]]/trips/[slug]', { slug: trip.slug })}>{trip.title}</a>
               <form method="POST" action="{me}?/unfollow" use:enhance={submit}>
                 <input type="hidden" name="tripId" value={trip.id} />
                 <button type="submit">{t('follow.stop')}</button>
@@ -126,7 +142,7 @@
         <ul class="plain-list followed">
           {#each data.someday as place (place.id)}
             <li>
-              <span>{#if place.plannedSlug}<a href={resolve('/trips/[slug]', { slug: place.plannedSlug })}>{place.name}</a>{:else}{place.name}{/if}{#if place.country}<span class="country">, {place.country}</span>{/if}</span>
+              <span>{#if place.plannedSlug}<a href={resolve('/[[space=space]]/trips/[slug]', { slug: place.plannedSlug })}>{place.name}</a>{:else}{place.name}{/if}{#if place.country}<span class="country">, {place.country}</span>{/if}</span>
               <form method="POST" action="{me}?/unfollowSomeday" use:enhance={submit}>
                 <input type="hidden" name="destinationId" value={place.id} />
                 <button type="submit">{t('follow.stop')}</button>

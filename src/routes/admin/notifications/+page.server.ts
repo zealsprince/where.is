@@ -8,8 +8,16 @@ import { destinations, notifications, trips, users } from '#lib/server/db/schema
 import { runOutbox } from '#lib/server/notifications.ts'
 import { canRunOutbox, destinationsEditableBy, tripsEditableBy } from '#lib/server/policy.ts'
 
-export const load: PageServerLoad = async ({ locals }) => {
+// The outbox is the site's, so a traveller's admin has no page here
+function outbox(locals: App.Locals) {
   const user = admin(locals)
+  if (!canRunOutbox(user))
+    error(404, createT(locals.locale)('errors.notFound'))
+  return user
+}
+
+export const load: PageServerLoad = async ({ locals }) => {
+  const user = outbox(locals)
 
   return {
     rows: await db.select({
@@ -38,9 +46,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 export const actions: Actions = {
   send: async ({ locals }) => {
-    if (!canRunOutbox(admin(locals)))
-      error(404, createT(locals.locale)('errors.notFound'))
-
+    outbox(locals)
     return runOutbox(db, { force: true })
   },
 }

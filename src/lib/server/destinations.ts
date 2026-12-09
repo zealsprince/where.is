@@ -1,3 +1,4 @@
+import type { SQL } from 'drizzle-orm'
 import type { Db } from './db/client.ts'
 import type { Destination, Trip } from './db/schema.ts'
 import type { Actor, Viewer } from './policy.ts'
@@ -82,10 +83,11 @@ export async function listDestinations(db: Db, actor: Actor) {
     .map(({ destination, tripSlug, tripTitle }) => ({ ...destination, tripSlug, tripTitle }))
 }
 
-export async function visibleDestinations(db: Db, viewer: Viewer): Promise<Destination[]> {
+// Narrowed to one space's places by within, which the home page passes
+export async function visibleDestinations(db: Db, viewer: Viewer, within?: SQL): Promise<Destination[]> {
   return db.select()
     .from(destinations)
-    .where(destinationsReadableBy(viewer))
+    .where(and(destinationsReadableBy(viewer), within))
     .orderBy(asc(destinations.name), asc(destinations.id))
 }
 

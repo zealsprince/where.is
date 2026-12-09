@@ -1,8 +1,9 @@
 import type { Column, SQL } from 'drizzle-orm'
+import type { SpacesMode } from '../spaces.ts'
 import type { Db } from './db/client.ts'
 import type { Destination, Photo, Trip, TripMember, User } from './db/schema.ts'
 import { and, eq, isNull, or, sql } from 'drizzle-orm'
-import { accessRequests, apiKeys, dayTripPins, dayTrips, destinations, guests, homes, invites, journalEntries, legs, photos, stops, suggestions, tripMembers, trips } from './db/schema.ts'
+import { accessRequests, apiKeys, dayTripPins, dayTrips, destinations, guests, homes, invites, journalEntries, legs, photos, stops, suggestions, tripMembers, trips, users } from './db/schema.ts'
 
 // Every decision about who may see or change what is made here. The rest of the code asks, it never checks a role
 // itself. Each rule comes twice: a yes or no for one row already loaded, and a condition for a query. The two have
@@ -12,7 +13,7 @@ import { accessRequests, apiKeys, dayTripPins, dayTrips, destinations, guests, h
 
 // Whoever is reading, or null for someone who hasn't signed in. standIn is me looking at my own site the way one of my
 // guests would: I'm their host, and nothing is mine
-export type Viewer = (Pick<User, 'id' | 'role'> & { standIn?: boolean }) | null
+export type Viewer = (Pick<User, 'id' | 'role'> & Partial<Pick<User, 'handle' | 'space'>> & { standIn?: boolean }) | null
 
 export type Actor = NonNullable<Viewer>
 
@@ -25,9 +26,108 @@ export function isSiteOwner(user: Viewer) {
   return user?.role === 'owner'
 }
 
-// Who may keep trips, places and homes of their own. For now that's the site's owner alone
+// ── Spaces ──
+
+// SPACES, set once at boot. Off until then, so nothing reading the policy before boot ever sees a traveller
+let mode: SpacesMode = 'off'
+
+export function setSpacesMode(next: SpacesMode) {
+  mode = next
+}
+
+export function spacesMode() {
+  return mode
+}
+
+// Someone with a space of their own at /@handle. Under off nobody is, whatever their row says: the spaces and all
+// that's in them stay in the database, out of reach. A stand-in is never anyone's traveller
+export function isTraveller(user: Viewer) {
+  return mode !== 'off' && Boolean(user && !user.standIn && user.role !== 'owner' && user.handle && user.space === 'active')
+}
+
+// The users who may keep anything right now, as a condition on the users table: me, and the travellers. An owner
+// column pointing outside this names someone whose things nobody else may see, a space taken away or switched off
+function keepers(): SQL {
+  return mode === 'off'
+    ? siteOwners()
+    : or(siteOwners(), and(eq(users.space, 'active'), sql`${users.handle} is not null`))!
+}
+
+function keptByKeeper(ownerId: Column): SQL {
+  return sql`${ownerId} in (select ${users.id} from ${users} where ${keepers()})`
+}
+
+async function isKeeper(db: Querier, ownerId: number) {
+  return Boolean((await db.select({ id: users.id }).from(users).where(and(eq(users.id, ownerId), keepers())))[0])
+}
+
+// The site's owner as a condition on the users table, whose space is the site's root
+export function siteOwners(): SQL {
+  return eq(users.role, 'owner')
+}
+
+// Anyone who could hold a space of their own: everyone but me
+export function spaceHolders(): SQL {
+  return eq(users.role, 'guest')
+}
+
+// The user whose space /@handle is, as a condition. Only a traveller's, never mine: mine is the site itself
+export function spaceAt(handle: string): SQL {
+  return and(eq(users.handle, handle), spaceHolders(), mode === 'off'
+    ? sql`1 = 0`
+    : eq(users.space, 'active'))!
+}
+
+// Whether someone signed out could get anywhere by signing in to start a space
+export function spacesOffered() {
+  return mode === 'request' || mode === 'open'
+}
+
+// Handing out spaces and answering for them is mine, and only while there are spaces at all
+export function canManageTravellers(user: Viewer): user is Actor {
+  return mode !== 'off' && isSiteOwner(user)
+}
+
+// Someone signed in who hasn't a space yet, and could start one: by asking me under request, or straight away under
+// open. One that was taken away stays taken away until I give it back
+function couldStartSpace(user: Viewer): user is Actor {
+  return Boolean(user && !user.standIn && !isSiteOwner(user) && !user.space)
+}
+
+export function canAskForSpace(user: Viewer): user is Actor {
+  return mode === 'request' && couldStartSpace(user)
+}
+
+export function canOpenSpace(user: Viewer): user is Actor {
+  return mode === 'open' && couldStartSpace(user)
+}
+
+// A request already made can be taken back while it waits
+export function canWithdrawSpaceRequest(user: Viewer): user is Actor {
+  return mode !== 'off' && Boolean(user && !user.standIn && user.space === 'requested')
+}
+
+// The handle is the traveller's to change. Mine has no handle
+export function canRenameSpace(user: Viewer): user is Actor {
+  return isTraveller(user)
+}
+
+// The page about one's own space: for a traveller to see and rename it, and for anyone who could start one or is
+// waiting on an answer
+export function hasSpacePage(user: Viewer): user is Actor {
+  return isTraveller(user) || canAskForSpace(user) || canOpenSpace(user) || canWithdrawSpaceRequest(user)
+}
+
+// Whether the space this page belongs to is this viewer's own, the one place they can edit it from
+export function isSpaceOwner(viewer: Viewer, ownerId: number) {
+  return keeps(viewer, ownerId)
+}
+
+// ── Owning ──
+
+// Who may keep trips, places and homes of their own: me, and the travellers while spaces are on
 export function canOwn(user: Viewer): user is Actor {
-  return isSiteOwner(user)
+  return isSiteOwner(user) || isTraveller(user)
 }
 
 // The admin is where someone keeps their own things, so it's for anyone who can own them
@@ -59,14 +159,15 @@ export async function takesLargeBodies(db: Querier, user: Viewer, upload?: { tri
     .where(and(eq(trips.slug, upload.tripSlug), tripsContributableBy(user))))[0])
 }
 
-// The postcard outbox holds everyone's mail, so pushing it along is for whoever runs the site
+// The postcard outbox holds everyone's mail, so seeing it and pushing it along is for whoever runs the site
 export function canRunOutbox(user: Viewer) {
   return isSiteOwner(user)
 }
 
 // ── Guests ──
 
-// A stand-in reads as someone else entirely, so nothing is theirs even though the row is mine
+// A stand-in reads as someone else entirely, so nothing is theirs even though the row is mine. This is a row being
+// someone's own, like a photo they put up or a trip they're on. Keeping trips, places and homes is keeps
 function owns(viewer: Viewer, ownerId: number | null) {
   return Boolean(viewer && !viewer.standIn && ownerId !== null && viewer.id === ownerId)
 }
@@ -77,6 +178,18 @@ function ownedBy(column: Column, actor: Viewer): SQL {
     : sql`1 = 0`
 }
 
+// The roots, trips and places and homes and the people let in to see them, are only ever kept by someone who may own
+// things right now. A traveller whose space is switched off or taken away keeps their rows and nothing in them
+function keeps(viewer: Viewer, ownerId: number | null) {
+  return canOwn(viewer) && owns(viewer, ownerId)
+}
+
+function keptBy(column: Column, actor: Viewer): SQL {
+  return canOwn(actor)
+    ? ownedBy(column, actor)
+    : sql`1 = 0`
+}
+
 // The owner column names someone this viewer is a guest of. Standing in as my own guest, that's me
 function hostedBy(ownerId: Column, viewer: Actor): SQL {
   return viewer.standIn
@@ -84,6 +197,7 @@ function hostedBy(ownerId: Column, viewer: Actor): SQL {
     : sql`${ownerId} in (select ${guests.ownerId} from ${guests} where ${guests.guestId} = ${viewer.id})`
 }
 
+// Being someone's guest only counts while they have a space to be a guest in
 export async function isGuestOf(db: Querier, viewer: Viewer, ownerId: number) {
   if (!viewer)
     return false
@@ -93,7 +207,7 @@ export async function isGuestOf(db: Querier, viewer: Viewer, ownerId: number) {
 
   return Boolean((await db.select({ id: guests.id })
     .from(guests)
-    .where(and(eq(guests.ownerId, ownerId), eq(guests.guestId, viewer.id))))[0])
+    .where(and(eq(guests.ownerId, ownerId), eq(guests.guestId, viewer.id), keptByKeeper(guests.ownerId))))[0])
 }
 
 // ── Members ──
@@ -146,34 +260,45 @@ export function taggableBy(user: Column, actor: Viewer): SQL {
 
 type Visibility = Trip['visibility']
 
-// Public is everyone's, guests is the owner's guests and the owner, private is the owner alone
+// Public is everyone's, guests is the owner's guests and the owner, private is the owner alone. All of it only while
+// its owner may keep things: a space switched off or taken away is shut to everyone, public or not
 async function visibleTo(db: Querier, viewer: Viewer, ownerId: number, visibility: Visibility) {
+  if (!await isKeeper(db, ownerId))
+    return false
+
   if (visibility === 'public')
     return true
 
   if (!viewer)
     return false
 
-  if (owns(viewer, ownerId))
+  if (keeps(viewer, ownerId))
     return true
 
   return visibility === 'guests' && await isGuestOf(db, viewer, ownerId)
 }
 
-function visibleWhere(ownerId: Column, visibility: Column, viewer: Viewer): SQL {
+function shown(ownerId: Column, visibility: Column, viewer: Viewer): SQL {
   if (!viewer)
     return eq(visibility, 'public')
 
   return or(
     eq(visibility, 'public'),
-    ownedBy(ownerId, viewer),
+    keptBy(ownerId, viewer),
     and(eq(visibility, 'guests'), hostedBy(ownerId, viewer)),
   )!
 }
 
-// Whoever was on a trip sees it, private or not
+function visibleWhere(ownerId: Column, visibility: Column, viewer: Viewer): SQL {
+  return and(keptByKeeper(ownerId), shown(ownerId, visibility, viewer))!
+}
+
+// Whoever was on a trip sees it, private or not, as long as its owner's space is open
 export async function canReadTrip(db: Querier, viewer: Viewer, trip: Pick<Trip, 'id' | 'ownerId' | 'visibility'>) {
-  return await visibleTo(db, viewer, trip.ownerId, trip.visibility) || await membershipOf(db, viewer, trip.id) !== null
+  if (await visibleTo(db, viewer, trip.ownerId, trip.visibility))
+    return true
+
+  return await membershipOf(db, viewer, trip.id) !== null && await isKeeper(db, trip.ownerId)
 }
 
 // Takes an alias of trips too, for a query that joins it twice
@@ -181,7 +306,7 @@ export function tripsReadableBy(viewer: Viewer, table: { id: Column, ownerId: Co
   if (!viewer)
     return visibleWhere(table.ownerId, table.visibility, viewer)
 
-  return or(visibleWhere(table.ownerId, table.visibility, viewer), memberOn(table.id, viewer))!
+  return and(keptByKeeper(table.ownerId), or(shown(table.ownerId, table.visibility, viewer), memberOn(table.id, viewer)))!
 }
 
 export function canReadDestination(db: Querier, viewer: Viewer, destination: Pick<Destination, 'ownerId' | 'visibility'>) {
@@ -195,7 +320,7 @@ export function destinationsReadableBy(viewer: Viewer) {
 // A photo can be held back further than its trip, never shown wider. Both of these go next to the trip's own check,
 // not in its place. Whoever put a photo up still sees it after holding it back to the owner
 export async function canReadPhoto(db: Querier, viewer: Viewer, trip: Pick<Trip, 'ownerId'>, photo: Pick<Photo, 'visibility' | 'addedBy'>) {
-  if (photo.visibility === null || owns(viewer, trip.ownerId) || owns(viewer, photo.addedBy))
+  if (photo.visibility === null || keeps(viewer, trip.ownerId) || owns(viewer, photo.addedBy))
     return true
 
   return photo.visibility === 'guests' && await isGuestOf(db, viewer, trip.ownerId)
@@ -208,7 +333,7 @@ export function photosReadableBy(viewer: Viewer): SQL {
 
   return or(
     open,
-    sql`${photos.tripId} in (select ${trips.id} from ${trips} where ${ownedBy(trips.ownerId, viewer)})`,
+    sql`${photos.tripId} in (select ${trips.id} from ${trips} where ${keptBy(trips.ownerId, viewer)})`,
     ownedBy(photos.addedBy, viewer),
     and(eq(photos.visibility, 'guests'), sql`${photos.tripId} in (select ${trips.id} from ${trips} where ${hostedBy(trips.ownerId, viewer)})`),
   )!
@@ -216,7 +341,7 @@ export function photosReadableBy(viewer: Viewer): SQL {
 
 // Where someone lives, and the legs out from there and back, go to them and the people they've let in
 export async function canSeeHomesOf(db: Querier, viewer: Viewer, ownerId: number) {
-  return owns(viewer, ownerId) || await isGuestOf(db, viewer, ownerId)
+  return keeps(viewer, ownerId) || await isGuestOf(db, viewer, ownerId)
 }
 
 // ── Writing ──
@@ -224,27 +349,31 @@ export async function canSeeHomesOf(db: Querier, viewer: Viewer, ownerId: number
 // The trip's own row: its title, slug, dates, look and visibility, and who's on it. That stays with its owner, whoever
 // else is on it. Adding to a trip is canContributeTo
 export async function canEditTrip(_db: Querier, actor: Viewer, trip: Pick<Trip, 'ownerId'>) {
-  return owns(actor, trip.ownerId)
+  return keeps(actor, trip.ownerId)
 }
 
 export function tripsEditableBy(actor: Viewer) {
-  return ownedBy(trips.ownerId, actor)
+  return keptBy(trips.ownerId, actor)
 }
 
 // Adding stops, legs, day trips, pins, entries and photos to a trip, and changing them: its owner and anyone it names
 // as an editor. Everything hung off a trip asks this, through editableTripIds, and nothing else lets an editor in
+// An editor on a trip whose owner's space is shut adds nothing to it
 export async function canContributeTo(db: Querier, actor: Viewer, trip: Pick<Trip, 'id' | 'ownerId'>) {
-  return owns(actor, trip.ownerId) || await membershipOf(db, actor, trip.id) === 'editor'
+  if (keeps(actor, trip.ownerId))
+    return true
+
+  return await membershipOf(db, actor, trip.id) === 'editor' && await isKeeper(db, trip.ownerId)
 }
 
 export function tripsContributableBy(actor: Viewer) {
-  return or(ownedBy(trips.ownerId, actor), memberOn(trips.id, actor, true))!
+  return or(keptBy(trips.ownerId, actor), and(memberOn(trips.id, actor, true), keptByKeeper(trips.ownerId)))!
 }
 
 // What an editor wrote or put up is theirs to change. Everyone else's on the trip, the owner's above all, isn't: an
 // editor adds to the trip and never rewrites it. Asked once for a trip, then of each entry and photo on it
 export async function canEditAdditions(db: Querier, actor: Viewer, trip: Pick<Trip, 'id' | 'ownerId'>): Promise<(row: { addedBy: number | null }) => boolean> {
-  if (owns(actor, trip.ownerId))
+  if (keeps(actor, trip.ownerId))
     return () => true
 
   if (!await canContributeTo(db, actor, trip))
@@ -255,11 +384,11 @@ export async function canEditAdditions(db: Querier, actor: Viewer, trip: Pick<Tr
 
 // Deleting a trip stays with its owner, whoever else may edit it. Asked before the photo files go, which can't come back
 export function canDeleteTrip(actor: Viewer, trip: Pick<Trip, 'ownerId'>) {
-  return owns(actor, trip.ownerId)
+  return keeps(actor, trip.ownerId)
 }
 
 export function tripsDeletableBy(actor: Viewer) {
-  return ownedBy(trips.ownerId, actor)
+  return keptBy(trips.ownerId, actor)
 }
 
 function editableTripIds(actor: Viewer): SQL {
@@ -302,35 +431,35 @@ export function pinsEditableBy(actor: Viewer) {
 }
 
 export function canEditDestination(actor: Viewer, destination: Pick<Destination, 'ownerId'>) {
-  return owns(actor, destination.ownerId)
+  return keeps(actor, destination.ownerId)
 }
 
 export function destinationsEditableBy(actor: Viewer) {
-  return ownedBy(destinations.ownerId, actor)
+  return keptBy(destinations.ownerId, actor)
 }
 
 export function homesEditableBy(actor: Viewer) {
-  return ownedBy(homes.ownerId, actor)
+  return keptBy(homes.ownerId, actor)
 }
 
 export function requestsEditableBy(actor: Viewer) {
-  return ownedBy(accessRequests.ownerId, actor)
+  return keptBy(accessRequests.ownerId, actor)
 }
 
 // The ones put to this actor. Whoever made a suggestion can only take it back, through its userId
 export function suggestionsEditableBy(actor: Viewer) {
-  return ownedBy(suggestions.ownerId, actor)
+  return keptBy(suggestions.ownerId, actor)
 }
 
 export function invitesEditableBy(actor: Viewer) {
-  return ownedBy(invites.createdBy, actor)
+  return keptBy(invites.createdBy, actor)
 }
 
 export function apiKeysEditableBy(actor: Viewer) {
-  return ownedBy(apiKeys.userId, actor)
+  return keptBy(apiKeys.userId, actor)
 }
 
 // The guests someone has let in, theirs to rename or show out
 export function guestsEditableBy(actor: Viewer) {
-  return ownedBy(guests.ownerId, actor)
+  return keptBy(guests.ownerId, actor)
 }

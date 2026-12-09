@@ -8,6 +8,7 @@ import { db } from '#lib/server/db/index.ts'
 import { accessRequests } from '#lib/server/db/schema.ts'
 import { sendLoginLink } from '#lib/server/email.ts'
 import { requestsEditableBy } from '#lib/server/policy.ts'
+import { spacePathFor } from '#lib/server/spaces.ts'
 
 export const load: PageServerLoad = async ({ locals }) => {
   const all = await db.select().from(accessRequests).where(requestsEditableBy(admin(locals))).orderBy(desc(accessRequests.createdAt))
@@ -23,14 +24,16 @@ export const actions: Actions = {
   approve: async ({ request, locals }) => {
     const t = createT(locals.locale)
     const form = await request.formData()
-    const user = await approveRequest(db, admin(locals), Number(form.get('id')))
+    const actor = admin(locals)
+    const user = await approveRequest(db, actor, Number(form.get('id')))
     if (!user) {
       return fail(404, {
         error: t('errors.requestNotFound'),
       })
     }
 
-    const { error } = await sendLoginLink(db, user.email, user.locale ?? DEFAULT_LOCALE, true)
+    // The link lands them in the space that let them in
+    const { error } = await sendLoginLink(db, user.email, user.locale ?? DEFAULT_LOCALE, true, await spacePathFor(db, actor.id))
     if (error) {
       return fail(502, {
         error: t('errors.emailFailed', { email: user.email, error: error.message }),

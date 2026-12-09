@@ -1,8 +1,8 @@
 import type { User } from '#lib/server/db/schema.ts'
 import type { Viewer } from '#lib/server/policy.ts'
+import type { PageData as TripData } from './[[space=space]]/trips/[slug]/$types'
 import type { PageData as AdminTripData } from './admin/trips/[id]/$types'
 import type { PageData as MeData } from './me/$types'
-import type { PageData as TripData } from './trips/[slug]/$types'
 import { asc, eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
@@ -11,9 +11,9 @@ import { journalEntries, photos, stops, tripMembers, trips, users } from '#lib/s
 import { testGuest, testOwner } from '#lib/server/db/testing.ts'
 import { setMember } from '#lib/server/members.ts'
 import { addJournalEntry, addStop, createTrip } from '#lib/server/trips.ts'
+import { actions as tripActions, load as tripLoad } from './[[space=space]]/trips/[slug]/+page.server.ts'
 import { actions as adminTripActions, load as adminTripLoad } from './admin/trips/[id]/+page.server.ts'
 import { actions as meActions, load as meLoad } from './me/+page.server.ts'
-import { actions as tripActions, load as tripLoad } from './trips/[slug]/+page.server.ts'
 
 vi.mock('#lib/server/db/index.ts', async () => (await import('#lib/server/db/testing.ts')).testDbModule())
 vi.mock('$app/env/private', () => ({

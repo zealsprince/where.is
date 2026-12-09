@@ -18,12 +18,13 @@
 
   const options = $derived(filterOptions(trips))
 
-  // The page has the same one. The resolve lint only follows a resolve() made in the file that links
+  // The page has the same one. The resolve lint only follows a resolve() made in the file that links. Filters stay in
+  // the space they were picked in
   const href = (params: { toString: () => string }) => {
     const query = params.toString()
-    return resolve(query
-      ? `/?${query}`
-      : '/')
+    return query
+      ? resolve(`${page.params.space ?? ''}?${query}`)
+      : resolve('/[[space=space]]', { space: page.params.space })
   }
 
   // The filter dropdowns close on a pick, a click anywhere else or Escape, and opening one closes the others

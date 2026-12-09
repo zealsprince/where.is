@@ -1,7 +1,7 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks'
 import process from 'node:process'
 import { building, dev } from '$app/env'
-import { OWNER_EMAIL } from '$app/env/private'
+import { OWNER_EMAIL, SPACES } from '$app/env/private'
 import { error, json } from '@sveltejs/kit'
 import { createT, isLocale } from '#lib/i18n/index.ts'
 import { pickLocale } from '#lib/i18n/negotiate.ts'
@@ -17,7 +17,7 @@ import { runMigrations } from '#lib/server/db/migrate.ts'
 import { seed } from '#lib/server/db/seed.ts'
 import { LOCALE_COOKIE } from '#lib/server/locale.ts'
 import { startTicker } from '#lib/server/notifications.ts'
-import { canUseAdmin, takesLargeBodies } from '#lib/server/policy.ts'
+import { canUseAdmin, setSpacesMode, takesLargeBodies } from '#lib/server/policy.ts'
 import { THEME_COOKIE } from '#lib/theme.ts'
 
 // A bare startsWith('/api') would also catch a route like /apiary
@@ -32,6 +32,7 @@ const PREVIEW_WRITES = new Set([
 ])
 
 export const init: ServerInit = async () => {
+  setSpacesMode(SPACES ?? 'off')
   await runMigrations(db)
 
   // src/env.ts lets it through empty while building, never at boot. The owner comes first, the demo trip is theirs
@@ -104,7 +105,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   // Photo uploads are why the site takes large bodies at all: in admin, on a trip page, my passport photo. Everyone
   // the policy doesn't trust with them gets the small limit. A trip page's upload names its trip, so an editor of that
   // one trip can be let through for that one form
-  const upload = event.route.id === '/trips/[slug]' && event.url.searchParams.has('/addPhotos') && event.params.slug
+  const upload = event.route.id === '/[[space=space]]/trips/[slug]' && event.url.searchParams.has('/addPhotos') && event.params.slug
     ? { tripSlug: event.params.slug }
     : undefined
   const capped = !reading && !await takesLargeBodies(db, event.locals.user, upload)

@@ -2,6 +2,7 @@ import type { PhotoExif } from '../../exif.ts'
 import { sql } from 'drizzle-orm'
 import { boolean, doublePrecision, index, integer, json, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core'
 import { INK_NAMES, MODES, STAMP_SHAPES } from '../../look.ts'
+import { SPACE_STATES } from '../../spaces.ts'
 import { MEMBER_KINDS, PHOTO_VISIBILITIES, VISIBILITIES } from '../../visibility.ts'
 
 // The Postgres copy of schema.sqlite.ts, table for table and column for column. The notes on what each column means
@@ -28,8 +29,13 @@ export const users = pgTable('users', {
   unsubscribeToken: text(),
   portraitAt: text(),
   letterReadAt: text(),
+  handle: text(),
+  space: text({
+    enum: SPACE_STATES,
+  }),
 }, table => [
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
+  uniqueIndex('users_handle_idx').on(table.handle),
 ])
 
 export const trips = pgTable('trips', {

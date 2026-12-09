@@ -14,6 +14,7 @@ import { createHome } from '#lib/server/homes.ts'
 import { addLeg } from '#lib/server/legs.ts'
 import { suggest } from '#lib/server/suggestions.ts'
 import { addJournalEntry, addStop, createTrip } from '#lib/server/trips.ts'
+import { actions as tripActions, load as tripLoad } from './[[space=space]]/trips/[slug]/+page.server.ts'
 import { actions as guestActions } from './admin/guests/+page.server.ts'
 import { actions as homeActions } from './admin/homes/+page.server.ts'
 import { actions as inviteActions } from './admin/invites/+page.server.ts'
@@ -21,7 +22,6 @@ import { actions as keyActions } from './admin/keys/+page.server.ts'
 import { actions as requestActions } from './admin/requests/+page.server.ts'
 import { actions as somedayActions } from './admin/someday/+page.server.ts'
 import { actions as adminTripActions, load as adminTripLoad } from './admin/trips/[id]/+page.server.ts'
-import { actions as tripActions, load as tripLoad } from './trips/[slug]/+page.server.ts'
 
 vi.mock('#lib/server/db/index.ts', async () => (await import('#lib/server/db/testing.ts')).testDbModule())
 vi.mock('$app/env/private', () => ({

@@ -12,17 +12,17 @@ import { byPhase, currentStop, PHASES, today, tripPhase } from '#lib/itinerary.t
 import { dayTripRoutes } from '#lib/map/bounds.ts'
 import { PILE } from '#lib/photos.ts'
 import { signedIn } from '#lib/server/auth/guard.ts'
-import { siteOwner } from '#lib/server/auth/owner.ts'
 import { addStopHereCommand, startTripHereCommand } from '#lib/server/commands.ts'
 import { dayTripsWhere } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
-import { photos, stops, trips } from '#lib/server/db/schema.ts'
+import { photos, destinations as places, stops, trips } from '#lib/server/db/schema.ts'
 import { readableDestination, visibleDestinations } from '#lib/server/destinations.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 import { homeOn, listHomes, placedHome } from '#lib/server/homes.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
-import { canEditDestination, canSeeHomesOf, isGuestOf, isSiteOwner, photosReadableBy, tripsReadableBy } from '#lib/server/policy.ts'
+import { canEditDestination, canSeeHomesOf, isGuestOf, isSiteOwner, isSpaceOwner, photosReadableBy, tripsReadableBy } from '#lib/server/policy.ts'
 import { clearPortrait, portraitStamp, setPortrait } from '#lib/server/portrait.ts'
+import { inSpace, spaceOf } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { followDestination, followsEverything, isFollowingDestination, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { suggest, suggestionsBy, withdrawSuggestion } from '#lib/server/suggestions.ts'
@@ -34,20 +34,29 @@ const HOME_DETAIL = 0.001
 
 const MAX_COUNTRIES = 3
 
-// The home page is the site owner's, so being them is what makes it 'owner' here
-async function somedayFollowFor(user: Viewer) {
+// The home page is its space's owner's, so being them is what makes it 'owner' here
+async function somedayFollowFor(user: Viewer, ownerId: number) {
   if (!user)
     return 'anonymous'
-  if (isSiteOwner(user))
+  if (isSpaceOwner(user, ownerId))
     return 'owner'
   if (await followsEverything(db, user.id))
     return 'everything'
   return 'reader'
 }
 
-export const load: PageServerLoad = async ({ locals }) => {
-  const visible = tripsReadableBy(locals.user)
-  const owner = await siteOwner(db)
+// Mine at the root, a traveller's under /@handle. A space that isn't there or isn't open is a 404 like any page
+async function spaceFor(params: { space?: string }, locale: Locale) {
+  const space = await spaceOf(db, params.space)
+  if (!space)
+    error(404, createT(locale)('errors.notFound'))
+  return space
+}
+
+export const load: PageServerLoad = async ({ locals, params }) => {
+  const space = await spaceFor(params, locals.locale)
+  const owner = space.owner
+  const visible = and(inSpace(space, trips.ownerId), tripsReadableBy(locals.user))!
   const rows = await db.select({
     id: stops.id,
     tripId: stops.tripId,
@@ -130,26 +139,22 @@ export const load: PageServerLoad = async ({ locals }) => {
   const phases = byPhase(listed, day, stopsOf)
 
   // Where I am is about me, so only my own trips and my own home go into it
-  const seesHome = Boolean(owner && await canSeeHomesOf(db, locals.user, owner.id))
-  const home = owner
-    ? await homeOn(db, owner.id, day)
-    : undefined
-  const mine = byPhase(listed.filter(trip => trip.ownerId === owner?.id), day, stopsOf)
+  const seesHome = await canSeeHomesOf(db, locals.user, owner.id)
+  const home = await homeOn(db, owner.id, day)
+  const mine = byPhase(listed.filter(trip => trip.ownerId === owner.id), day, stopsOf)
 
   // Trips of mine this reader can't see still decide whether "at home" would be true
-  const hidden = owner
-    ? await db.select({ id: trips.id, startDate: trips.startDate, endDate: trips.endDate })
-        .from(trips)
-        .where(and(eq(trips.ownerId, owner.id), not(visible)))
-    : []
+  const hidden = await db.select({ id: trips.id, startDate: trips.startDate, endDate: trips.endDate })
+    .from(trips)
+    .where(and(eq(trips.ownerId, owner.id), not(visible)))
   const hiddenStops = await db.select({ tripId: stops.tripId, arriveOn: stops.arriveOn, departOn: stops.departOn }).from(stops)
   const hiddenUnderway = hidden.some(trip => tripPhase(trip, day, hiddenStops.filter(stop => stop.tripId === trip.id)) === 'now')
 
-  const follow = await somedayFollowFor(locals.user)
+  const follow = await somedayFollowFor(locals.user, owner.id)
   const reader = follow === 'reader'
     ? locals.user
     : null
-  const destinations = await visibleDestinations(db, locals.user)
+  const destinations = await visibleDestinations(db, locals.user, inSpace(space, places.ownerId))
 
   // A planned place links to its trip. Planned into a trip this reader can't see, it has to look exactly as it did
   // before: saying it's planned, or taking its pin and its follow button away, would give the trip away
@@ -213,9 +218,18 @@ export const load: PageServerLoad = async ({ locals }) => {
     someday,
     somedayPins,
     somedayFollow: follow,
-    portrait: await portraitStamp(db),
+    // The passport photo and the letter are the site's, mine alone. A traveller's space has neither
+    portrait: space.handle === null
+      ? await portraitStamp(db)
+      : null,
+    // For display only, every action asks the policy again
+    mine: isSpaceOwner(locals.user, owner.id),
+    // Whose space this is, for the page to say so and keep its links inside it
+    space: space.handle === null
+      ? null
+      : { handle: space.handle, name: owner.name },
     // What this guest has put forward. I have the admin for that, and a visitor has to sign in first
-    suggested: locals.user && owner && (follow === 'reader' || follow === 'everything')
+    suggested: locals.user && (follow === 'reader' || follow === 'everything')
       ? await suggestionsBy(db, locals.user.id, owner.id)
       : null,
     // For the passport. The same people who may be told I'm at home may know where that is
@@ -236,17 +250,25 @@ async function visibleDestination(request: Request, user: Viewer, locale: Locale
   return destination
 }
 
-// Where I right-clicked on the map. Mine alone, whatever anyone else posts
-// Editing from the home page is mine alone. Anyone else gets a 403, whatever they post
-function mine(locals: App.Locals) {
+// Editing from the home page is for whoever's space it is. Anyone else gets a 403, whatever they post
+async function mine(locals: App.Locals, params: { space?: string }) {
+  const space = await spaceFor(params, locals.locale)
   const user = locals.user
-  if (!user || !isSiteOwner(user))
+  if (!user || !isSpaceOwner(user, space.owner.id))
     error(403, createT(locals.locale)('errors.forbidden'))
-  return user
+  return { user, space }
 }
 
-async function ownSpot(request: Request, locals: App.Locals) {
-  const user = mine(locals)
+// The passport photo is the site's, so only mine, on my own space
+async function mineOnSite(locals: App.Locals, params: { space?: string }) {
+  const { user, space } = await mine(locals, params)
+  if (space.handle !== null || !isSiteOwner(user))
+    error(403, createT(locals.locale)('errors.forbidden'))
+}
+
+// Where I right-clicked on the map. Mine alone, whatever anyone else posts
+async function ownSpot(request: Request, locals: App.Locals, params: { space?: string }) {
+  const { user } = await mine(locals, params)
 
   const form = await request.formData()
   const [lat, lng] = [
@@ -268,8 +290,8 @@ async function ownSpot(request: Request, locals: App.Locals) {
 }
 
 export const actions: Actions = {
-  portrait: async ({ request, locals }) => {
-    mine(locals)
+  portrait: async ({ request, locals, params }) => {
+    await mineOnSite(locals, params)
 
     const file = (await request.formData()).get('portrait')
     if (!(file instanceof File) || file.size === 0) {
@@ -294,17 +316,17 @@ export const actions: Actions = {
       })
     }
   },
-  dropPortrait: async ({ locals }) => {
-    mine(locals)
+  dropPortrait: async ({ locals, params }) => {
+    await mineOnSite(locals, params)
     await clearPortrait(db, storage)
   },
-  startTrip: async ({ request, locals }) => {
-    const { user, spot } = await ownSpot(request, locals)
+  startTrip: async ({ request, locals, params }) => {
+    const { user, spot } = await ownSpot(request, locals, params)
     const trip = await startTripHereCommand(db, user, spot)
     return { tripId: trip.id }
   },
-  addStop: async ({ request, locals }) => {
-    const { user, form, spot } = await ownSpot(request, locals)
+  addStop: async ({ request, locals, params }) => {
+    const { user, form, spot } = await ownSpot(request, locals, params)
     const trip = await editableTrip(db, user, Number(form.get('tripId')))
     const stop = trip && await addStopHereCommand(db, user, trip.id, spot)
     if (!trip || !stop)
@@ -328,14 +350,14 @@ export const actions: Actions = {
     const destination = await visibleDestination(request, user, locals.locale)
     await unfollowDestination(db, user.id, destination.id)
   },
-  suggest: async ({ request, locals }) => {
+  suggest: async ({ request, locals, params }) => {
     const user = signedIn(locals)
+    const { owner } = await spaceFor(params, locals.locale)
     const form = await request.formData()
     const values = fields(form, ['place'])
 
     // Nothing for me to ask of myself. The box is mine, so only someone I've let in can put a place in it
-    const owner = await siteOwner(db)
-    if (!owner || !await isGuestOf(db, user, owner.id))
+    if (!await isGuestOf(db, user, owner.id))
       return
 
     const made = await attempt(locals.locale, 'suggest', values, () => suggest(db, user.id, owner.id, {

@@ -23,7 +23,7 @@
     {#if maybePrivate}
       <p>{t('error.private')} <a href={resolve(loginPath(page.url.pathname + page.url.search))}>{t('error.signIn')}</a>.</p>
     {/if}
-    <p><a href={resolve('/')}>{t('error.home')}</a></p>
+    <p><a href={resolve('/[[space=space]]', {})}>{t('error.home')}</a></p>
     {#snippet address()}
       <Stamp tilt={-8}>{t('error.returnToSender')}</Stamp>
     {/snippet}
