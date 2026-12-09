@@ -3,6 +3,7 @@
   import type { PhotoExif } from '#lib/exif.ts'
   import { enhance } from '$app/forms'
   import { cubicIn, cubicOut } from 'svelte/easing'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { cameraName, coordinatesText, mapLink, settingsText, sizeText, takenText } from '#lib/exif.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { photoUrl, stackPrint } from '#lib/photos.ts'
@@ -430,33 +431,35 @@
                     {t('admin.trips.fields.caption')}
                     <textarea name="caption" rows="2" value={shot.caption ?? ''}></textarea>
                   </label>
-                  <label>
-                    {t('admin.trips.fields.stop')}
-                    <select name="stopId">
-                      <option value="" selected={!shot.stopId}>{t('admin.trips.noStop')}</option>
-                      {#each stops as stop (stop.id)}
-                        <option value={stop.id} selected={shot.stopId === stop.id}>{stop.name}</option>
-                      {/each}
-                    </select>
-                  </label>
-                  <label>
-                    {t('admin.trips.fields.photoEntry')}
-                    <select name="entryId">
-                      <option value="" selected={!shot.entryId}>{t('admin.trips.noEntry')}</option>
-                      {#each entries as entry (entry.id)}
-                        <option value={entry.id} selected={shot.entryId === entry.id}>{entry.title ?? formatDate(entry.date)}</option>
-                      {/each}
-                    </select>
-                  </label>
-                  <label>
-                    {t('admin.trips.fields.photoVisibility')}
-                    <select name="visibility">
-                      <option value="" selected={!shot.visibility}>{t('admin.trips.photoVisibility.all')}</option>
-                      {#each PHOTO_VISIBILITIES as visibility (visibility)}
-                        <option value={visibility} selected={shot.visibility === visibility}>{t(`admin.trips.photoVisibility.${visibility}`)}</option>
-                      {/each}
-                    </select>
-                  </label>
+                  <div class="selects">
+                    <label>
+                      {t('admin.trips.fields.stop')}
+                      <select name="stopId">
+                        <option value="" selected={!shot.stopId}>{t('admin.trips.noStop')}</option>
+                        {#each stops as stop (stop.id)}
+                          <option value={stop.id} selected={shot.stopId === stop.id}>{stop.name}</option>
+                        {/each}
+                      </select>
+                    </label>
+                    <label>
+                      {t('admin.trips.fields.photoEntry')}
+                      <select name="entryId">
+                        <option value="" selected={!shot.entryId}>{t('admin.trips.noEntry')}</option>
+                        {#each entries as entry (entry.id)}
+                          <option value={entry.id} selected={shot.entryId === entry.id}>{entry.title ?? formatDate(entry.date)}</option>
+                        {/each}
+                      </select>
+                    </label>
+                    <label>
+                      {t('admin.trips.fields.photoVisibility')}
+                      <select name="visibility">
+                        <option value="" selected={!shot.visibility}>{t('admin.trips.photoVisibility.all')}</option>
+                        {#each PHOTO_VISIBILITIES as visibility (visibility)}
+                          <option value={visibility} selected={shot.visibility === visibility}>{t(`admin.trips.photoVisibility.${visibility}`)}</option>
+                        {/each}
+                      </select>
+                    </label>
+                  </div>
                   <p class="save">
                     <button type="submit">{t('trip.save')}</button>
                     {#if saved}
@@ -464,11 +467,14 @@
                     {:else if failure}
                       <span role="alert">{failure}</span>
                     {/if}
+                    <!-- Belongs to the delete form below, so it can sit at the end of this row -->
+                    <button type="submit" form="delete-photo-{shot.id}" class="glyph-button remove" title={t('viewer.delete')} aria-label={t('viewer.delete')}>
+                      <ToolGlyph tool="remove" />
+                    </button>
                   </p>
                 </form>
-                <form method="POST" action="?/deletePhoto" class="remove" use:enhance={remove}>
+                <form method="POST" action="?/deletePhoto" id="delete-photo-{shot.id}" class="detached" use:enhance={remove}>
                   <input type="hidden" name="id" value={shot.id} />
-                  <button type="submit">{t('viewer.delete')}</button>
                 </form>
               {:else if shot.caption}
                 <p class="written">{shot.caption}</p>
@@ -789,6 +795,19 @@
       resize: vertical;
     }
 
+    // Its button sits in the row above, so the form itself takes no room
+    .detached {
+      display: none;
+    }
+
+    // Stop, entry and who sees it side by side where the print is wide enough
+    .selects {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+      gap: 0.5rem 1rem;
+    }
+
+    // Save and how it went on the left, the delete at the far end, well away from it
     .save {
       display: flex;
       gap: 0.75rem;
@@ -797,19 +816,26 @@
       font-size: 0.8rem;
     }
 
+    .save > button:first-child {
+      padding: 0.3rem 0.9rem;
+      font-size: 0.85rem;
+    }
+
     button[type='submit'] {
       background: var(--paper-light);
       color: var(--ink);
     }
 
-    .remove button[type='submit'] {
+    .remove {
+      margin-left: auto;
       color: var(--error);
-    }
-  }
 
-  .remove {
-    margin-top: 0.5rem;
-    font-size: 0.8rem;
+      &:hover:not(:disabled) {
+        border-color: var(--error);
+        background: var(--error);
+        color: var(--paper-light);
+      }
+    }
   }
 
   .turn-back {

@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import Flag from '#lib/components/Flag.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { VISIBILITIES } from '#lib/visibility.ts'
@@ -16,6 +18,12 @@
   const failed = (scope: string) => form?.scope === scope && form.error
     ? form
     : null
+
+  function confirmDelete(event: SubmitEvent, name: string) {
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard a delete
+    if (!confirm(t('admin.someday.confirmDelete', { name })))
+      event.preventDefault()
+  }
 </script>
 
 <svelte:head>
@@ -47,22 +55,26 @@
 {/snippet}
 
 {#snippet destinationFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, note?: string | null, visibility?: string | null }, creating: boolean)}
-  <label>
-    {t('admin.someday.fields.name')}
-    <input name="name" required value={values.name ?? ''} />
-  </label>
-  <label>
-    {t('admin.someday.fields.country')}
-    <input name="country" value={values.country ?? ''} />
-  </label>
-  <label>
-    {t('admin.trips.fields.lat')}
-    <input name="lat" type="number" step="any" min="-90" max="90" value={values.lat ?? ''} />
-  </label>
-  <label>
-    {t('admin.trips.fields.lng')}
-    <input name="lng" type="number" step="any" min="-180" max="180" value={values.lng ?? ''} />
-  </label>
+  <div class="pair">
+    <label>
+      {t('admin.someday.fields.name')}
+      <input name="name" required value={values.name ?? ''} />
+    </label>
+    <label>
+      {t('admin.someday.fields.country')}
+      <input name="country" value={values.country ?? ''} />
+    </label>
+  </div>
+  <div class="pair">
+    <label>
+      {t('admin.trips.fields.lat')}
+      <input name="lat" type="number" step="any" min="-90" max="90" value={values.lat ?? ''} />
+    </label>
+    <label>
+      {t('admin.trips.fields.lng')}
+      <input name="lng" type="number" step="any" min="-180" max="180" value={values.lng ?? ''} />
+    </label>
+  </div>
   {#if creating}
     <small>{t('admin.someday.coordinatesHint')}</small>
   {/if}
@@ -76,9 +88,9 @@
 {#snippet planForms(id: number, tripId: number | null, values: { tripId?: string, startDate?: string, endDate?: string, visibility?: string })}
   {#if data.trips.length}
     <h3>{t('admin.someday.existingTrip')}</h3>
-    <form method="POST" action="?/plan" class="form">
+    <form method="POST" action="?/plan" class="line">
       <input type="hidden" name="id" value={id} />
-      <label>
+      <label class="grow">
         {t('admin.someday.fields.trip')}
         <select name="tripId" required>
           {#each data.trips as trip (trip.id)}
@@ -90,7 +102,7 @@
     </form>
   {/if}
   <h3>{t('admin.someday.newTrip')}</h3>
-  <form method="POST" action="?/plan" class="form">
+  <form method="POST" action="?/plan" class="line">
     <input type="hidden" name="id" value={id} />
     <label>
       {t('admin.trips.fields.startDate')}
@@ -191,37 +203,51 @@
         {#each data.destinations as destination (destination.id)}
           {@const scope = `destination-${destination.id}`}
           {@const planScope = `plan-${destination.id}`}
-          <li>
-            <strong>{destination.name}</strong>{#if destination.country}, {destination.country}{/if}
-            <VisibilityStamp visibility={destination.visibility} />
-            <br />
-            {#if destination.tripId !== null}
-              {t('admin.someday.planned')}
-              <a href={resolve('/admin/trips/[id]', {
-                id: String(destination.tripId),
-              })}>{destination.tripTitle}</a>
-            {:else}
-              {t('admin.someday.notPlanned')}
-            {/if}
+          {@const name = destination.name}
+          <!-- Edit and plan stay details, so they open without scripts. They share a name, so opening one shuts the other -->
+          <li style:--tools={3}>
+            <div class="head">
+              <p class="place">
+                <strong>{name}</strong>{#if destination.country}, {destination.country}<Flag country={destination.country} />{/if}
+              </p>
+              <VisibilityStamp visibility={destination.visibility} />
+            </div>
+            <p class="plan-state">
+              {#if destination.tripId !== null}
+                {t('admin.someday.planned')}
+                <a href={resolve('/admin/trips/[id]', {
+                  id: String(destination.tripId),
+                })}>{destination.tripTitle}</a>
+              {:else}
+                {t('admin.someday.notPlanned')}
+              {/if}
+            </p>
             {#if destination.note}
-              <br />{destination.note}
+              <p class="note">{destination.note}</p>
             {/if}
             {@render status(scope)}
             {@render status(planScope)}
-            <form method="POST" action="?/delete">
+
+            <form method="POST" action="?/delete" class="card-tool" onsubmit={event => confirmDelete(event, name)}>
               <input type="hidden" name="id" value={destination.id} />
-              <button type="submit">{t('admin.trips.delete')}</button>
+              <button type="submit" class="glyph-button danger" title={t('admin.someday.deletePlace', { name })} aria-label={t('admin.someday.deletePlace', { name })}>
+                <ToolGlyph tool="remove" />
+              </button>
             </form>
-            <details open={Boolean(failed(scope))}>
-              <summary>{t('admin.trips.edit')}</summary>
+            <details class="card-panel" name="place-{destination.id}" open={Boolean(failed(scope))}>
+              <summary class="glyph-button card-tool" style:--slot={2} title={t('admin.someday.editPlace', { name })} aria-label={t('admin.someday.editPlace', { name })}>
+                <ToolGlyph tool="edit" />
+              </summary>
               <form method="POST" action="?/update" class="form">
                 <input type="hidden" name="id" value={destination.id} />
                 {@render destinationFields(failed(scope) ?? destination, false)}
                 <button type="submit">{t('admin.trips.save')}</button>
               </form>
             </details>
-            <details open={Boolean(failed(planScope))}>
-              <summary>{t('admin.someday.plan')}</summary>
+            <details class="card-panel" name="place-{destination.id}" open={Boolean(failed(planScope))}>
+              <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.someday.planPlace', { name })} aria-label={t('admin.someday.planPlace', { name })}>
+                <ToolGlyph tool="plan" />
+              </summary>
               {@render planForms(destination.id, destination.tripId, failed(planScope) ?? {})}
             </details>
           </li>
@@ -234,13 +260,66 @@
 </main>
 
 <style lang="scss">
+  // Two short fields side by side, stacking when the column gets narrow
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: 0.75rem;
+  }
+
+  // A form on one line: its fields and its button, wrapping as it has to
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    align-items: end;
+
+    label {
+      display: grid;
+      gap: 0.25rem;
+    }
+
+    .grow {
+      flex: 1 1 12rem;
+    }
+  }
+
+  // ── The list ──
+
   .destinations {
     display: grid;
-    gap: 1.25rem;
+    gap: 0.75rem;
 
-    form {
-      margin-top: 0.5rem;
+    p {
+      margin: 0;
     }
+
+    h3 {
+      margin: 0.25rem 0 0.5rem;
+      font-size: 0.95rem;
+    }
+
+    .line + h3 {
+      margin-top: 1rem;
+    }
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.6rem;
+    align-items: center;
+  }
+
+  .plan-state {
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+  }
+
+  .destinations .note {
+    margin-top: 0.2rem;
+    color: var(--sepia);
+    font-style: italic;
   }
 
   .suggested {

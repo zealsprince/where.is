@@ -2,6 +2,7 @@
   import type { PageProps } from './$types'
   import Flag from '#lib/components/Flag.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data, form }: PageProps = $props()
@@ -11,6 +12,12 @@
   const failed = (scope: string) => form?.scope === scope && form.error
     ? form
     : null
+
+  function confirmed(event: SubmitEvent, question: string) {
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard it
+    if (!confirm(question))
+      event.preventDefault()
+  }
 </script>
 
 <svelte:head>
@@ -66,7 +73,7 @@
       <ul class="ledger">
         {#each data.homes as home (home.id)}
           {@const scope = `home-${home.id}`}
-          <li>
+          <li style:--tools={2}>
             <strong>{home.name}</strong>{#if home.country}, {home.country}<Flag country={home.country} />{/if}
             {#if home.id === data.currentId}
               <Stamp size="small" tone="ink" tilt={-2}>{t('admin.homes.current')}</Stamp>
@@ -75,12 +82,16 @@
               date: formatDate(home.since),
             })}</time>
             {@render status(scope)}
-            <form method="POST" action="?/delete">
+            <form method="POST" action="?/delete" class="card-tool" onsubmit={event => confirmed(event, t('admin.homes.confirmDelete', { name: home.name }))}>
               <input type="hidden" name="id" value={home.id} />
-              <button type="submit">{t('admin.trips.delete')}</button>
+              <button type="submit" class="glyph-button danger" title={t('admin.homes.deleteHome', { name: home.name })} aria-label={t('admin.homes.deleteHome', { name: home.name })}>
+                <ToolGlyph tool="remove" />
+              </button>
             </form>
-            <details open={Boolean(failed(scope))}>
-              <summary>{t('admin.trips.edit')}</summary>
+            <details class="card-panel" open={Boolean(failed(scope))}>
+              <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.homes.editHome', { name: home.name })} aria-label={t('admin.homes.editHome', { name: home.name })}>
+                <ToolGlyph tool="edit" />
+              </summary>
               <form method="POST" action="?/update" class="form">
                 <input type="hidden" name="id" value={home.id} />
                 {@render homeFields(failed(scope) ?? home, false)}
@@ -104,9 +115,3 @@
     </form>
   </section>
 </main>
-
-<style lang="scss">
-  .ledger form {
-    margin-top: 0.5rem;
-  }
-</style>

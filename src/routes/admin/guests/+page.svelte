@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data, form }: PageProps = $props()
@@ -28,7 +29,7 @@
       {#each data.guests as guest (guest.id)}
         {@const scope = `guest-${guest.id}`}
         {@const who = guest.name ?? guest.email}
-        <li>
+        <li style:--tools={2}>
           <strong>{who}</strong>{#if guest.name}, {guest.email}{/if}
           <br />{t('admin.guests.joined', {
             date: formatDate(guest.createdAt),
@@ -65,18 +66,25 @@
             {/if}
           {/if}
 
-          <form method="POST" action="?/rename" class="rename">
+          <form method="POST" action="?/remove" class="card-tool" onsubmit={event => confirmRemove(event, who)}>
             <input type="hidden" name="id" value={guest.id} />
-            <label>
-              {t('admin.guests.name')}
-              <input name="name" value={guest.name ?? ''} />
-            </label>
-            <button type="submit">{t('admin.trips.save')}</button>
+            <button type="submit" class="glyph-button danger" title={t('admin.guests.removeGuest', { who })} aria-label={t('admin.guests.removeGuest', { who })}>
+              <ToolGlyph tool="remove" />
+            </button>
           </form>
-          <form method="POST" action="?/remove" onsubmit={event => confirmRemove(event, who)}>
-            <input type="hidden" name="id" value={guest.id} />
-            <button type="submit">{t('admin.guests.remove')}</button>
-          </form>
+          <details class="card-panel" open={form?.scope === scope && Boolean(form.error)}>
+            <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.guests.renameGuest', { who })} aria-label={t('admin.guests.renameGuest', { who })}>
+              <ToolGlyph tool="edit" />
+            </summary>
+            <form method="POST" action="?/rename" class="rename">
+              <input type="hidden" name="id" value={guest.id} />
+              <label>
+                {t('admin.guests.name')}
+                <input name="name" value={guest.name ?? ''} />
+              </label>
+              <button type="submit">{t('admin.trips.save')}</button>
+            </form>
+          </details>
         </li>
       {/each}
     </ul>
@@ -88,11 +96,7 @@
 <style lang="scss">
   .guests {
     display: grid;
-    gap: 1.25rem;
-
-    form {
-      margin-top: 0.5rem;
-    }
+    gap: 0.75rem;
   }
 
   .rename {

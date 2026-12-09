@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Tool = 'edit' | 'up' | 'down' | 'route' | 'add' | 'straight' | 'remove'
+  export type Tool = 'edit' | 'up' | 'down' | 'route' | 'add' | 'straight' | 'remove' | 'plan'
 </script>
 
 <script lang="ts">
@@ -31,6 +31,9 @@
     <path d="M4.2 11.8 11.8 4.2" />
   {:else if tool === 'remove'}
     <path d="M4 4l8 8M12 4l-8 8" />
+  {:else if tool === 'plan'}
+    <rect x="2.5" y="3.5" width="11" height="10" rx="1" />
+    <path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" />
   {/if}
 </svg>
 

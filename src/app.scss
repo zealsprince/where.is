@@ -258,6 +258,55 @@ button {
   }
 }
 
+// One that takes something away inks red under the pointer, so it never looks like the others at the last moment
+.glyph-button.danger:hover:not(:disabled) {
+  border-color: var(--stamp);
+  background: var(--stamp);
+  color: var(--paper-light);
+}
+
+// A card's tools in a row along its top right corner: small glyph buttons, each a delete form or the summary of a
+// details whose panel opens across the full card underneath. The card says how many with --tools and each tool its
+// place from the right with --slot, so the text keeps clear of them
+.ledger > li:has(> .card-tool) {
+  position: relative;
+  padding-right: calc(1rem + var(--tools, 1) * 2rem);
+}
+
+.card-tool {
+  position: absolute;
+  top: 0.7rem;
+  right: calc(0.8rem + var(--slot, 0) * 2rem);
+  margin: 0;
+}
+
+// Twice the class, to outrank the ledger's own margin on a details. Shut, the panel takes no room at all
+details.card-panel.card-panel {
+  margin: 0;
+
+  > summary {
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+  }
+
+  &[open] {
+    margin: 0.75rem calc(-1 * var(--tools, 1) * 2rem) 0 0;
+    padding-top: 0.75rem;
+    border-top: 1px dashed var(--line);
+
+    > summary {
+      border-style: solid;
+      border-color: var(--ink);
+      background: var(--ink);
+      color: var(--paper);
+    }
+  }
+}
+
 input:not([type='checkbox'], [type='radio'], [type='file']),
 select,
 textarea {

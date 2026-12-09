@@ -2,6 +2,7 @@
   import type { PageProps } from './$types'
   import { onMount } from 'svelte'
   import Stamp from '#lib/components/Stamp.svelte'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { LOCALES } from '#lib/i18n/index.ts'
 
@@ -18,6 +19,12 @@
 
   // My note first, then the address it went to. One of the two is usually all there is
   const who = (invite: Invite) => invite.note ?? invite.email ?? t('admin.invites.noNote')
+
+  function confirmed(event: SubmitEvent, question: string) {
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard it
+    if (!confirm(question))
+      event.preventDefault()
+  }
 
   function status(invite: Invite) {
     if (invite.usedAt) {
@@ -131,9 +138,17 @@
             <p class="muted">{status(invite)}, {t('admin.invites.created', {
               date: formatDate(invite.createdAt),
             })}</p>
-            <form method="POST" action="?/revoke">
+            <form method="POST" action="?/revoke" class="card-tool" onsubmit={event => confirmed(event, t('admin.invites.confirmRevoke', {
+              who: who(invite),
+            }))}>
               <input type="hidden" name="id" value={invite.id} />
-              <button type="submit">{t('admin.invites.revoke')}</button>
+              <button type="submit" class="glyph-button danger" title={t('admin.invites.revokeInvite', {
+                who: who(invite),
+              })} aria-label={t('admin.invites.revokeInvite', {
+                who: who(invite),
+              })}>
+                <ToolGlyph tool="remove" />
+              </button>
             </form>
           </li>
         {/each}
@@ -186,15 +201,6 @@
   .ledger {
     p {
       margin: 0;
-    }
-
-    form {
-      margin-top: 0.6rem;
-    }
-
-    button {
-      padding: 0.3rem 0.75rem;
-      font-size: 0.85rem;
     }
   }
 

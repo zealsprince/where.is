@@ -145,6 +145,11 @@
     font-size: 0.8rem;
   }
 
+  // A flag carries a gap on its left for when it follows a country's name. Here it stands first, or alone in the chip
+  .filters :global(.flag) {
+    margin-left: 0;
+  }
+
   .filter {
     position: relative;
 

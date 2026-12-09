@@ -6,6 +6,7 @@
   import { resolve } from '$app/paths'
   import Flag from '#lib/components/Flag.svelte'
   import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
   import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
@@ -116,12 +117,18 @@
 <!-- The quiet buttons on a row: open its form, and move it among its neighbours when it has any -->
 {#snippet tools(scope: string, move: string, id: number, index: number, count: number)}
   <span class="tools">
-    <button type="button" class="chip" aria-expanded={editing === scope} onclick={() => toggle(scope)}>{t('admin.trips.edit')}</button>
+    <button type="button" class="glyph-button" aria-expanded={editing === scope} title={t('admin.trips.edit')} aria-label={t('admin.trips.edit')} onclick={() => toggle(scope)}>
+      <ToolGlyph tool="edit" />
+    </button>
     {#if count > 1}
       <form method="POST" action={move} use:enhance>
         <input type="hidden" name="id" value={id} />
-        <button type="submit" class="chip" name="direction" value="up" disabled={index === 0}>{t('admin.trips.up')}</button>
-        <button type="submit" class="chip" name="direction" value="down" disabled={index === count - 1}>{t('admin.trips.down')}</button>
+        <button type="submit" class="glyph-button" name="direction" value="up" disabled={index === 0} title={t('admin.trips.up')} aria-label={t('admin.trips.up')}>
+          <ToolGlyph tool="up" />
+        </button>
+        <button type="submit" class="glyph-button" name="direction" value="down" disabled={index === count - 1} title={t('admin.trips.down')} aria-label={t('admin.trips.down')}>
+          <ToolGlyph tool="down" />
+        </button>
       </form>
     {/if}
   </span>
@@ -926,10 +933,12 @@
     letter-spacing: 0;
     white-space: nowrap;
 
+    // Inked like an open glyph button. A pale fill here vanished under the pointer, where the text turns to paper
     &[aria-expanded='true'] {
       border-style: solid;
-      border-color: var(--ink-soft);
-      background: var(--paper-light);
+      border-color: var(--ink);
+      background: var(--ink);
+      color: var(--paper);
     }
   }
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data, form }: PageProps = $props()
@@ -16,6 +17,12 @@
           date: formatDate(key.lastUsedAt),
         })
       : t('admin.keys.neverUsed')
+  }
+
+  function confirmed(event: SubmitEvent, question: string) {
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard it
+    if (!confirm(question))
+      event.preventDefault()
   }
 </script>
 
@@ -51,9 +58,11 @@
             date: formatDate(key.createdAt),
           })}. {status(key)}
           {#if !key.revokedAt}
-            <form method="POST" action="?/revoke" class="inline">
+            <form method="POST" action="?/revoke" class="card-tool" onsubmit={event => confirmed(event, t('admin.keys.confirmRevoke', { name: key.name }))}>
               <input type="hidden" name="id" value={key.id} />
-              <button type="submit">{t('admin.keys.revoke')}</button>
+              <button type="submit" class="glyph-button danger" title={t('admin.keys.revokeKey', { name: key.name })} aria-label={t('admin.keys.revokeKey', { name: key.name })}>
+                <ToolGlyph tool="remove" />
+              </button>
             </form>
           {/if}
         </li>
