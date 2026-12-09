@@ -22,29 +22,29 @@ import { deleteJournalEntry, deleteStop, moveStop, updateJournalEntry } from '#l
 import { tripVisibleTo } from '#lib/server/visibility.ts'
 import { parseLadder } from '#lib/stations.ts'
 
-function visibleTrip(slug: string, user: User | null, locale: Locale) {
-  const trip = db.select().from(trips).where(and(eq(trips.slug, slug), tripVisibleTo(user))).get()
+async function visibleTrip(slug: string, user: User | null, locale: Locale) {
+  const [trip] = await db.select().from(trips).where(and(eq(trips.slug, slug), tripVisibleTo(user)))
   if (!trip)
     error(404, createT(locale)('errors.tripNotFound'))
   return trip
 }
 
-function followFor(user: User | null, tripId: number) {
+async function followFor(user: User | null, tripId: number) {
   if (!user)
     return 'anonymous'
   if (user.role === 'owner')
     return 'owner'
-  if (followsEverything(db, user.id))
+  if (await followsEverything(db, user.id))
     return 'everything'
-  return isFollowing(db, user.id, tripId)
+  return await isFollowing(db, user.id, tripId)
     ? 'following'
     : 'none'
 }
 
-export const load: PageServerLoad = ({ params, locals }) => {
-  const trip = visibleTrip(params.slug, locals.user, locals.locale)
+export const load: PageServerLoad = async ({ params, locals }) => {
+  const trip = await visibleTrip(params.slug, locals.user, locals.locale)
 
-  const entries = db.select({
+  const entries = await db.select({
     id: journalEntries.id,
     date: journalEntries.date,
     title: journalEntries.title,
@@ -54,11 +54,10 @@ export const load: PageServerLoad = ({ params, locals }) => {
     .from(journalEntries)
     .where(eq(journalEntries.tripId, trip.id))
     .orderBy(asc(journalEntries.date), asc(journalEntries.id))
-    .all()
 
   const owner = locals.user?.role === 'owner'
-  const legs = legsOf(db, [trip.id])
-  const itinerary = db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position)).all()
+  const legs = await legsOf(db, [trip.id])
+  const itinerary = await db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position))
   const now = new Date()
   const day = today(now)
   const phase = tripPhase(trip, day, itinerary)
@@ -71,7 +70,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
     hereId: phase === 'now'
       ? currentStop(itinerary, day)?.id ?? null
       : null,
-    dayTrips: dayTripsForTrip(db, trip.id),
+    dayTrips: await dayTripsForTrip(db, trip.id),
     // The Markdown itself only goes to me, for editing in place
     entries: entries.map(({ body, ...entry }) => ({
       ...entry,
@@ -81,9 +80,9 @@ export const load: PageServerLoad = ({ params, locals }) => {
         : null,
     })),
     owner,
-    photos: photosForTrip(db, trip.id, locals.user),
+    photos: await photosForTrip(db, trip.id, locals.user),
     now: now.toISOString(),
-    follow: followFor(locals.user, trip.id),
+    follow: await followFor(locals.user, trip.id),
     legs: legs
       .filter(leg => locals.user || leg.segment === 'arrive')
       .map(drawableLeg),
@@ -93,25 +92,25 @@ export const load: PageServerLoad = ({ params, locals }) => {
       : [],
     // Where the way out starts and the way home ends when I haven't said otherwise
     homeEnds: owner
-      ? homeEnds(trip)
+      ? await homeEnds(trip)
       : null,
     // Where it left from and came back to, for the dashed legs. Home only ever goes to signed-in readers
     home: locals.user
-      ? tripHome(trip, day)
+      ? await tripHome(trip, day)
       : null,
   }
 }
 
-function homeEnds(trip: { startDate: string, endDate: string | null }) {
-  const moves = listHomes(db)
+async function homeEnds(trip: { startDate: string, endDate: string | null }) {
+  const moves = await listHomes(db)
   return {
     from: namedHome(moves, trip.startDate),
     to: namedHome(moves, trip.endDate ?? trip.startDate),
   }
 }
 
-function tripHome(trip: { id: number, startDate: string, endDate: string | null, mode: Trip['mode'] }, day: string) {
-  const moves = listHomes(db)
+async function tripHome(trip: { id: number, startDate: string, endDate: string | null, mode: Trip['mode'] }, day: string) {
+  const moves = await listHomes(db)
   return {
     tripId: trip.id,
     from: placedHome(moves, trip.startDate),
@@ -123,14 +122,14 @@ function tripHome(trip: { id: number, startDate: string, endDate: string | null,
 }
 
 // Editing on the page is mine alone. Anyone else gets a 403, whatever they post
-function ownedTrip(params: { slug: string }, locals: App.Locals) {
+async function ownedTrip(params: { slug: string }, locals: App.Locals) {
   if (locals.user?.role !== 'owner')
     error(403, createT(locals.locale)('errors.forbidden'))
   return visibleTrip(params.slug, locals.user, locals.locale)
 }
 
-function ownEntry(tripId: number, id: number) {
-  return db.select().from(journalEntries).where(and(eq(journalEntries.id, id), eq(journalEntries.tripId, tripId))).get()
+async function ownEntry(tripId: number, id: number) {
+  return (await db.select().from(journalEntries).where(and(eq(journalEntries.id, id), eq(journalEntries.tripId, tripId))))[0]
 }
 
 const TRIP_EDITS = [
@@ -153,7 +152,7 @@ function pickedPhotos(form: FormData) {
 export const actions: Actions = {
   // A save replaces every field, so what the page doesn't edit goes back as it is
   saveTrip: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const values = fields(await request.formData(), TRIP_EDITS)
     const saved = await attempt(locals.locale, 'trip', values, () => updateTripCommand(db, trip.id, {
       ...values,
@@ -165,7 +164,7 @@ export const actions: Actions = {
     return { scope: 'trip', saved: true }
   },
   addEntry: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const form = await request.formData()
     const values = fields(form, ENTRY_EDITS)
     const added = await attempt(locals.locale, 'newEntry', values, () => addJournalEntryCommand(db, trip.id, values))
@@ -174,13 +173,13 @@ export const actions: Actions = {
 
     const picked = pickedPhotos(form)
     if (picked)
-      assignEntryPhotos(db, trip.id, added.result.id, picked)
+      await assignEntryPhotos(db, trip.id, added.result.id, picked)
     return { scope: 'newEntry', saved: true }
   },
   updateEntry: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const form = await request.formData()
-    const entry = ownEntry(trip.id, Number(form.get('id')))
+    const entry = await ownEntry(trip.id, Number(form.get('id')))
     const scope = `entry-${form.get('id')}`
     if (!entry) {
       return fail(404, {
@@ -196,18 +195,18 @@ export const actions: Actions = {
 
     const picked = pickedPhotos(form)
     if (picked)
-      assignEntryPhotos(db, trip.id, entry.id, picked)
+      await assignEntryPhotos(db, trip.id, entry.id, picked)
     return { scope, saved: true }
   },
   deleteEntry: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const form = await request.formData()
-    const entry = ownEntry(trip.id, Number(form.get('id')))
+    const entry = await ownEntry(trip.id, Number(form.get('id')))
     if (entry)
-      deleteJournalEntry(db, entry.id)
+      await deleteJournalEntry(db, entry.id)
   },
   addStop: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const values = fields(await request.formData(), STOP_FIELDS)
     const added = await attempt(locals.locale, 'newStop', values, () => addStopCommand(db, trip.id, values))
     if (!added.ok)
@@ -215,11 +214,11 @@ export const actions: Actions = {
     return { scope: 'newStop', saved: true, geocodeFailed: added.result.geocodeFailed }
   },
   updateStop: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
     const scope = `stop-${form.get('id')}`
-    if (!stopInTrip(db, id, trip.id)) {
+    if (!await stopInTrip(db, id, trip.id)) {
       return fail(404, {
         scope,
         error: createT(locals.locale)('errors.stopNotFound'),
@@ -233,23 +232,23 @@ export const actions: Actions = {
     return { scope, saved: true, geocodeFailed: updated.result.geocodeFailed }
   },
   moveStop: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
     const direction = form.get('direction')
-    if (stopInTrip(db, id, trip.id) && (direction === 'up' || direction === 'down'))
-      moveStop(db, id, direction)
+    if (await stopInTrip(db, id, trip.id) && (direction === 'up' || direction === 'down'))
+      await moveStop(db, id, direction)
   },
   deleteStop: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
-    if (stopInTrip(db, id, trip.id))
-      deleteStop(db, id)
+    if (await stopInTrip(db, id, trip.id))
+      await deleteStop(db, id)
   },
   // A stretch of travel as the route ladder left it, the places in order and a leg between each pair
   setStretch: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const form = await request.formData()
     const scope = `stretch-${form.get('stretch')}`
     const ladder = parseLadder(form.get('ladder'))
@@ -271,11 +270,11 @@ export const actions: Actions = {
   },
   // Only who can see the photo changes. updatePhoto sets every field, so the caption, stop and entry go back as they were
   photoVisibility: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
     const scope = `photo-${form.get('id')}`
-    const photo = db.select().from(photos).where(and(eq(photos.id, id), eq(photos.tripId, trip.id))).get()
+    const [photo] = await db.select().from(photos).where(and(eq(photos.id, id), eq(photos.tripId, trip.id)))
     if (!photo) {
       return fail(404, {
         scope,
@@ -296,11 +295,11 @@ export const actions: Actions = {
   },
   // Everything written on the back of a print in the viewer at once: caption, stop, entry and who sees it
   updatePhoto: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
     const scope = `photo-${form.get('id')}`
-    if (!photoInTrip(db, id, trip.id)) {
+    if (!await photoInTrip(db, id, trip.id)) {
       return fail(404, {
         scope,
         error: createT(locals.locale)('errors.photoNotFound'),
@@ -315,7 +314,7 @@ export const actions: Actions = {
   },
   // Photos dropped straight onto the page, onto a stop and an entry when the form says which
   addPhotos: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const t = createT(locals.locale)
     const form = await request.formData()
     const files = form.getAll('photos').filter((file): file is File => file instanceof File && file.size > 0)
@@ -341,10 +340,10 @@ export const actions: Actions = {
     }
   },
   deletePhoto: async ({ request, params, locals }) => {
-    const trip = ownedTrip(params, locals)
+    const trip = await ownedTrip(params, locals)
     const form = await request.formData()
     const id = Number(form.get('id'))
-    if (!photoInTrip(db, id, trip.id) || !await deletePhoto(db, storage, id)) {
+    if (!await photoInTrip(db, id, trip.id) || !await deletePhoto(db, storage, id)) {
       return fail(404, {
         scope: `photo-${form.get('id')}`,
         error: createT(locals.locale)('errors.photoNotFound'),
@@ -352,15 +351,15 @@ export const actions: Actions = {
     }
     return { scope: `photo-${form.get('id')}`, deleted: true }
   },
-  follow: ({ params, locals }) => {
+  follow: async ({ params, locals }) => {
     const user = signedIn(locals)
-    const trip = visibleTrip(params.slug, user, locals.locale)
+    const trip = await visibleTrip(params.slug, user, locals.locale)
     if (user.role !== 'owner')
-      follow(db, user.id, trip.id)
+      await follow(db, user.id, trip.id)
   },
-  unfollow: ({ params, locals }) => {
+  unfollow: async ({ params, locals }) => {
     const user = signedIn(locals)
-    const trip = visibleTrip(params.slug, user, locals.locale)
-    unfollow(db, user.id, trip.id)
+    const trip = await visibleTrip(params.slug, user, locals.locale)
+    await unfollow(db, user.id, trip.id)
   },
 }

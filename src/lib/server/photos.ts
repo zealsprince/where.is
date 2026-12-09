@@ -230,11 +230,11 @@ export async function processImage(buffer: Buffer) {
   }
 }
 
-function photoValues(db: Db, tripId: number, input: PhotoInput) {
+async function photoValues(db: Db, tripId: number, input: PhotoInput) {
   return {
     caption: input.caption?.trim() || null,
-    stopId: tripStopId(db, tripId, input.stopId),
-    entryId: tripEntryId(db, tripId, input.entryId),
+    stopId: await tripStopId(db, tripId, input.stopId),
+    entryId: await tripEntryId(db, tripId, input.entryId),
     visibility: choice(input.visibility, PHOTO_VISIBILITIES, 'errors.invalidVisibility'),
   }
 }
@@ -245,14 +245,14 @@ export async function addPhoto(db: Db, storage: Storage, tripId: number, file: P
   if (file.buffer.length > MAX_PHOTO_BYTES)
     throw new ValidationError('errors.photoTooLarge')
 
-  const values = photoValues(db, tripId, input)
+  const values = await photoValues(db, tripId, input)
   const image = await processImage(file.buffer)
 
-  const photo = db.transaction((tx) => {
-    const { last } = tx.select({
+  const photo = await db.transaction(async (tx) => {
+    const { last } = (await tx.select({
       last: max(photos.position),
-    }).from(photos).where(eq(photos.tripId, tripId)).get() ?? {}
-    return tx.insert(photos).values({
+    }).from(photos).where(eq(photos.tripId, tripId)))[0] ?? {}
+    const [row] = await tx.insert(photos).values({
       ...values,
       tripId,
       position: (last ?? 0) + 1,
@@ -261,7 +261,8 @@ export async function addPhoto(db: Db, storage: Storage, tripId: number, file: P
       takenAt: image.takenAt,
       exif: image.exif,
       hdr: image.hdr,
-    }).returning().get()
+    }).returning()
+    return row
   })
 
   try {
@@ -269,12 +270,12 @@ export async function addPhoto(db: Db, storage: Storage, tripId: number, file: P
     await storage.put(photoKey(photo, 'thumb'), image.thumb, photoType(photo, 'thumb'))
   }
   catch {
-    db.delete(photos).where(eq(photos.id, photo.id)).run()
+    await db.delete(photos).where(eq(photos.id, photo.id))
     await storage.delete(VARIANTS.map(variant => photoKey(photo, variant))).catch(() => {})
     throw new ValidationError('errors.photoFailed')
   }
 
-  touch(db, tripId)
+  await touch(db, tripId)
   return photo
 }
 
@@ -287,7 +288,7 @@ export async function replacePhoto(db: Db, storage: Storage, id: number, file: P
   if (file.buffer.length > MAX_PHOTO_BYTES)
     throw new ValidationError('errors.photoTooLarge')
 
-  const old = db.select().from(photos).where(eq(photos.id, id)).get()
+  const [old] = await db.select().from(photos).where(eq(photos.id, id))
   if (!old)
     return undefined
 
@@ -301,7 +302,7 @@ export async function replacePhoto(db: Db, storage: Storage, id: number, file: P
     throw new ValidationError('errors.photoFailed')
   }
 
-  const photo = db.update(photos)
+  const [photo] = await db.update(photos)
     .set({
       width: image.width,
       height: image.height,
@@ -314,7 +315,6 @@ export async function replacePhoto(db: Db, storage: Storage, id: number, file: P
     })
     .where(eq(photos.id, id))
     .returning()
-    .get()
 
   // The large image moved to the other format's key, so the old one would only sit there
   if (old.hdr !== image.hdr) {
@@ -323,59 +323,58 @@ export async function replacePhoto(db: Db, storage: Storage, id: number, file: P
     ]).catch(() => {})
   }
 
-  touch(db, old.tripId)
+  await touch(db, old.tripId)
   return photo
 }
 
 // A batch lands in the order the files came in, and a phone doesn't hand them over in the order they were shot.
 // The new photos trade places among themselves by capture time, and one without a time keeps the place it got
-export function orderByTakenAt(db: Db, added: Pick<Photo, 'id' | 'position' | 'takenAt'>[]) {
+export async function orderByTakenAt(db: Db, added: Pick<Photo, 'id' | 'position' | 'takenAt'>[]) {
   const dated = added.filter(photo => photo.takenAt !== null)
   const slots = dated.map(photo => photo.position).toSorted((a, b) => a - b)
   const chronological = dated.toSorted((a, b) => a.takenAt!.localeCompare(b.takenAt!) || a.position - b.position)
 
-  db.transaction((tx) => {
+  await db.transaction(async (tx) => {
     for (const [index, photo] of chronological.entries()) {
       if (photo.position !== slots[index])
-        tx.update(photos).set({ position: slots[index] }).where(eq(photos.id, photo.id)).run()
+        await tx.update(photos).set({ position: slots[index] }).where(eq(photos.id, photo.id))
     }
   })
 }
 
-export function updatePhoto(db: Db, id: number, input: PhotoInput): Photo | undefined {
-  const existing = db.select({ tripId: photos.tripId }).from(photos).where(eq(photos.id, id)).get()
+export async function updatePhoto(db: Db, id: number, input: PhotoInput): Promise<Photo | undefined> {
+  const [existing] = await db.select({ tripId: photos.tripId }).from(photos).where(eq(photos.id, id))
   if (!existing)
     return undefined
-  const photo = db.update(photos)
-    .set(photoValues(db, existing.tripId, input))
+  const [photo] = await db.update(photos)
+    .set(await photoValues(db, existing.tripId, input))
     .where(eq(photos.id, id))
     .returning()
-    .get()
-  touch(db, existing.tripId)
+  await touch(db, existing.tripId)
   return photo
 }
 
 export async function deletePhoto(db: Db, storage: Storage, id: number) {
-  const photo = db.delete(photos).where(eq(photos.id, id)).returning().get()
+  const [photo] = await db.delete(photos).where(eq(photos.id, id)).returning()
   if (!photo)
     return false
-  touch(db, photo.tripId)
+  await touch(db, photo.tripId)
   await storage.delete(VARIANTS.map(variant => photoKey(photo, variant)))
   return true
 }
 
 // The rows go with the trip through the cascade, the files have to be removed by hand
 export async function deleteTripPhotos(db: Db, storage: Storage, tripId: number) {
-  const rows = db.select({ id: photos.id, tripId: photos.tripId, hdr: photos.hdr }).from(photos).where(eq(photos.tripId, tripId)).all()
+  const rows = await db.select({ id: photos.id, tripId: photos.tripId, hdr: photos.hdr }).from(photos).where(eq(photos.tripId, tripId))
   await storage.delete(rows.flatMap(photo => VARIANTS.map(variant => photoKey(photo, variant))))
 }
 
-export function movePhoto(db: Db, id: number, direction: 'up' | 'down') {
-  return db.transaction((tx) => {
-    const photo = tx.select().from(photos).where(eq(photos.id, id)).get()
+export async function movePhoto(db: Db, id: number, direction: 'up' | 'down') {
+  return db.transaction(async (tx) => {
+    const [photo] = await tx.select().from(photos).where(eq(photos.id, id))
     if (!photo)
       return false
-    const neighbour = tx.select()
+    const [neighbour] = await tx.select()
       .from(photos)
       .where(and(
         eq(photos.tripId, photo.tripId),
@@ -387,23 +386,22 @@ export function movePhoto(db: Db, id: number, direction: 'up' | 'down') {
         ? desc(photos.position)
         : asc(photos.position))
       .limit(1)
-      .get()
     if (!neighbour)
       return false
-    tx.update(photos).set({ position: neighbour.position }).where(eq(photos.id, photo.id)).run()
-    tx.update(photos).set({ position: photo.position }).where(eq(photos.id, neighbour.id)).run()
-    touch(tx, photo.tripId)
+    await tx.update(photos).set({ position: neighbour.position }).where(eq(photos.id, photo.id))
+    await tx.update(photos).set({ position: photo.position }).where(eq(photos.id, neighbour.id))
+    await touch(tx, photo.tripId)
     return true
   })
 }
 
-export function photoInTrip(db: Db, id: number, tripId: number) {
-  return Boolean(db.select({ id: photos.id }).from(photos).where(and(eq(photos.id, id), eq(photos.tripId, tripId))).get())
+export async function photoInTrip(db: Db, id: number, tripId: number) {
+  return Boolean((await db.select({ id: photos.id }).from(photos).where(and(eq(photos.id, id), eq(photos.tripId, tripId))))[0])
 }
 
 // The viewer isn't optional, so no page can list a trip's photos without saying who is looking. Whether they may see
 // the trip at all is for the caller to have checked
-export function photosForTrip(db: Db, tripId: number, viewer: Viewer) {
+export async function photosForTrip(db: Db, tripId: number, viewer: Viewer) {
   return db.select({
     id: photos.id,
     stopId: photos.stopId,
@@ -421,22 +419,19 @@ export function photosForTrip(db: Db, tripId: number, viewer: Viewer) {
     .leftJoin(stops, eq(stops.id, photos.stopId))
     .where(and(eq(photos.tripId, tripId), photoVisibleTo(viewer)))
     .orderBy(asc(photos.position))
-    .all()
 }
 
 // Sets which of a trip's photos go with one entry: the given ones join it, any others it had go back to none
-export function assignEntryPhotos(db: Db, tripId: number, entryId: number, photoIds: readonly number[]) {
-  db.transaction((tx) => {
-    tx.update(photos)
+export async function assignEntryPhotos(db: Db, tripId: number, entryId: number, photoIds: readonly number[]) {
+  await db.transaction(async (tx) => {
+    await tx.update(photos)
       .set({ entryId: null })
       .where(and(eq(photos.tripId, tripId), eq(photos.entryId, entryId)))
-      .run()
     if (photoIds.length) {
-      tx.update(photos)
+      await tx.update(photos)
         .set({ entryId })
         .where(and(eq(photos.tripId, tripId), inArray(photos.id, [...photoIds])))
-        .run()
     }
-    touch(tx, tripId)
+    await touch(tx, tripId)
   })
 }

@@ -6,8 +6,8 @@ import { createTripCommand } from '#lib/server/commands.ts'
 import { db } from '#lib/server/db/index.ts'
 import { trips } from '#lib/server/db/schema.ts'
 
-export const GET: RequestHandler = () => {
-  return json(db.select({
+export const GET: RequestHandler = async () => {
+  return json(await db.select({
     id: trips.id,
     slug: trips.slug,
     title: trips.title,
@@ -17,13 +17,12 @@ export const GET: RequestHandler = () => {
     updatedAt: trips.updatedAt,
   })
     .from(trips)
-    .orderBy(desc(trips.startDate), desc(trips.id))
-    .all())
+    .orderBy(desc(trips.startDate), desc(trips.id)))
 }
 
 export const POST: RequestHandler = endpoint(async ({ request }) => {
   const body = await readBody(request)
-  return created(createTripCommand(db, pick(body, TRIP_FIELDS), {
+  return created(await createTripCommand(db, pick(body, TRIP_FIELDS), {
     notify: notify(body.notify),
   }))
 })

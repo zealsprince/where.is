@@ -30,15 +30,15 @@ const PREVIEW_WRITES = new Set([
   '/theme',
 ])
 
-export const init: ServerInit = () => {
-  runMigrations(db)
+export const init: ServerInit = async () => {
+  await runMigrations(db)
 
   // The demo trip is for local development only, production holds real trips
   if (dev)
-    seed(db)
+    await seed(db)
   // src/env.ts lets it through empty while building, never at boot
-  ensureOwner(db, OWNER_EMAIL!)
-  deleteExpiredSessions(db)
+  await ensureOwner(db, OWNER_EMAIL!)
+  await deleteExpiredSessions(db)
   if (!building && !process.env.VITEST && POSTCARDS)
     startTicker(db)
 }
@@ -48,7 +48,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   if (API_ROUTE.test(event.route.id ?? '')) {
     const key = event.request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1]
     const user = key
-      ? resolveApiKey(db, key)
+      ? await resolveApiKey(db, key)
       : null
     if (!user) {
       return json({ error: 'unauthorized' }, {
@@ -66,7 +66,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
   const token = event.cookies.get(SESSION_COOKIE)
   event.locals.user = token
-    ? getSessionUser(db, token)
+    ? await getSessionUser(db, token)
     : null
   if (token && !event.locals.user)
     clearSessionCookie(event.cookies)

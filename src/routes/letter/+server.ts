@@ -12,9 +12,9 @@ import { backTo } from '#lib/server/redirects.ts'
 export const POST: RequestHandler = async ({ request, cookies, locals, url }) => {
   const user = locals.user
   if (user && user.role !== 'owner' && !locals.viewingAs) {
-    db.update(users).set({
+    await db.update(users).set({
       letterReadAt: new Date().toISOString(),
-    }).where(eq(users.id, user.id)).run()
+    }).where(eq(users.id, user.id))
   }
 
   cookies.set(LETTER_COOKIE, '1', {

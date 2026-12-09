@@ -18,70 +18,69 @@ function matchesDestination(userId: number, destinationId: number) {
   return and(eq(subscriptions.userId, userId), eq(subscriptions.destinationId, destinationId))
 }
 
-export function isFollowing(db: Db, userId: number, tripId: number | null) {
-  return Boolean(db.select({ id: subscriptions.id }).from(subscriptions).where(matches(userId, tripId)).get())
+export async function isFollowing(db: Db, userId: number, tripId: number | null) {
+  return Boolean((await db.select({ id: subscriptions.id }).from(subscriptions).where(matches(userId, tripId)))[0])
 }
 
-export function follow(db: Db, userId: number, tripId: number | null) {
-  db.transaction((tx) => {
-    if (tx.select({ id: subscriptions.id }).from(subscriptions).where(matches(userId, tripId)).get())
+export async function follow(db: Db, userId: number, tripId: number | null) {
+  await db.transaction(async (tx) => {
+    if ((await tx.select({ id: subscriptions.id }).from(subscriptions).where(matches(userId, tripId)))[0])
       return
-    tx.insert(subscriptions).values({ userId, tripId }).run()
+    await tx.insert(subscriptions).values({ userId, tripId })
   })
 }
 
-export function unfollow(db: Db, userId: number, tripId: number | null) {
-  db.delete(subscriptions).where(matches(userId, tripId)).run()
+export async function unfollow(db: Db, userId: number, tripId: number | null) {
+  await db.delete(subscriptions).where(matches(userId, tripId))
 }
 
-export function followsEverything(db: Db, userId: number) {
+export async function followsEverything(db: Db, userId: number) {
   return isFollowing(db, userId, null)
 }
 
-export function isFollowingDestination(db: Db, userId: number, destinationId: number) {
-  return Boolean(db.select({ id: subscriptions.id }).from(subscriptions).where(matchesDestination(userId, destinationId)).get())
+export async function isFollowingDestination(db: Db, userId: number, destinationId: number) {
+  return Boolean((await db.select({ id: subscriptions.id }).from(subscriptions).where(matchesDestination(userId, destinationId)))[0])
 }
 
-export function followDestination(db: Pick<Db, 'insert'>, userId: number, destinationId: number) {
-  db.insert(subscriptions).values({ userId, destinationId }).onConflictDoNothing().run()
+export async function followDestination(db: Pick<Db, 'insert'>, userId: number, destinationId: number) {
+  await db.insert(subscriptions).values({ userId, destinationId }).onConflictDoNothing()
 }
 
-export function unfollowDestination(db: Db, userId: number, destinationId: number) {
-  db.delete(subscriptions).where(matchesDestination(userId, destinationId)).run()
+export async function unfollowDestination(db: Db, userId: number, destinationId: number) {
+  await db.delete(subscriptions).where(matchesDestination(userId, destinationId))
 }
 
-export function destinationFollowerIds(db: Pick<Db, 'select'>, destinationId: number) {
-  return db.select({ userId: subscriptions.userId })
+export async function destinationFollowerIds(db: Pick<Db, 'select'>, destinationId: number) {
+  return (await db.select({ userId: subscriptions.userId })
     .from(subscriptions)
-    .where(eq(subscriptions.destinationId, destinationId))
-    .all()
+    .where(eq(subscriptions.destinationId, destinationId)))
     .map(row => row.userId)
 }
 
 // Made the first time a postcard goes out to someone, then reused in every one after it
-export function unsubscribeToken(db: Db, userId: number) {
-  const existing = db.select({ token: users.unsubscribeToken }).from(users).where(eq(users.id, userId)).get()?.token
+export async function unsubscribeToken(db: Db, userId: number) {
+  const existing = (await db.select({ token: users.unsubscribeToken }).from(users).where(eq(users.id, userId)))[0]?.token
   if (existing)
     return existing
 
   const token = generateToken()
-  db.update(users).set({ unsubscribeToken: token }).where(eq(users.id, userId)).run()
+  await db.update(users).set({ unsubscribeToken: token }).where(eq(users.id, userId))
   return token
 }
 
-export function unsubscriber(db: Db, token: string) {
-  return db.select({ id: users.id }).from(users).where(eq(users.unsubscribeToken, token)).get()
+export async function unsubscriber(db: Db, token: string) {
+  return (await db.select({ id: users.id }).from(users).where(eq(users.unsubscribeToken, token)))[0]
 }
 
 // Every follow goes, trips and someday places alike, and so does whatever was still waiting to be sent
-export function unsubscribeAll(db: Db, token: string) {
-  return db.transaction((tx) => {
-    const user = tx.select({ id: users.id }).from(users).where(eq(users.unsubscribeToken, token)).get()
+export async function unsubscribeAll(db: Db, token: string) {
+  return db.transaction(async (tx) => {
+    const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.unsubscribeToken, token))
     if (!user)
       return false
 
-    tx.delete(subscriptions).where(eq(subscriptions.userId, user.id)).run()
-    tx.delete(notifications).where(and(eq(notifications.userId, user.id), isNull(notifications.sentAt))).run()
+    await tx.delete(subscriptions).where(eq(subscriptions.userId, user.id))
+    await tx.delete(notifications).where(and(eq(notifications.userId, user.id), isNull(notifications.sentAt)))
     return true
   })
 }

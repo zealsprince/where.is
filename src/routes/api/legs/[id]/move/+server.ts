@@ -5,8 +5,8 @@ import { db } from '#lib/server/db/index.ts'
 import { moveLeg } from '#lib/server/legs.ts'
 
 export const POST: RequestHandler = endpoint(async ({ params, request }) => {
-  const leg = legById(pathId(params.id))
+  const leg = await legById(pathId(params.id))
 
-  moveLeg(db, leg.id, direction(await readBody(request)))
-  return json(legById(leg.id))
+  await moveLeg(db, leg.id, direction(await readBody(request)))
+  return json(await legById(leg.id))
 })

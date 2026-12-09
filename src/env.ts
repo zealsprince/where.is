@@ -3,8 +3,19 @@ import { defineEnvVars } from '@sveltejs/kit/env'
 
 export const variables = defineEnvVars({
   DATABASE_PATH: {
-    description: 'Path to the SQLite database file',
+    description: 'Path to the SQLite database file, used while DATABASE_URL is unset',
     schema: value => value || './data/where.db',
+  },
+  DATABASE_URL: {
+    description: 'A postgres:// URL to keep the data in Postgres instead of the SQLite file',
+    schema: (value) => {
+      const url = value?.trim()
+      if (!url)
+        return undefined
+      if (!/^postgres(?:ql)?:\/\//.test(url))
+        throw new Error('DATABASE_URL has to be a postgres:// URL')
+      return url
+    },
   },
   OWNER_EMAIL: {
     description: 'Email of the one owner account, created or promoted on boot',

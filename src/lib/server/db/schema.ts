@@ -1,330 +1,102 @@
-import type { PhotoExif } from '../../exif.ts'
-import { sql } from 'drizzle-orm'
-import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
-import { INK_NAMES, MODES, STAMP_SHAPES } from '../../look.ts'
-import { PHOTO_VISIBILITIES, VISIBILITIES } from '../../visibility.ts'
+/* eslint-disable import/no-mutable-exports -- the tables are rebound once, when the database opens */
+import type { PgTable } from 'drizzle-orm/pg-core'
+import { alias as pgAlias } from 'drizzle-orm/pg-core'
+import { alias as sqliteAlias } from 'drizzle-orm/sqlite-core'
+import * as pg from './schema.pg.ts'
+import * as sqlite from './schema.sqlite.ts'
 
-const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
+// The tables the rest of the app imports. They're typed as the Postgres ones, whose query builders only offer what
+// both backends can run, and point at whichever dialect the open database speaks. Nothing may read a table at module
+// load, before the database has opened: that would hold on to the placeholder, which throws
 
-export const trips = sqliteTable('trips', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  slug: text().notNull().unique(),
-  title: text().notNull(),
-  summary: text(),
-  startDate: text().notNull(),
-  endDate: text(),
-  visibility: text({
-    enum: VISIBILITIES,
-  }).notNull().default('guests'),
-  // Both null until I pick them, and tripLook fills the gap from the id
-  ink: text({ enum: INK_NAMES }),
-  stamp: text({ enum: STAMP_SHAPES }),
-  mode: text({ enum: MODES }),
-  createdAt: text().notNull().default(now),
-  updatedAt: text().notNull().default(now),
-})
+export type Dialect = 'sqlite' | 'pg'
 
-export const stops = sqliteTable('stops', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
-  position: integer().notNull(),
-  name: text().notNull(),
-  country: text(),
-  lat: real(),
-  lng: real(),
-  arriveOn: text(),
-  departOn: text(),
-  // The leg that got me here, when it went differently from the trip's mode
-  arrivedBy: text({ enum: MODES }),
-  // Somewhere the trip ran from rather than went to, like the week at my parents' around it. No number on the map
-  base: integer({ mode: 'boolean' }).notNull().default(false),
-  // A few hours somewhere on the way between two stays. A small pin with no number, and no card of its own
-  stopover: integer({ mode: 'boolean' }).notNull().default(false),
-  note: text(),
-}, table => [
-  index('stops_trip_position_idx').on(table.tripId, table.position),
-])
+type Tables = typeof pg
 
-// How I actually travelled, leg by leg, where a straight line won't do. Out is from home to the first stop, back is
-// from the last stop home, and arrive is the way into one stop. A stretch with legs is drawn as them instead
-export const legs = sqliteTable('legs', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
-  segment: text({
-    enum: ['out', 'arrive', 'back'],
-  }).notNull(),
-  // The stop an arrive leg leads into. Empty for out and back
-  stopId: integer().references(() => stops.id, { onDelete: 'cascade' }),
-  position: integer().notNull(),
-  fromName: text().notNull(),
-  fromLat: real().notNull(),
-  fromLng: real().notNull(),
-  toName: text().notNull(),
-  toLat: real().notNull(),
-  toLng: real().notNull(),
-  mode: text({ enum: MODES }),
-  date: text(),
-  // A flight number, a train, whatever names the leg
-  label: text(),
-  // Points I dragged the route through on the map, [lng, lat] each, in order from the start
-  via: text({ mode: 'json' }).$type<[number, number][]>(),
-  // The way along the roads from the start through the via points to the end, [lng, lat] each and simplified. Empty
-  // for anything that isn't routed, which then draws straight between its ends
-  path: text({ mode: 'json' }).$type<[number, number][]>(),
-  // The path is a track I recorded rather than one the routing service found, so nothing routes over it while the
-  // leg's ends stay put
-  recorded: integer({ mode: 'boolean' }).notNull().default(false),
-  // How far I climbed, in metres, when the track has heights
-  ascent: real(),
-  createdAt: text().notNull().default(now),
-}, table => [
-  index('legs_trip_segment_idx').on(table.tripId, table.segment, table.position),
-])
+let dialect: Dialect | undefined
 
-export const dayTrips = sqliteTable('day_trips', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  stopId: integer().notNull().references(() => stops.id, { onDelete: 'cascade' }),
-  position: integer().notNull(),
-  title: text().notNull(),
-  date: text(),
-  note: text(),
-  mode: text({ enum: MODES }),
-  // The loop out from the base through the pins and back along the roads or trails, [lng, lat] each and simplified.
-  // Empty when it isn't routed, which then draws straight from pin to pin
-  path: text({ mode: 'json' }).$type<[number, number][]>(),
-  createdAt: text().notNull().default(now),
-}, table => [
-  index('day_trips_stop_position_idx').on(table.stopId, table.position),
-])
+function unopened<T extends object>(name: string): T {
+  return new Proxy({} as T, {
+    get() {
+      throw new Error(`The ${name} table was used before the database opened`)
+    },
+  })
+}
 
-export const dayTripPins = sqliteTable('day_trip_pins', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  dayTripId: integer().notNull().references(() => dayTrips.id, { onDelete: 'cascade' }),
-  position: integer().notNull(),
-  name: text().notNull(),
-  lat: real().notNull(),
-  lng: real().notNull(),
-  note: text(),
-}, table => [
-  index('day_trip_pins_day_trip_position_idx').on(table.dayTripId, table.position),
-])
+export let trips = unopened<Tables['trips']>('trips')
+export let stops = unopened<Tables['stops']>('stops')
+export let legs = unopened<Tables['legs']>('legs')
+export let dayTrips = unopened<Tables['dayTrips']>('dayTrips')
+export let dayTripPins = unopened<Tables['dayTripPins']>('dayTripPins')
+export let journalEntries = unopened<Tables['journalEntries']>('journalEntries')
+export let photos = unopened<Tables['photos']>('photos')
+export let destinations = unopened<Tables['destinations']>('destinations')
+export let homes = unopened<Tables['homes']>('homes')
+export let users = unopened<Tables['users']>('users')
+export let sessions = unopened<Tables['sessions']>('sessions')
+export let loginTokens = unopened<Tables['loginTokens']>('loginTokens')
+export let invites = unopened<Tables['invites']>('invites')
+export let apiKeys = unopened<Tables['apiKeys']>('apiKeys')
+export let accessRequests = unopened<Tables['accessRequests']>('accessRequests')
+export let subscriptions = unopened<Tables['subscriptions']>('subscriptions')
+export let suggestions = unopened<Tables['suggestions']>('suggestions')
+export let notifications = unopened<Tables['notifications']>('notifications')
 
-export const journalEntries = sqliteTable('journal_entries', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
-  stopId: integer().references(() => stops.id, { onDelete: 'set null' }),
-  date: text().notNull(),
-  title: text(),
-  body: text().notNull(),
-  createdAt: text().notNull().default(now),
-  updatedAt: text().notNull().default(now),
-}, table => [
-  index('journal_entries_trip_date_idx').on(table.tripId, table.date),
-])
+// One process talks to one database, so a second dialect means two backends got opened by mistake
+export function useDialect(next: Dialect) {
+  if (dialect && dialect !== next)
+    throw new Error(`The ${dialect} database is already open, ${next} can't open beside it`)
 
-export const photos = sqliteTable('photos', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
-  stopId: integer().references(() => stops.id, { onDelete: 'set null' }),
-  // The journal entry it belongs with, shown on that entry's postcard
-  entryId: integer().references(() => journalEntries.id, { onDelete: 'set null' }),
-  position: integer().notNull(),
-  caption: text(),
-  width: integer().notNull(),
-  height: integer().notNull(),
-  takenAt: text(),
-  // Camera, settings, place and file, as the uploaded file had them
-  exif: text({ mode: 'json' }).$type<PhotoExif>(),
-  // Its large image is a JPEG carrying the photo's gain map, so a screen that can shows it in HDR. Otherwise WebP
-  hdr: integer({ mode: 'boolean' }).notNull().default(false),
-  // Who the photo is held back to, on top of what its trip allows. Null shows it to everyone who can see the trip
-  visibility: text({
-    enum: PHOTO_VISIBILITIES,
-  }),
-  createdAt: text().notNull().default(now),
-}, table => [
-  index('photos_trip_position_idx').on(table.tripId, table.position),
-])
+  dialect = next
+  const tables = (next === 'pg'
+    ? pg
+    : sqlite) as unknown as Tables
+  ;({
+    trips,
+    stops,
+    legs,
+    dayTrips,
+    dayTripPins,
+    journalEntries,
+    photos,
+    destinations,
+    homes,
+    users,
+    sessions,
+    loginTokens,
+    invites,
+    apiKeys,
+    accessRequests,
+    subscriptions,
+    suggestions,
+    notifications,
+  } = tables)
+}
 
-export const destinations = sqliteTable('destinations', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  name: text().notNull(),
-  country: text(),
-  lat: real(),
-  lng: real(),
-  note: text(),
-  visibility: text({
-    enum: VISIBILITIES,
-  }).notNull().default('public'),
-  // Set once I've planned a trip there
-  tripId: integer().references(() => trips.id, { onDelete: 'set null' }),
-  createdAt: text().notNull().default(now),
-  updatedAt: text().notNull().default(now),
-})
+export function alias<T extends PgTable, A extends string>(table: T, name: A) {
+  if (dialect === 'sqlite')
+    return sqliteAlias(table as never, name) as unknown as ReturnType<typeof pgAlias<T, A>>
 
-// Where I live, one row per move. The one with the latest since that isn't in the future is home
-export const homes = sqliteTable('homes', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  name: text().notNull(),
-  country: text(),
-  lat: real(),
-  lng: real(),
-  since: text().notNull(),
-  createdAt: text().notNull().default(now),
-}, table => [
-  index('homes_since_idx').on(table.since),
-])
+  return pgAlias(table, name)
+}
 
-export const users = sqliteTable('users', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  email: text().notNull().unique(),
-  name: text(),
-  role: text({
-    enum: ['owner', 'guest'],
-  }).notNull().default('guest'),
-  createdAt: text().notNull().default(now),
-  lastLoginAt: text(),
-  locale: text({
-    enum: ['en', 'de'],
-  }),
-  // Kept readable, unlike the other tokens: it goes into every postcard, and all it can do is stop them
-  unsubscribeToken: text(),
-  // When the owner last set the passport photo, null for none
-  portraitAt: text(),
-  // When a guest read the letter that says what this site is, so it doesn't open for them again
-  letterReadAt: text(),
-}, table => [
-  // An index and not a column constraint. SQLite can only add that by rebuilding the table, and dropping users cascades into everything that points at it
-  uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
-])
-
-export const sessions = sqliteTable('sessions', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  tokenHash: text().notNull().unique(),
-  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
-  createdAt: text().notNull().default(now),
-  expiresAt: text().notNull(),
-  lastSeenAt: text().notNull().default(now),
-})
-
-export const loginTokens = sqliteTable('login_tokens', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  tokenHash: text().notNull().unique(),
-  email: text().notNull(),
-  expiresAt: text().notNull(),
-  usedAt: text(),
-  createdAt: text().notNull().default(now),
-})
-
-export const invites = sqliteTable('invites', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  tokenHash: text().notNull().unique(),
-  note: text(),
-  // Set when I sent it to an address myself. The link then lets that address in without asking who's there
-  email: text(),
-  createdBy: integer().notNull().references(() => users.id),
-  createdAt: text().notNull().default(now),
-  expiresAt: text(),
-  usedAt: text(),
-  usedBy: integer().references(() => users.id),
-})
-
-export const apiKeys = sqliteTable('api_keys', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
-  name: text().notNull(),
-  tokenHash: text().notNull().unique(),
-  createdAt: text().notNull().default(now),
-  lastUsedAt: text(),
-  revokedAt: text(),
-})
-
-export const accessRequests = sqliteTable('access_requests', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  email: text().notNull(),
-  message: text(),
-  status: text({
-    enum: ['pending', 'approved', 'denied'],
-  }).notNull().default('pending'),
-  createdAt: text().notNull().default(now),
-  decidedAt: text(),
-}, table => [
-  uniqueIndex('access_requests_email_idx').on(table.email),
-])
-
-export const subscriptions = sqliteTable('subscriptions', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
-  // Null here and on destinationId follows every trip. SQLite lets more than one null through the unique index so the code keeps it to one
-  tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),
-  // Set on its own for a Someday place
-  destinationId: integer().references(() => destinations.id, { onDelete: 'cascade' }),
-  createdAt: text().notNull().default(now),
-}, table => [
-  uniqueIndex('subscriptions_user_trip_idx').on(table.userId, table.tripId),
-  uniqueIndex('subscriptions_user_destination_idx').on(table.userId, table.destinationId),
-])
-
-// A place a guest would like me to go. Mine to take up as a Someday place or to let pass
-export const suggestions = sqliteTable('suggestions', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
-  place: text().notNull(),
-  // They'd want to come along
-  together: integer({ mode: 'boolean' }).notNull().default(false),
-  status: text({
-    enum: ['pending', 'accepted', 'declined'],
-  }).notNull().default('pending'),
-  // The Someday place it became
-  destinationId: integer().references(() => destinations.id, { onDelete: 'set null' }),
-  createdAt: text().notNull().default(now),
-  decidedAt: text(),
-}, table => [
-  index('suggestions_user_idx').on(table.userId),
-])
-
-export const notifications = sqliteTable('notifications', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  userId: integer().notNull().references(() => users.id, { onDelete: 'cascade' }),
-  kind: text({
-    enum: [
-      'trip',
-      'journal',
-      'photos',
-      'destination',
-    ],
-  }).notNull(),
-  // A destination row carries the planned trip here, null while it has none, and the destination in refId
-  tripId: integer().references(() => trips.id, { onDelete: 'cascade' }),
-  refId: integer(),
-  count: integer().notNull().default(1),
-  createdAt: text().notNull().default(now),
-  sentAt: text(),
-  attempts: integer().notNull().default(0),
-  lastError: text(),
-  nextAttemptAt: text(),
-}, table => [
-  index('notifications_user_sent_idx').on(table.userId, table.sentAt),
-  index('notifications_sent_next_idx').on(table.sentAt, table.nextAttemptAt),
-])
-
-export type Trip = typeof trips.$inferSelect
-export type NewTrip = typeof trips.$inferInsert
-export type Stop = typeof stops.$inferSelect
-export type NewStop = typeof stops.$inferInsert
-export type Leg = typeof legs.$inferSelect
-export type DayTrip = typeof dayTrips.$inferSelect
-export type DayTripPin = typeof dayTripPins.$inferSelect
-export type JournalEntry = typeof journalEntries.$inferSelect
-export type NewJournalEntry = typeof journalEntries.$inferInsert
-export type Photo = typeof photos.$inferSelect
-export type Destination = typeof destinations.$inferSelect
-export type Home = typeof homes.$inferSelect
-export type User = typeof users.$inferSelect
-export type Session = typeof sessions.$inferSelect
-export type Invite = typeof invites.$inferSelect
-export type ApiKey = typeof apiKeys.$inferSelect
-export type AccessRequest = typeof accessRequests.$inferSelect
-export type Subscription = typeof subscriptions.$inferSelect
-export type Suggestion = typeof suggestions.$inferSelect
-export type Notification = typeof notifications.$inferSelect
+export type Trip = typeof pg.trips.$inferSelect
+export type NewTrip = typeof pg.trips.$inferInsert
+export type Stop = typeof pg.stops.$inferSelect
+export type NewStop = typeof pg.stops.$inferInsert
+export type Leg = typeof pg.legs.$inferSelect
+export type DayTrip = typeof pg.dayTrips.$inferSelect
+export type DayTripPin = typeof pg.dayTripPins.$inferSelect
+export type JournalEntry = typeof pg.journalEntries.$inferSelect
+export type NewJournalEntry = typeof pg.journalEntries.$inferInsert
+export type Photo = typeof pg.photos.$inferSelect
+export type Destination = typeof pg.destinations.$inferSelect
+export type Home = typeof pg.homes.$inferSelect
+export type User = typeof pg.users.$inferSelect
+export type Session = typeof pg.sessions.$inferSelect
+export type Invite = typeof pg.invites.$inferSelect
+export type ApiKey = typeof pg.apiKeys.$inferSelect
+export type AccessRequest = typeof pg.accessRequests.$inferSelect
+export type Subscription = typeof pg.subscriptions.$inferSelect
+export type Suggestion = typeof pg.suggestions.$inferSelect
+export type Notification = typeof pg.notifications.$inferSelect

@@ -5,8 +5,8 @@ import { db } from '#lib/server/db/index.ts'
 import { addLeg } from '#lib/server/legs.ts'
 
 export const POST: RequestHandler = endpoint(async ({ params, request }) => {
-  const trip = tripBySlug(params.slug)
+  const trip = await tripBySlug(params.slug)
   const input = pick(await readBody(request), LEG_FIELDS)
 
-  return created(await routeLeg(db, addLeg(db, trip.id, input)))
+  return created(await routeLeg(db, await addLeg(db, trip.id, input)))
 })

@@ -10,7 +10,7 @@ import { ValidationError } from '#lib/server/trips.ts'
 const t = createT('en')
 
 export const POST: RequestHandler = endpoint(async ({ params, request }) => {
-  const trip = tripBySlug(params.slug)
+  const trip = await tripBySlug(params.slug)
   const { form, body } = await readForm(request)
   const files = form.getAll('photos').filter((file): file is File => file instanceof File && file.size > 0)
   if (!files.length)

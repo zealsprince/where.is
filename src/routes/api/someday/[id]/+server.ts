@@ -6,7 +6,7 @@ import { db } from '#lib/server/db/index.ts'
 import { deleteDestination } from '#lib/server/destinations.ts'
 
 export const PATCH: RequestHandler = endpoint(async ({ params, request }) => {
-  const destination = destinationById(pathId(params.id))
+  const destination = await destinationById(pathId(params.id))
   const input = patch(destination, await readBody(request), DESTINATION_FIELDS)
 
   const updated = await updateDestinationCommand(db, destination.id, input)
@@ -16,8 +16,8 @@ export const PATCH: RequestHandler = endpoint(async ({ params, request }) => {
   })
 })
 
-export const DELETE: RequestHandler = endpoint(({ params }) => {
-  if (!deleteDestination(db, pathId(params.id)))
+export const DELETE: RequestHandler = endpoint(async ({ params }) => {
+  if (!await deleteDestination(db, pathId(params.id)))
     notFound()
 
   return noContent()

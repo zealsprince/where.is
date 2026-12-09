@@ -4,7 +4,7 @@ import { addStopCommand } from '#lib/server/commands.ts'
 import { db } from '#lib/server/db/index.ts'
 
 export const POST: RequestHandler = endpoint(async ({ params, request }) => {
-  const trip = tripBySlug(params.slug)
+  const trip = await tripBySlug(params.slug)
   const input = pick(await readBody(request), STOP_FIELDS)
 
   const { stop, geocodeFailed } = await addStopCommand(db, trip.id, input)

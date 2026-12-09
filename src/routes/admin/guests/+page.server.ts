@@ -3,16 +3,16 @@ import { listGuests, removeGuest, renameGuest } from '#lib/server/auth/guests.ts
 import { db } from '#lib/server/db/index.ts'
 import { notFound } from '#lib/server/form.ts'
 
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = async () => {
   return {
-    guests: listGuests(db),
+    guests: await listGuests(db),
   }
 }
 
 export const actions: Actions = {
   rename: async ({ request, locals }) => {
     const form = await request.formData()
-    const renamed = renameGuest(db, Number(form.get('id')), String(form.get('name') ?? ''))
+    const renamed = await renameGuest(db, Number(form.get('id')), String(form.get('name') ?? ''))
     if (!renamed)
       return notFound(locals.locale, `guest-${form.get('id')}`, 'errors.guestNotFound')
 
@@ -20,7 +20,7 @@ export const actions: Actions = {
   },
   remove: async ({ request, locals }) => {
     const form = await request.formData()
-    const removed = removeGuest(db, Number(form.get('id')))
+    const removed = await removeGuest(db, Number(form.get('id')))
     if (!removed)
       return notFound(locals.locale, `guest-${form.get('id')}`, 'errors.guestNotFound')
 

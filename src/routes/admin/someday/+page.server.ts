@@ -33,11 +33,11 @@ const PLAN_FIELDS = [
   'visibility',
 ] as const
 
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = async () => {
   return {
-    destinations: listDestinations(db),
-    suggestions: listSuggestions(db),
-    trips: db.select({ id: trips.id, title: trips.title }).from(trips).orderBy(desc(trips.startDate)).all(),
+    destinations: await listDestinations(db),
+    suggestions: await listSuggestions(db),
+    trips: await db.select({ id: trips.id, title: trips.title }).from(trips).orderBy(desc(trips.startDate)),
   }
 }
 
@@ -55,7 +55,7 @@ export const actions: Actions = {
     const scope = `suggestion-${id}`
 
     // Checked before the place is made, so one answered in another tab doesn't leave a stray place behind
-    if (findSuggestion(db, id)?.status !== 'pending')
+    if ((await findSuggestion(db, id))?.status !== 'pending')
       return noSuggestion(locals.locale, scope)
 
     const values = fields(form, ACCEPT_FIELDS)
@@ -63,12 +63,12 @@ export const actions: Actions = {
     if (!created.ok)
       return created.failure
 
-    acceptSuggestion(db, id, created.result.destination.id)
+    await acceptSuggestion(db, id, created.result.destination.id)
     return { scope: 'suggestions', accepted: true }
   },
   decline: async ({ request, locals }) => {
     const id = Number((await request.formData()).get('id'))
-    if (!declineSuggestion(db, id))
+    if (!await declineSuggestion(db, id))
       return noSuggestion(locals.locale, `suggestion-${id}`)
   },
   create: async ({ request, locals }) => {
@@ -93,7 +93,7 @@ export const actions: Actions = {
   },
   delete: async ({ request, locals }) => {
     const form = await request.formData()
-    if (!deleteDestination(db, Number(form.get('id'))))
+    if (!await deleteDestination(db, Number(form.get('id'))))
       return notFound(locals.locale, `destination-${form.get('id')}`, 'errors.destinationNotFound')
   },
   plan: async ({ request, locals }) => {

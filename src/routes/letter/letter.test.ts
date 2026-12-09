@@ -1,24 +1,19 @@
 import type { RequestEvent } from '@sveltejs/kit'
 import { eq } from 'drizzle-orm'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { db } from '#lib/server/db/index.ts'
-import { runMigrations } from '#lib/server/db/migrate.ts'
 import { users } from '#lib/server/db/schema.ts'
 import { POST } from './+server.ts'
 
+vi.mock('#lib/server/db/index.ts', async () => (await import('#lib/server/db/testing.ts')).testDbModule())
 vi.mock('$app/env/private', () => ({
-  DATABASE_PATH: ':memory:',
   ORIGIN: 'https://where.example',
 }))
 
 type Reader = typeof users.$inferSelect
 
-beforeAll(() => {
-  runMigrations(db)
-})
-
-function reader(email: string, role: 'owner' | 'guest') {
-  return db.insert(users).values({ email, role }).returning().get()
+async function reader(email: string, role: 'owner' | 'guest') {
+  return (await db.insert(users).values({ email, role }).returning())[0]
 }
 
 // What the letter's own fetch sends, with the cookies it sets caught
@@ -39,7 +34,7 @@ function read(user: Reader | null, viewingAs: string | null = null) {
   }
 }
 
-const readAt = (id: number) => db.select({ at: users.letterReadAt }).from(users).where(eq(users.id, id)).get()?.at
+const readAt = async (id: number) => (await db.select({ at: users.letterReadAt }).from(users).where(eq(users.id, id)))[0]?.at
 
 describe('reading the letter', () => {
   it('remembers it in a cookie for a visitor', async () => {
@@ -50,16 +45,16 @@ describe('reading the letter', () => {
   })
 
   it('remembers it on a guest\'s account, and leaves mine and a preview alone', async () => {
-    const guest = reader('guest@example.com', 'guest')
-    const owner = reader('owner@example.com', 'owner')
-    const stand = reader('stand-in@example.com', 'guest')
+    const guest = await reader('guest@example.com', 'guest')
+    const owner = await reader('owner@example.com', 'owner')
+    const stand = await reader('stand-in@example.com', 'guest')
 
     await read(guest).response
     await read(owner).response
     await read(stand, 'guest').response
 
-    expect(readAt(guest.id)).toBeTruthy()
-    expect(readAt(owner.id)).toBeNull()
-    expect(readAt(stand.id)).toBeNull()
+    expect(await readAt(guest.id)).toBeTruthy()
+    expect(await readAt(owner.id)).toBeNull()
+    expect(await readAt(stand.id)).toBeNull()
   })
 })

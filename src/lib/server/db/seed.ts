@@ -68,31 +68,27 @@ const sintra = {
   ],
 }
 
-export function seed(db: Db) {
-  db.transaction((tx) => {
-    if (tx.select({ id: trips.id }).from(trips).limit(1).get())
+export async function seed(db: Db) {
+  await db.transaction(async (tx) => {
+    if ((await tx.select({ id: trips.id }).from(trips).limit(1))[0])
       return
 
-    const { id } = tx.insert(trips).values(trip).returning({ id: trips.id }).get()
-    const inserted = tx.insert(stops)
+    const { id } = (await tx.insert(trips).values(trip).returning({ id: trips.id }))[0]
+    const inserted = await tx.insert(stops)
       .values(tripStops.map(stop => ({ ...stop, tripId: id })))
       .returning({ id: stops.id, name: stops.name })
-      .all()
-    tx.insert(journalEntries)
+    await tx.insert(journalEntries)
       .values(entries.map(({ stop, ...entry }) => ({
         ...entry,
         tripId: id,
         stopId: inserted.find(row => row.name === stop)?.id ?? null,
       })))
-      .run()
 
     const { stop, pins, ...dayTrip } = sintra
-    const { id: dayTripId } = tx.insert(dayTrips)
+    const { id: dayTripId } = (await tx.insert(dayTrips)
       .values({ ...dayTrip, stopId: inserted.find(row => row.name === stop)!.id, position: 1 })
-      .returning({ id: dayTrips.id })
-      .get()
-    tx.insert(dayTripPins)
+      .returning({ id: dayTrips.id }))[0]
+    await tx.insert(dayTripPins)
       .values(pins.map((pin, index) => ({ ...pin, dayTripId, position: index + 1 })))
-      .run()
   })
 }

@@ -4,9 +4,9 @@ import { db } from '#lib/server/db/index.ts'
 import { notifications, trips, users } from '#lib/server/db/schema.ts'
 import { runOutbox } from '#lib/server/notifications.ts'
 
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = async () => {
   return {
-    rows: db.select({
+    rows: await db.select({
       id: notifications.id,
       email: users.email,
       kind: notifications.kind,
@@ -21,8 +21,7 @@ export const load: PageServerLoad = () => {
       .innerJoin(users, eq(users.id, notifications.userId))
       .leftJoin(trips, eq(trips.id, notifications.tripId))
       .orderBy(desc(notifications.id))
-      .limit(100)
-      .all(),
+      .limit(100),
   }
 }
 

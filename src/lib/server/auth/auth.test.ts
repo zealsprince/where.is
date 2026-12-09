@@ -1,8 +1,8 @@
+import type { Db } from '../db/client.ts'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { createDb } from '../db/client.ts'
-import { runMigrations } from '../db/migrate.ts'
 import { accessRequests, destinations, invites, loginTokens, sessions, subscriptions, trips, users } from '../db/schema.ts'
+import { testDb } from '../db/testing.ts'
 import { listGuests, removeGuest, renameGuest } from './guests.ts'
 import { createInvite, getInvite, redeemInvite } from './invites.ts'
 import { consumeLoginToken, issueLoginToken } from './login.ts'
@@ -13,13 +13,12 @@ import { generateToken, hashToken } from './tokens.ts'
 
 const past = () => new Date(Date.now() - 1000).toISOString()
 
-let db: ReturnType<typeof createDb>
+let db: Db
 let owner: typeof users.$inferSelect
 
-beforeEach(() => {
-  db = createDb(':memory:')
-  runMigrations(db)
-  owner = ensureOwner(db, ' Owner@Example.com ')
+beforeEach(async () => {
+  db = await testDb()
+  owner = await ensureOwner(db, ' Owner@Example.com ')
 })
 
 describe('tokens', () => {
@@ -44,147 +43,147 @@ describe('owner', () => {
 })
 
 describe('sessions', () => {
-  it('resolves the user for a fresh session', () => {
-    const token = createSession(db, owner.id)
-    expect(getSessionUser(db, token)?.id).toBe(owner.id)
-    expect(getSessionUser(db, 'nope')).toBeNull()
+  it('resolves the user for a fresh session', async () => {
+    const token = await createSession(db, owner.id)
+    expect((await getSessionUser(db, token))?.id).toBe(owner.id)
+    expect(await getSessionUser(db, 'nope')).toBeNull()
   })
 
-  it('rejects and removes an expired session', () => {
-    const token = createSession(db, owner.id)
-    db.update(sessions).set({
+  it('rejects and removes an expired session', async () => {
+    const token = await createSession(db, owner.id)
+    await db.update(sessions).set({
       expiresAt: past(),
-    }).run()
-    expect(getSessionUser(db, token)).toBeNull()
-    expect(db.select().from(sessions).all()).toHaveLength(0)
+    })
+    expect(await getSessionUser(db, token)).toBeNull()
+    expect(await db.select().from(sessions)).toHaveLength(0)
   })
 
-  it('deletes a session', () => {
-    const token = createSession(db, owner.id)
-    deleteSession(db, token)
-    expect(getSessionUser(db, token)).toBeNull()
+  it('deletes a session', async () => {
+    const token = await createSession(db, owner.id)
+    await deleteSession(db, token)
+    expect(await getSessionUser(db, token)).toBeNull()
   })
 })
 
 describe('login tokens', () => {
-  it('works once', () => {
-    const token = issueLoginToken(db, 'owner@example.com')
-    const user = consumeLoginToken(db, token)
+  it('works once', async () => {
+    const token = await issueLoginToken(db, 'owner@example.com')
+    const user = await consumeLoginToken(db, token)
     expect(user?.id).toBe(owner.id)
     expect(user?.lastLoginAt).not.toBeNull()
-    expect(consumeLoginToken(db, token)).toBeNull()
+    expect(await consumeLoginToken(db, token)).toBeNull()
   })
 
-  it('returns null for an email that isn\'t a user', () => {
-    const token = issueLoginToken(db, 'stranger@example.com')
-    expect(consumeLoginToken(db, token)).toBeNull()
-    expect(db.select().from(users).all()).toHaveLength(1)
+  it('returns null for an email that isn\'t a user', async () => {
+    const token = await issueLoginToken(db, 'stranger@example.com')
+    expect(await consumeLoginToken(db, token)).toBeNull()
+    expect(await db.select().from(users)).toHaveLength(1)
   })
 
-  it('returns null once expired', () => {
-    const token = issueLoginToken(db, 'owner@example.com')
-    db.update(loginTokens).set({
+  it('returns null once expired', async () => {
+    const token = await issueLoginToken(db, 'owner@example.com')
+    await db.update(loginTokens).set({
       expiresAt: past(),
-    }).run()
-    expect(consumeLoginToken(db, token)).toBeNull()
+    })
+    expect(await consumeLoginToken(db, token)).toBeNull()
   })
 })
 
 describe('invites', () => {
-  it('creates a guest, marks the invite used and only redeems once', () => {
-    const token = createInvite(db, owner.id, 'Sam')
-    expect(getInvite(db, token)?.note).toBe('Sam')
+  it('creates a guest, marks the invite used and only redeems once', async () => {
+    const token = await createInvite(db, owner.id, 'Sam')
+    expect((await getInvite(db, token))?.note).toBe('Sam')
 
-    const guest = redeemInvite(db, token, 'Sam@Example.com')
+    const guest = await redeemInvite(db, token, 'Sam@Example.com')
     expect(guest?.email).toBe('sam@example.com')
     expect(guest?.role).toBe('guest')
 
-    const invite = db.select().from(invites).get()
+    const [invite] = await db.select().from(invites)
     expect(invite?.usedBy).toBe(guest?.id)
     expect(invite?.usedAt).not.toBeNull()
 
-    expect(getInvite(db, token)).toBeNull()
-    expect(redeemInvite(db, token, 'other@example.com')).toBeNull()
+    expect(await getInvite(db, token)).toBeNull()
+    expect(await redeemInvite(db, token, 'other@example.com')).toBeNull()
   })
 
-  it('reuses an existing user', () => {
-    const token = createInvite(db, owner.id, null)
-    expect(redeemInvite(db, token, 'owner@example.com')?.id).toBe(owner.id)
+  it('reuses an existing user', async () => {
+    const token = await createInvite(db, owner.id, null)
+    expect((await redeemInvite(db, token, 'owner@example.com'))?.id).toBe(owner.id)
   })
 
-  it('keeps the address I sent it to, lowercased', () => {
-    const token = createInvite(db, owner.id, 'Sam', null, ' Sam@Example.com ')
-    expect(getInvite(db, token)?.email).toBe('sam@example.com')
+  it('keeps the address I sent it to, lowercased', async () => {
+    const token = await createInvite(db, owner.id, 'Sam', null, ' Sam@Example.com ')
+    expect((await getInvite(db, token))?.email).toBe('sam@example.com')
 
-    expect(getInvite(db, createInvite(db, owner.id, null))?.email).toBeNull()
+    expect((await getInvite(db, await createInvite(db, owner.id, null)))?.email).toBeNull()
   })
 
-  it('doesn\'t return an expired invite', () => {
-    const token = createInvite(db, owner.id, null, past())
-    expect(getInvite(db, token)).toBeNull()
-    expect(redeemInvite(db, token, 'sam@example.com')).toBeNull()
+  it('doesn\'t return an expired invite', async () => {
+    const token = await createInvite(db, owner.id, null, past())
+    expect(await getInvite(db, token)).toBeNull()
+    expect(await redeemInvite(db, token, 'sam@example.com')).toBeNull()
   })
 })
 
 describe('access requests', () => {
-  it('dedupes by email, and says which knock was the first', () => {
-    expect(upsertAccessRequest(db, 'sam@example.com', 'hi')).toBe(true)
-    expect(upsertAccessRequest(db, ' SAM@example.com', 'it\'s me again')).toBe(false)
-    const all = db.select().from(accessRequests).all()
+  it('dedupes by email, and says which knock was the first', async () => {
+    expect(await upsertAccessRequest(db, 'sam@example.com', 'hi')).toBe(true)
+    expect(await upsertAccessRequest(db, ' SAM@example.com', 'it\'s me again')).toBe(false)
+    const all = await db.select().from(accessRequests)
     expect(all).toHaveLength(1)
     expect(all[0].message).toBe('it\'s me again')
   })
 
-  it('creates a guest on approval', () => {
-    upsertAccessRequest(db, 'sam@example.com', null)
-    const request = db.select().from(accessRequests).get()!
-    const user = approveRequest(db, request.id)
+  it('creates a guest on approval', async () => {
+    await upsertAccessRequest(db, 'sam@example.com', null)
+    const request = (await db.select().from(accessRequests))[0]!
+    const user = await approveRequest(db, request.id)
     expect(user?.email).toBe('sam@example.com')
     expect(user?.role).toBe('guest')
-    expect(db.select().from(accessRequests).where(eq(accessRequests.id, request.id)).get()?.status).toBe('approved')
+    expect((await db.select().from(accessRequests).where(eq(accessRequests.id, request.id)))[0]?.status).toBe('approved')
   })
 })
 
 describe('answered requests', () => {
-  const only = () => db.select().from(accessRequests).get()!
+  const only = async () => (await db.select().from(accessRequests))[0]!
 
-  it('keeps a no when they ask again', () => {
-    upsertAccessRequest(db, 'sam@example.com', null)
-    denyRequest(db, only().id)
+  it('keeps a no when they ask again', async () => {
+    await upsertAccessRequest(db, 'sam@example.com', null)
+    await denyRequest(db, (await only()).id)
 
-    expect(upsertAccessRequest(db, 'sam@example.com', 'please')).toBe(false)
-    expect(only()).toMatchObject({ status: 'denied', message: 'please' })
+    expect(await upsertAccessRequest(db, 'sam@example.com', 'please')).toBe(false)
+    expect(await only()).toMatchObject({ status: 'denied', message: 'please' })
   })
 
-  it('forgets one I\'ve answered, and never one that\'s waiting', () => {
-    upsertAccessRequest(db, 'sam@example.com', null)
-    expect(forgetRequest(db, only().id)).toBe(false)
+  it('forgets one I\'ve answered, and never one that\'s waiting', async () => {
+    await upsertAccessRequest(db, 'sam@example.com', null)
+    expect(await forgetRequest(db, (await only()).id)).toBe(false)
 
-    denyRequest(db, only().id)
-    expect(forgetRequest(db, only().id)).toBe(true)
-    expect(db.select().from(accessRequests).all()).toHaveLength(0)
+    await denyRequest(db, (await only()).id)
+    expect(await forgetRequest(db, (await only()).id)).toBe(true)
+    expect(await db.select().from(accessRequests)).toHaveLength(0)
 
     // Forgotten, so it's a first knock again
-    expect(upsertAccessRequest(db, 'sam@example.com', null)).toBe(true)
+    expect(await upsertAccessRequest(db, 'sam@example.com', null)).toBe(true)
   })
 })
 
 describe('guests', () => {
-  function sam() {
-    const token = createInvite(db, owner.id, 'Sam from Glasgow')
-    return redeemInvite(db, token, 'sam@example.com')!
+  async function sam() {
+    const token = await createInvite(db, owner.id, 'Sam from Glasgow')
+    return (await redeemInvite(db, token, 'sam@example.com'))!
   }
 
-  it('lists guests with what they follow, and leaves the owner out', () => {
-    const guest = sam()
-    const trip = db.insert(trips).values({ slug: 'porto', title: 'Porto', startDate: '2026-05-01' }).returning().get()
-    const place = db.insert(destinations).values({ name: 'Svalbard' }).returning().get()
-    db.insert(subscriptions).values([
+  it('lists guests with what they follow, and leaves the owner out', async () => {
+    const guest = await sam()
+    const [trip] = await db.insert(trips).values({ slug: 'porto', title: 'Porto', startDate: '2026-05-01' }).returning()
+    const [place] = await db.insert(destinations).values({ name: 'Svalbard' }).returning()
+    await db.insert(subscriptions).values([
       { userId: guest.id, tripId: trip.id },
       { userId: guest.id, destinationId: place.id },
-    ]).run()
+    ])
 
-    expect(listGuests(db)).toMatchObject([
+    expect(await listGuests(db)).toMatchObject([
       {
         email: 'sam@example.com',
         inviteNote: 'Sam from Glasgow',
@@ -194,41 +193,41 @@ describe('guests', () => {
       },
     ])
 
-    db.insert(subscriptions).values({ userId: guest.id }).run()
-    expect(listGuests(db)[0].followsEverything).toBe(true)
+    await db.insert(subscriptions).values({ userId: guest.id })
+    expect((await listGuests(db))[0].followsEverything).toBe(true)
   })
 
-  it('names a guest, clears the name again and never touches the owner', () => {
-    const guest = sam()
+  it('names a guest, clears the name again and never touches the owner', async () => {
+    const guest = await sam()
 
-    expect(renameGuest(db, guest.id, '  Sam  ')?.name).toBe('Sam')
-    expect(renameGuest(db, guest.id, ' ')?.name).toBeNull()
-    expect(renameGuest(db, owner.id, 'Me')).toBeUndefined()
+    expect((await renameGuest(db, guest.id, '  Sam  '))?.name).toBe('Sam')
+    expect((await renameGuest(db, guest.id, ' '))?.name).toBeNull()
+    expect(await renameGuest(db, owner.id, 'Me')).toBeUndefined()
   })
 
-  it('removes a guest with their sessions, follows, request and unused links', () => {
-    upsertAccessRequest(db, 'sam@example.com', 'let me in')
-    const guest = sam()
-    const session = createSession(db, guest.id)
-    const link = issueLoginToken(db, guest.email)
-    db.insert(subscriptions).values({ userId: guest.id }).run()
+  it('removes a guest with their sessions, follows, request and unused links', async () => {
+    await upsertAccessRequest(db, 'sam@example.com', 'let me in')
+    const guest = await sam()
+    const session = await createSession(db, guest.id)
+    const link = await issueLoginToken(db, guest.email)
+    await db.insert(subscriptions).values({ userId: guest.id })
 
-    expect(removeGuest(db, guest.id)).toMatchObject({ email: 'sam@example.com' })
+    expect(await removeGuest(db, guest.id)).toMatchObject({ email: 'sam@example.com' })
 
-    expect(getSessionUser(db, session)).toBeNull()
-    expect(consumeLoginToken(db, link)).toBeNull()
-    expect(db.select().from(subscriptions).all()).toEqual([])
-    expect(db.select().from(accessRequests).all()).toEqual([])
-    expect(db.select().from(loginTokens).all()).toEqual([])
+    expect(await getSessionUser(db, session)).toBeNull()
+    expect(await consumeLoginToken(db, link)).toBeNull()
+    expect(await db.select().from(subscriptions)).toEqual([])
+    expect(await db.select().from(accessRequests)).toEqual([])
+    expect(await db.select().from(loginTokens)).toEqual([])
 
     // The invite stays in the list without its guest
-    expect(db.select().from(invites).get()).toMatchObject({ note: 'Sam from Glasgow', usedBy: null })
-    expect(listGuests(db)).toEqual([])
+    expect((await db.select().from(invites))[0]).toMatchObject({ note: 'Sam from Glasgow', usedBy: null })
+    expect(await listGuests(db)).toEqual([])
   })
 
-  it('refuses to remove the owner or someone who is not there', () => {
-    expect(removeGuest(db, owner.id)).toBeUndefined()
-    expect(removeGuest(db, 999)).toBeUndefined()
-    expect(db.select().from(users).all()).toHaveLength(1)
+  it('refuses to remove the owner or someone who is not there', async () => {
+    expect(await removeGuest(db, owner.id)).toBeUndefined()
+    expect(await removeGuest(db, 999)).toBeUndefined()
+    expect(await db.select().from(users)).toHaveLength(1)
   })
 })

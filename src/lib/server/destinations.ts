@@ -36,60 +36,58 @@ function destinationValues(input: DestinationInput) {
   }
 }
 
-export function createDestination(db: Db, input: DestinationInput): Destination {
-  return db.insert(destinations).values(destinationValues(input)).returning().get()
+export async function createDestination(db: Db, input: DestinationInput): Promise<Destination> {
+  return (await db.insert(destinations).values(destinationValues(input)).returning())[0]
 }
 
-export function updateDestination(db: Db, id: number, input: DestinationInput): Destination | undefined {
-  return db.update(destinations)
+export async function updateDestination(db: Db, id: number, input: DestinationInput): Promise<Destination | undefined> {
+  const [row] = await db.update(destinations)
     .set({
       ...destinationValues(input),
       updatedAt: new Date().toISOString(),
     })
     .where(eq(destinations.id, id))
     .returning()
-    .get()
+  return row
 }
 
-export function deleteDestination(db: Db, id: number) {
-  return db.delete(destinations).where(eq(destinations.id, id)).returning({ id: destinations.id }).all().length > 0
+export async function deleteDestination(db: Db, id: number) {
+  return (await db.delete(destinations).where(eq(destinations.id, id)).returning({ id: destinations.id })).length > 0
 }
 
-export function findDestination(db: Db, id: number) {
-  return db.select().from(destinations).where(eq(destinations.id, id)).get()
+export async function findDestination(db: Db, id: number) {
+  return (await db.select().from(destinations).where(eq(destinations.id, id)))[0]
 }
 
-export function listDestinations(db: Db) {
-  return db.select({
+export async function listDestinations(db: Db) {
+  return (await db.select({
     destination: destinations,
     tripSlug: trips.slug,
     tripTitle: trips.title,
   })
     .from(destinations)
     .leftJoin(trips, eq(trips.id, destinations.tripId))
-    .orderBy(asc(destinations.name), asc(destinations.id))
-    .all()
+    .orderBy(asc(destinations.name), asc(destinations.id)))
     .map(({ destination, tripSlug, tripTitle }) => ({ ...destination, tripSlug, tripTitle }))
 }
 
-export function visibleDestinations(db: Db, user: Pick<User, 'role'> | null): Destination[] {
+export async function visibleDestinations(db: Db, user: Pick<User, 'role'> | null): Promise<Destination[]> {
   return db.select()
     .from(destinations)
     .where(inArray(destinations.visibility, visibleVisibilities(user)))
     .orderBy(asc(destinations.name), asc(destinations.id))
-    .all()
 }
 
-export function planDestination(db: Db, id: number, tripId: number): Destination | undefined {
-  if (!db.select({ id: trips.id }).from(trips).where(eq(trips.id, tripId)).get())
+export async function planDestination(db: Db, id: number, tripId: number): Promise<Destination | undefined> {
+  if (!(await db.select({ id: trips.id }).from(trips).where(eq(trips.id, tripId)))[0])
     throw new ValidationError('errors.tripNotFound')
 
-  return db.update(destinations)
+  const [row] = await db.update(destinations)
     .set({
       tripId,
       updatedAt: new Date().toISOString(),
     })
     .where(eq(destinations.id, id))
     .returning()
-    .get()
+  return row
 }

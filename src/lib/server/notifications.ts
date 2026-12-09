@@ -25,112 +25,107 @@ export interface EnqueueInput {
   count?: number
 }
 
-const everything = and(isNull(subscriptions.tripId), isNull(subscriptions.destinationId))
+const everything = () => and(isNull(subscriptions.tripId), isNull(subscriptions.destinationId))
 
-export function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId: number): User[] {
-  const trip = db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId)).get()
+export async function recipientsFor(db: Pick<Db, 'select' | 'selectDistinct'>, tripId: number): Promise<User[]> {
+  const [trip] = await db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
   if (!trip)
     return []
 
-  const followers = db.selectDistinct({ user: users })
+  const followers = (await db.selectDistinct({ user: users })
     .from(subscriptions)
     .innerJoin(users, eq(users.id, subscriptions.userId))
     .where(and(
-      or(eq(subscriptions.tripId, tripId), everything),
+      or(eq(subscriptions.tripId, tripId), everything()),
       ne(users.role, 'owner'),
     ))
-    .orderBy(asc(users.id))
-    .all()
+    .orderBy(asc(users.id)))
     .map(row => row.user)
 
   return followers.filter(user => visibleVisibilities(user).includes(trip.visibility))
 }
 
 // Unsent rows that still get retried, the ones that gave up stay unsent for admin to see
-const pending = and(isNull(notifications.sentAt), lt(notifications.attempts, MAX_ATTEMPTS))
+const pending = () => and(isNull(notifications.sentAt), lt(notifications.attempts, MAX_ATTEMPTS))
 
 // Everyone following everything hears about the trip itself, so a destination row would only say it twice
-export function destinationRecipientsFor(db: Pick<Db, 'select'>, destinationId: number, tripId: number): User[] {
-  const trip = db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId)).get()
+export async function destinationRecipientsFor(db: Pick<Db, 'select'>, destinationId: number, tripId: number): Promise<User[]> {
+  const [trip] = await db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
   if (!trip)
     return []
 
   const told = new Set([
-    ...db.select({ userId: subscriptions.userId }).from(subscriptions).where(everything).all(),
-    ...db.select({ userId: notifications.userId })
+    ...await db.select({ userId: subscriptions.userId }).from(subscriptions).where(everything()),
+    ...await db.select({ userId: notifications.userId })
       .from(notifications)
-      .where(and(pending, eq(notifications.tripId, tripId), eq(notifications.kind, 'trip')))
-      .all(),
+      .where(and(pending(), eq(notifications.tripId, tripId), eq(notifications.kind, 'trip'))),
   ].map(row => row.userId))
 
-  const ids = destinationFollowerIds(db, destinationId).filter(id => !told.has(id))
+  const ids = (await destinationFollowerIds(db, destinationId)).filter(id => !told.has(id))
   if (!ids.length)
     return []
 
-  return db.select()
+  return (await db.select()
     .from(users)
     .where(and(inArray(users.id, ids), ne(users.role, 'owner')))
-    .orderBy(asc(users.id))
-    .all()
+    .orderBy(asc(users.id)))
     .filter(user => visibleVisibilities(user).includes(trip.visibility))
 }
 
-export function enqueue(db: Db, { kind, tripId, refId = null, count = 1 }: EnqueueInput) {
+export async function enqueue(db: Db, { kind, tripId, refId = null, count = 1 }: EnqueueInput) {
   if (!POSTCARDS)
     return 0
 
-  return db.transaction((tx) => {
-    const recipients = recipientsFor(tx, tripId)
+  return db.transaction(async (tx) => {
+    const recipients = await recipientsFor(tx, tripId)
     for (const user of recipients) {
       const existing = kind === 'photos'
-        ? tx.select()
+        ? (await tx.select()
             .from(notifications)
-            .where(and(pending, eq(notifications.userId, user.id), eq(notifications.tripId, tripId), eq(notifications.kind, 'photos')))
-            .get()
+            .where(and(pending(), eq(notifications.userId, user.id), eq(notifications.tripId, tripId), eq(notifications.kind, 'photos'))))[0]
         : undefined
       if (existing) {
         // Moving createdAt along keeps a burst of uploads inside one debounce window
-        tx.update(notifications)
+        await tx.update(notifications)
           .set({
             count: existing.count + count,
             createdAt: new Date().toISOString(),
           })
           .where(eq(notifications.id, existing.id))
-          .run()
       }
       else {
-        tx.insert(notifications).values({
+        await tx.insert(notifications).values({
           userId: user.id,
           kind,
           tripId,
           refId,
           count,
-        }).run()
+        })
       }
     }
     return recipients.length
   })
 }
 
-export function enqueueDestination(db: Db, { id, tripId }: Pick<Destination, 'id' | 'tripId'>) {
+export async function enqueueDestination(db: Db, { id, tripId }: Pick<Destination, 'id' | 'tripId'>) {
   if (!POSTCARDS || tripId === null)
     return 0
 
-  return db.transaction((tx) => {
-    const recipients = destinationRecipientsFor(tx, id, tripId)
+  return db.transaction(async (tx) => {
+    const recipients = await destinationRecipientsFor(tx, id, tripId)
     for (const user of recipients) {
-      tx.insert(notifications).values({
+      await tx.insert(notifications).values({
         userId: user.id,
         kind: 'destination',
         tripId,
         refId: id,
-      }).run()
+      })
     }
     return recipients.length
   })
 }
 
-export function notifyTripPublished(db: Db, trip: Pick<Trip, 'id' | 'visibility'>) {
+export async function notifyTripPublished(db: Db, trip: Pick<Trip, 'id' | 'visibility'>) {
   if (trip.visibility === 'private')
     return 0
   return enqueue(db, { kind: 'trip', tripId: trip.id })
@@ -220,21 +215,19 @@ function refIds(rows: Notification[], kind: Notification['kind']) {
     : [])
 }
 
-function itemsFor(db: Db, user: User, rows: Notification[]) {
+async function itemsFor(db: Db, user: User, rows: Notification[]) {
   const entryIds = refIds(rows, 'journal')
   const entries = new Map(entryIds.length
-    ? db.select({ id: journalEntries.id, title: journalEntries.title, date: journalEntries.date })
+    ? (await db.select({ id: journalEntries.id, title: journalEntries.title, date: journalEntries.date })
         .from(journalEntries)
-        .where(inArray(journalEntries.id, entryIds))
-        .all()
+        .where(inArray(journalEntries.id, entryIds)))
         .map(entry => [entry.id, entry])
     : [])
   const destinationIds = refIds(rows, 'destination')
   const destinationsById = new Map(destinationIds.length
-    ? db.select({ id: destinations.id, name: destinations.name })
+    ? (await db.select({ id: destinations.id, name: destinations.name })
         .from(destinations)
-        .where(inArray(destinations.id, destinationIds))
-        .all()
+        .where(inArray(destinations.id, destinationIds)))
         .map(destination => [destination.id, destination])
     : [])
 
@@ -244,15 +237,14 @@ function itemsFor(db: Db, user: User, rows: Notification[]) {
       tripIds.add(tripId)
   }
   const tripsById = new Map(tripIds.size
-    ? db.select({
+    ? (await db.select({
         id: trips.id,
         slug: trips.slug,
         title: trips.title,
         visibility: trips.visibility,
       })
         .from(trips)
-        .where(inArray(trips.id, [...tripIds]))
-        .all()
+        .where(inArray(trips.id, [...tripIds])))
         .map(trip => [trip.id, trip])
     : [])
 
@@ -289,12 +281,11 @@ export async function processOutbox(db: Db, send: Send, { now = new Date(), forc
   let sent = 0
   let failed = 0
   try {
-    const rows = db.select({ row: notifications, user: users })
+    const rows = await db.select({ row: notifications, user: users })
       .from(notifications)
       .innerJoin(users, eq(users.id, notifications.userId))
-      .where(pending)
+      .where(pending())
       .orderBy(asc(notifications.id))
-      .all()
 
     const byUser = new Map<number, { user: User, rows: Notification[] }>()
     for (const { row, user } of rows) {
@@ -313,16 +304,16 @@ export async function processOutbox(db: Db, send: Send, { now = new Date(), forc
         continue
 
       try {
-        const { items, stale } = itemsFor(db, user, userRows)
+        const { items, stale } = await itemsFor(db, user, userRows)
         if (stale.length)
-          db.delete(notifications).where(inArray(notifications.id, stale)).run()
+          await db.delete(notifications).where(inArray(notifications.id, stale))
         if (!items.length)
           continue
 
         const ids = items.map(item => item.row.id)
         let error: { message: string } | null
         try {
-          ({ error } = await send(digest(user, items, `${ORIGIN}/unsubscribe/${unsubscribeToken(db, user.id)}`)))
+          ({ error } = await send(digest(user, items, `${ORIGIN}/unsubscribe/${await unsubscribeToken(db, user.id)}`)))
         }
         catch (thrown) {
           error = {
@@ -333,19 +324,19 @@ export async function processOutbox(db: Db, send: Send, { now = new Date(), forc
         }
 
         if (!error) {
-          db.update(notifications).set({
+          await db.update(notifications).set({
             sentAt: new Date().toISOString(),
-          }).where(inArray(notifications.id, ids)).run()
+          }).where(inArray(notifications.id, ids))
           sent++
           continue
         }
 
         failed++
-        db.transaction((tx) => {
+        await db.transaction(async (tx) => {
           for (const { row } of items) {
             const attempts = row.attempts + 1
             const givingUp = attempts >= MAX_ATTEMPTS
-            tx.update(notifications)
+            await tx.update(notifications)
               .set({
                 attempts,
                 lastError: givingUp
@@ -356,7 +347,6 @@ export async function processOutbox(db: Db, send: Send, { now = new Date(), forc
                   : new Date(now.getTime() + 2 ** attempts * 60 * 1000).toISOString(),
               })
               .where(eq(notifications.id, row.id))
-              .run()
           }
         })
       }

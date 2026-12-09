@@ -7,8 +7,8 @@ import { db } from '#lib/server/db/index.ts'
 import { accessRequests } from '#lib/server/db/schema.ts'
 import { sendLoginLink } from '#lib/server/email.ts'
 
-export const load: PageServerLoad = () => {
-  const all = db.select().from(accessRequests).orderBy(desc(accessRequests.createdAt)).all()
+export const load: PageServerLoad = async () => {
+  const all = await db.select().from(accessRequests).orderBy(desc(accessRequests.createdAt))
   return {
     pending: all.filter(request => request.status === 'pending'),
     approved: all.filter(request => request.status === 'approved'),
@@ -21,7 +21,7 @@ export const actions: Actions = {
   approve: async ({ request, locals }) => {
     const t = createT(locals.locale)
     const form = await request.formData()
-    const user = approveRequest(db, Number(form.get('id')))
+    const user = await approveRequest(db, Number(form.get('id')))
     if (!user) {
       return fail(404, {
         error: t('errors.requestNotFound'),
@@ -38,10 +38,10 @@ export const actions: Actions = {
   },
   deny: async ({ request }) => {
     const form = await request.formData()
-    denyRequest(db, Number(form.get('id')))
+    await denyRequest(db, Number(form.get('id')))
   },
   forget: async ({ request }) => {
     const form = await request.formData()
-    forgetRequest(db, Number(form.get('id')))
+    await forgetRequest(db, Number(form.get('id')))
   },
 }

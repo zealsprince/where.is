@@ -8,7 +8,7 @@ import { storage } from '#lib/server/storage/index.ts'
 // My passport photo, which anyone who sees the home page sees. The page asks for it with its stamp in the query, so a
 // changed photo is a new URL and this one can be cached for good
 export const GET: RequestHandler = async ({ locals }) => {
-  const file = portraitStamp(db) && await storage.get(PORTRAIT_KEY)
+  const file = await portraitStamp(db) && await storage.get(PORTRAIT_KEY)
   if (!file)
     error(404, createT(locals.locale)('errors.notFound'))
 

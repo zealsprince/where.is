@@ -52,8 +52,8 @@ export async function sendEmail({ to, subject, text, html, headers }: Email) {
 }
 
 // next is a path on this site to land on after signing in, already through safeNext
-export function sendLoginLink(db: Db, email: string, locale: Locale, welcome = false, next: string | null = null) {
-  const token = issueLoginToken(db, email)
+export async function sendLoginLink(db: Db, email: string, locale: Locale, welcome = false, next: string | null = null) {
+  const token = await issueLoginToken(db, email)
   const t = createT(locale)
   const kind = welcome
     ? 'welcome'
@@ -97,8 +97,8 @@ const HOUR_MS = 60 * 60 * 1000
 // What's capped is how many times an hour my own inbox hears about them
 const NOTICES_PER_HOUR = 6
 
-export function sendRequestNotice(db: Db, email: string, message: string | null) {
-  const owner = db.select().from(users).where(eq(users.role, 'owner')).get()
+export async function sendRequestNotice(db: Db, email: string, message: string | null) {
+  const [owner] = await db.select().from(users).where(eq(users.role, 'owner'))
   if (!owner || !allow('notice:request', NOTICES_PER_HOUR, HOUR_MS))
     return
 

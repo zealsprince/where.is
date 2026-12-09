@@ -13,10 +13,10 @@ const HOME_FIELDS = [
   'since',
 ] as const
 
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = async () => {
   return {
-    homes: listHomes(db),
-    currentId: homeOn(db, today())?.id ?? null,
+    homes: await listHomes(db),
+    currentId: (await homeOn(db, today()))?.id ?? null,
   }
 }
 
@@ -43,7 +43,7 @@ export const actions: Actions = {
   },
   delete: async ({ request, locals }) => {
     const form = await request.formData()
-    if (!deleteHome(db, Number(form.get('id'))))
+    if (!await deleteHome(db, Number(form.get('id'))))
       return notFound(locals.locale, `home-${form.get('id')}`, 'errors.homeNotFound')
   },
 }

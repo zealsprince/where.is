@@ -5,7 +5,7 @@ import { deleteDayTripPinCommand, updateDayTripPinCommand } from '#lib/server/co
 import { db } from '#lib/server/db/index.ts'
 
 export const PATCH: RequestHandler = endpoint(async ({ params, request }) => {
-  const pin = pinById(pathId(params.id))
+  const pin = await pinById(pathId(params.id))
   const input = patch(pin, await readBody(request), PIN_FIELDS)
 
   return json(found(await updateDayTripPinCommand(db, pin.id, input)))

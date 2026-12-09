@@ -65,20 +65,20 @@ async function locate(input: { lat?: Field | number, lng?: Field | number }, nam
   return place
 }
 
-export function createTripCommand(db: Db, input: TripInput, { notify = true }: NotifyOptions = {}) {
-  const trip = createTrip(db, input)
+export async function createTripCommand(db: Db, input: TripInput, { notify = true }: NotifyOptions = {}) {
+  const trip = await createTrip(db, input)
 
   if (notify)
-    notifyTripPublished(db, trip)
+    await notifyTripPublished(db, trip)
   return trip
 }
 
-export function updateTripCommand(db: Db, id: number, input: TripInput, { notify = true }: NotifyOptions = {}) {
-  const before = db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, id)).get()
-  const trip = updateTrip(db, id, input)
+export async function updateTripCommand(db: Db, id: number, input: TripInput, { notify = true }: NotifyOptions = {}) {
+  const [before] = await db.select({ visibility: trips.visibility }).from(trips).where(eq(trips.id, id))
+  const trip = await updateTrip(db, id, input)
 
   if (notify && before?.visibility === 'private' && trip)
-    notifyTripPublished(db, trip)
+    await notifyTripPublished(db, trip)
   return trip
 }
 
@@ -88,7 +88,7 @@ export async function addStopCommand(db: Db, tripId: number, input: StopInput, {
     input.country = place.country ?? ''
 
   return {
-    stop: addStop(db, tripId, input),
+    stop: await addStop(db, tripId, input),
     geocodeFailed: place === null,
   }
 }
@@ -99,12 +99,12 @@ export async function updateStopCommand(db: Db, id: number, input: StopInput, { 
   if (place && blank(input.country))
     input.country = place.country ?? ''
 
-  const before = db.select({ lat: stops.lat, lng: stops.lng }).from(stops).where(eq(stops.id, id)).get()
-  const stop = updateStop(db, id, input)
+  const [before] = await db.select({ lat: stops.lat, lng: stops.lng }).from(stops).where(eq(stops.id, id))
+  const stop = await updateStop(db, id, input)
 
   // A day trip's loop starts and ends at its base, so a base that moved takes its loops with it
   if (stop && before && (before.lat !== stop.lat || before.lng !== stop.lng)) {
-    for (const dayTripId of dayTripIdsAt(db, id))
+    for (const dayTripId of await dayTripIdsAt(db, id))
       await routeDayTrip(db, dayTripId, options)
   }
 
@@ -117,7 +117,7 @@ export async function updateStopCommand(db: Db, id: number, input: StopInput, { 
 // A day trip by road follows the roads, and one on foot the trails, out from its base through the pins in order and
 // back. Anything else, or a way the service can't find, has no path and draws straight from pin to pin
 export async function routeDayTrip(db: Db, dayTripId: number, { route: find = route }: RoutingOptions = {}) {
-  const course = dayTripCourse(db, dayTripId)
+  const course = await dayTripCourse(db, dayTripId)
   if (!course)
     return undefined
 
@@ -137,20 +137,20 @@ export async function routeDayTrip(db: Db, dayTripId: number, { route: find = ro
 }
 
 export async function addDayTripCommand(db: Db, stopId: number, input: DayTripInput, options: RoutingOptions = {}) {
-  const dayTrip = addDayTrip(db, stopId, input)
+  const dayTrip = await addDayTrip(db, stopId, input)
   return dayTrip && await routeDayTrip(db, dayTrip.id, options)
 }
 
 export async function updateDayTripCommand(db: Db, id: number, input: DayTripInput, options: RoutingOptions = {}) {
-  const dayTrip = updateDayTrip(db, id, input)
+  const dayTrip = await updateDayTrip(db, id, input)
   return dayTrip && await routeDayTrip(db, id, options)
 }
 
 // Pins get looked up next to their base stop. Left blank, addDayTripPin turns the missing coordinates into errors.pinNeedsCoordinates
 export async function addDayTripPinCommand(db: Db, dayTripId: number, input: PinInput, { geocode: find = geocode, ...options }: GeocodeOptions & RoutingOptions = {}) {
-  const base = dayTripBase(db, dayTripId)
+  const base = await dayTripBase(db, dayTripId)
   const place = await locate(input, input.name, base?.country, find)
-  const pin = addDayTripPin(db, dayTripId, input)
+  const pin = await addDayTripPin(db, dayTripId, input)
   if (pin)
     await routeDayTrip(db, dayTripId, options)
 
@@ -161,23 +161,23 @@ export async function addDayTripPinCommand(db: Db, dayTripId: number, input: Pin
 }
 
 export async function updateDayTripPinCommand(db: Db, id: number, input: PinInput, options: RoutingOptions = {}) {
-  const pin = updateDayTripPin(db, id, input)
+  const pin = await updateDayTripPin(db, id, input)
   if (pin)
     await routeDayTrip(db, pin.dayTripId, options)
   return pin
 }
 
 export async function deleteDayTripPinCommand(db: Db, id: number, options: RoutingOptions = {}) {
-  const dayTripId = dayTripOfPin(db, id)
-  const deleted = deleteDayTripPin(db, id)
+  const dayTripId = await dayTripOfPin(db, id)
+  const deleted = await deleteDayTripPin(db, id)
   if (deleted && dayTripId)
     await routeDayTrip(db, dayTripId, options)
   return deleted
 }
 
 export async function moveDayTripPinCommand(db: Db, id: number, direction: 'up' | 'down', options: RoutingOptions = {}) {
-  const moved = moveDayTripPin(db, id, direction)
-  const dayTripId = moved && dayTripOfPin(db, id)
+  const moved = await moveDayTripPin(db, id, direction)
+  const dayTripId = moved && await dayTripOfPin(db, id)
   if (dayTripId)
     await routeDayTrip(db, dayTripId, options)
   return moved
@@ -194,7 +194,7 @@ export async function routeLeg(db: Db, leg: Leg, { route: find = route }: Routin
   if (leg.recorded)
     return leg
 
-  const profile = profileOf(legMode(db, leg))
+  const profile = profileOf(await legMode(db, leg))
   const path = profile
     ? await find([
         [leg.fromLng, leg.fromLat],
@@ -203,7 +203,7 @@ export async function routeLeg(db: Db, leg: Leg, { route: find = route }: Routin
       ], { profile })
     : null
 
-  return setLegRoute(db, leg.id, { path }) ?? leg
+  return await setLegRoute(db, leg.id, { path }) ?? leg
 }
 
 export interface StretchInput extends Ladder {
@@ -220,8 +220,8 @@ export async function setStretchCommand(db: Db, tripId: number, input: StretchIn
   if (!segment)
     throw new ValidationError('errors.invalidSegment')
 
-  const itinerary = db.select().from(stops).where(eq(stops.tripId, tripId)).orderBy(asc(stops.position)).all()
-  const trip = db.select({ mode: trips.mode }).from(trips).where(eq(trips.id, tripId)).get()
+  const itinerary = await db.select().from(stops).where(eq(stops.tripId, tripId)).orderBy(asc(stops.position))
+  const [trip] = await db.select({ mode: trips.mode }).from(trips).where(eq(trips.id, tripId))
   if (!trip || !itinerary.length)
     throw new ValidationError('errors.invalidStop')
 
@@ -299,10 +299,10 @@ export async function setStretchCommand(db: Db, tripId: number, input: StretchIn
     points.push({ name: place.name, lat: found.lat, lng: found.lng })
   }
 
-  const before = new Map(legsOf(db, [tripId])
+  const before = new Map((await legsOf(db, [tripId]))
     .filter(leg => leg.segment === segment && leg.stopId === stopId)
     .map(leg => [leg.id, leg]))
-  const chain = replaceStretch(db, tripId, segment, stopId, ladderChain(points, input.legs.map((leg, index) => ({ ...leg, mode: modes[index] }))))
+  const chain = await replaceStretch(db, tripId, segment, stopId, ladderChain(points, input.legs.map((leg, index) => ({ ...leg, mode: modes[index] }))))
 
   // A leg whose ends, mode and bends didn't change keeps the roads it found, without asking the routing service again.
   // A recorded track is where I actually went, so it stays through a new mode or a nudged end
@@ -310,7 +310,7 @@ export async function setStretchCommand(db: Db, tripId: number, input: StretchIn
   for (const [index, leg] of chain.entries()) {
     const track = tracks[index]
     if (track) {
-      saved.push(setLegRoute(db, leg.id, {
+      saved.push(await setLegRoute(db, leg.id, {
         via: null,
         path: track,
         recorded: true,
@@ -330,7 +330,7 @@ export async function setStretchCommand(db: Db, tripId: number, input: StretchIn
       && JSON.stringify(old.via ?? []) === JSON.stringify(via)
     ))
     if (same) {
-      saved.push(setLegRoute(db, leg.id, {
+      saved.push(await setLegRoute(db, leg.id, {
         via: old.via,
         path: old.path,
         recorded: old.recorded,
@@ -339,7 +339,7 @@ export async function setStretchCommand(db: Db, tripId: number, input: StretchIn
       continue
     }
 
-    const bent = setLegRoute(db, leg.id, {
+    const bent = await setLegRoute(db, leg.id, {
       via: via.length
         ? via
         : null,
@@ -350,11 +350,11 @@ export async function setStretchCommand(db: Db, tripId: number, input: StretchIn
   return saved
 }
 
-export function addJournalEntryCommand(db: Db, tripId: number, input: JournalInput, { notify = true }: NotifyOptions = {}) {
-  const entry = addJournalEntry(db, tripId, input)
+export async function addJournalEntryCommand(db: Db, tripId: number, input: JournalInput, { notify = true }: NotifyOptions = {}) {
+  const entry = await addJournalEntry(db, tripId, input)
 
   if (notify)
-    enqueue(db, { kind: 'journal', tripId, refId: entry.id })
+    await enqueue(db, { kind: 'journal', tripId, refId: entry.id })
   return entry
 }
 
@@ -378,12 +378,12 @@ export async function addPhotosCommand(db: Db, storage: Storage, tripId: number,
     }
   }
 
-  orderByTakenAt(db, added)
+  await orderByTakenAt(db, added)
 
   // Followers hear about the photos they can go and look at. One kept private isn't news to anyone but me
   const shown = added.filter(photo => photo.visibility !== 'private').length
   if (notify && shown)
-    enqueue(db, { kind: 'photos', tripId, count: shown })
+    await enqueue(db, { kind: 'photos', tripId, count: shown })
   return { added: added.length, failures }
 }
 
@@ -424,12 +424,12 @@ async function stopAt({ lat, lng, day }: Spot, name?: typeof reverseGeocode) {
 // filled it in
 export async function startTripHereCommand(db: Db, spot: Spot, { reverseGeocode: name }: GeocodeOptions = {}) {
   const stop = await stopAt(spot, name)
-  const trip = createTripCommand(db, {
+  const trip = await createTripCommand(db, {
     title: String(stop.name),
     startDate: spot.day,
     visibility: 'private',
   }, { notify: false })
-  addStop(db, trip.id, stop)
+  await addStop(db, trip.id, stop)
   return trip
 }
 
@@ -453,7 +453,7 @@ export async function createDestinationCommand(db: Db, input: DestinationInput, 
   const place = await locatePlace(input, find)
 
   return {
-    destination: createDestination(db, input),
+    destination: await createDestination(db, input),
     geocodeFailed: place === null,
   }
 }
@@ -462,7 +462,7 @@ export async function updateDestinationCommand(db: Db, id: number, input: Destin
   const place = await locatePlace(input, find)
 
   return {
-    destination: updateDestination(db, id, input),
+    destination: await updateDestination(db, id, input),
     geocodeFailed: place === null,
   }
 }
@@ -471,7 +471,7 @@ export async function createHomeCommand(db: Db, input: HomeInput, { geocode: fin
   const place = await locatePlace(input, find)
 
   return {
-    home: createHome(db, input),
+    home: await createHome(db, input),
     geocodeFailed: place === null,
   }
 }
@@ -480,7 +480,7 @@ export async function updateHomeCommand(db: Db, id: number, input: HomeInput, { 
   const place = await locatePlace(input, find)
 
   return {
-    home: updateHome(db, id, input),
+    home: await updateHome(db, id, input),
     geocodeFailed: place === null,
   }
 }
@@ -488,20 +488,20 @@ export async function updateHomeCommand(db: Db, id: number, input: HomeInput, { 
 // The new trip is created quietly and announced only once its stop is in and the destination points at it,
 // so followers never get a link to an empty trip
 export async function planDestinationCommand(db: Db, id: number, target: PlanTarget, { notify = true, geocode: find = geocode }: NotifyOptions & GeocodeOptions = {}) {
-  const destination = findDestination(db, id)
+  const destination = await findDestination(db, id)
   if (!destination)
     return undefined
 
   if ('tripId' in target) {
-    const planned = planDestination(db, id, target.tripId)!
-    const trip = db.select().from(trips).where(eq(trips.id, target.tripId)).get()!
+    const planned = (await planDestination(db, id, target.tripId))!
+    const trip = (await db.select().from(trips).where(eq(trips.id, target.tripId)))[0]!
 
     if (notify)
-      enqueueDestination(db, planned)
+      await enqueueDestination(db, planned)
     return { destination: planned, trip, geocodeFailed: false }
   }
 
-  const trip = createTripCommand(db, {
+  const trip = await createTripCommand(db, {
     ...target.trip,
     title: optional(target.trip.title) ?? destination.name,
   }, { notify: false })
@@ -511,11 +511,11 @@ export async function planDestinationCommand(db: Db, id: number, target: PlanTar
     lat: destination.lat,
     lng: destination.lng,
   }, { geocode: find })
-  const planned = planDestination(db, id, trip.id)!
+  const planned = (await planDestination(db, id, trip.id))!
 
   if (notify) {
-    notifyTripPublished(db, trip)
-    enqueueDestination(db, planned)
+    await notifyTripPublished(db, trip)
+    await enqueueDestination(db, planned)
   }
   return { destination: planned, trip, geocodeFailed }
 }

@@ -10,11 +10,11 @@ import { ValidationError } from './trips.ts'
 // My photo in the passport's frame. There's only ever one, so it lives at one key
 export const PORTRAIT_KEY = 'portrait.webp'
 
-const owner = eq(users.role, 'owner')
+const owner = () => eq(users.role, 'owner')
 
 // When I last set it, or null for none. It goes in the photo's URL, so a new one is never served from an old cache
-export function portraitStamp(db: Db) {
-  return db.select({ portraitAt: users.portraitAt }).from(users).where(owner).get()?.portraitAt ?? null
+export async function portraitStamp(db: Db) {
+  return (await db.select({ portraitAt: users.portraitAt }).from(users).where(owner()))[0]?.portraitAt ?? null
 }
 
 export async function setPortrait(db: Db, storage: Storage, file: { buffer: Buffer, type: string }) {
@@ -37,12 +37,12 @@ export async function setPortrait(db: Db, storage: Storage, file: { buffer: Buff
   }
 
   await storage.put(PORTRAIT_KEY, portrait, 'image/webp')
-  db.update(users).set({
+  await db.update(users).set({
     portraitAt: new Date().toISOString(),
-  }).where(owner).run()
+  }).where(owner())
 }
 
 export async function clearPortrait(db: Db, storage: Storage) {
   await storage.delete([PORTRAIT_KEY])
-  db.update(users).set({ portraitAt: null }).where(owner).run()
+  await db.update(users).set({ portraitAt: null }).where(owner())
 }

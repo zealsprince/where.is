@@ -32,19 +32,19 @@ const HOME_DETAIL = 0.001
 
 const MAX_COUNTRIES = 3
 
-function somedayFollowFor(user: User | null) {
+async function somedayFollowFor(user: User | null) {
   if (!user)
     return 'anonymous'
   if (user.role === 'owner')
     return 'owner'
-  if (followsEverything(db, user.id))
+  if (await followsEverything(db, user.id))
     return 'everything'
   return 'reader'
 }
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = async ({ locals }) => {
   const visible = tripVisibleTo(locals.user)
-  const rows = db.select({
+  const rows = await db.select({
     id: stops.id,
     tripId: stops.tripId,
     name: stops.name,
@@ -62,7 +62,6 @@ export const load: PageServerLoad = ({ locals }) => {
     .innerJoin(trips, eq(trips.id, stops.tripId))
     .where(visible)
     .orderBy(desc(trips.startDate), asc(stops.position))
-    .all()
 
   const stopsByTrip = groupBy(rows, row => row.tripId)
   const countries = new Map<number, string[]>()
@@ -75,12 +74,11 @@ export const load: PageServerLoad = ({ locals }) => {
 
   // A few of each trip's photos for the sidebar, so a trip shows something before it's opened. One held back from this
   // reader stays held back
-  const shots = db.select({ id: photos.id, tripId: photos.tripId, caption: photos.caption })
+  const shots = await db.select({ id: photos.id, tripId: photos.tripId, caption: photos.caption })
     .from(photos)
     .innerJoin(trips, eq(trips.id, photos.tripId))
     .where(and(visible, photoVisibleTo(locals.user)))
     .orderBy(asc(photos.position))
-    .all()
 
   const shotsByTrip = new Map<number, { photos: typeof shots, total: number }>()
   for (const shot of shots) {
@@ -92,9 +90,9 @@ export const load: PageServerLoad = ({ locals }) => {
   }
 
   // Day trips draw on the map but stay out of the legend and the country stamps
-  const dayTrips = dayTripRoutes(dayTripsWhere(db, visible))
+  const dayTrips = dayTripRoutes(await dayTripsWhere(db, visible))
 
-  const visibleTrips = db.select().from(trips).where(visible).orderBy(desc(trips.startDate)).all()
+  const visibleTrips = await db.select().from(trips).where(visible).orderBy(desc(trips.startDate))
   const tripsById = new Map(visibleTrips.map(trip => [trip.id, trip]))
 
   const now = new Date()
@@ -104,7 +102,7 @@ export const load: PageServerLoad = ({ locals }) => {
   // The dashed legs out from home and back. Home is only ever told to people who are signed in, and as coarsely as
   // the at home line has it. The way back waits until the trip is over
   const moves = locals.user
-    ? listHomes(db)
+    ? await listHomes(db)
     : []
   const placed = (day: string | null) => placedHome(moves, day)
 
@@ -122,21 +120,20 @@ export const load: PageServerLoad = ({ locals }) => {
   }))
   const phases = byPhase(listed, day, stopsOf)
 
-  const home = homeOn(db, day)
+  const home = await homeOn(db, day)
 
   // Trips this reader can't see still decide whether "at home" would be true
-  const hiddenStops = db.select({ tripId: stops.tripId, arriveOn: stops.arriveOn, departOn: stops.departOn }).from(stops).all()
-  const hiddenUnderway = db.select({ id: trips.id, startDate: trips.startDate, endDate: trips.endDate })
+  const hiddenStops = await db.select({ tripId: stops.tripId, arriveOn: stops.arriveOn, departOn: stops.departOn }).from(stops)
+  const hiddenUnderway = (await db.select({ id: trips.id, startDate: trips.startDate, endDate: trips.endDate })
     .from(trips)
-    .where(notInArray(trips.visibility, visibleVisibilities(locals.user)))
-    .all()
+    .where(notInArray(trips.visibility, visibleVisibilities(locals.user))))
     .some(trip => tripPhase(trip, day, hiddenStops.filter(stop => stop.tripId === trip.id)) === 'now')
 
-  const follow = somedayFollowFor(locals.user)
+  const follow = await somedayFollowFor(locals.user)
   const reader = follow === 'reader'
     ? locals.user
     : null
-  const destinations = visibleDestinations(db, locals.user)
+  const destinations = await visibleDestinations(db, locals.user)
 
   // A planned place links to its trip. Planned into a trip this reader can't see, it has to look exactly as it did
   // before: saying it's planned, or taking its pin and its follow button away, would give the trip away
@@ -144,7 +141,7 @@ export const load: PageServerLoad = ({ locals }) => {
     ? undefined
     : tripsById.get(tripId)
 
-  const someday = destinations.map(({ id, name, country, note, tripId }) => {
+  const someday = await Promise.all(destinations.map(async ({ id, name, country, note, tripId }) => {
     const trip = tripOf(tripId)
 
     return {
@@ -156,9 +153,9 @@ export const load: PageServerLoad = ({ locals }) => {
       trip: trip
         ? { slug: trip.slug, title: trip.title }
         : null,
-      following: Boolean(reader && !trip && isFollowingDestination(db, reader.id, id)),
+      following: Boolean(reader && !trip && await isFollowingDestination(db, reader.id, id)),
     }
-  })
+  }))
 
   // Planned places are on the map already through their trip's stops
   const somedayPins = destinations.flatMap(({ id, name, lat, lng, tripId }): SomedayPin[] =>
@@ -187,7 +184,7 @@ export const load: PageServerLoad = ({ locals }) => {
     }),
     dayTrips,
     // The legs out from home and back start and end there, so only signed-in readers get them
-    legs: legsOf(db, visibleTrips.map(trip => trip.id))
+    legs: (await legsOf(db, visibleTrips.map(trip => trip.id)))
       .filter(leg => locals.user || leg.segment === 'arrive')
       // The home map never zooms in past 11, where a thousandth of a degree is about a pixel and a half. Every trip's
       // roads at full detail came to about 20k points
@@ -200,10 +197,10 @@ export const load: PageServerLoad = ({ locals }) => {
     someday,
     somedayPins,
     somedayFollow: follow,
-    portrait: portraitStamp(db),
+    portrait: await portraitStamp(db),
     // What this guest has put forward. I have the admin for that, and a visitor has to sign in first
     suggested: locals.user && (follow === 'reader' || follow === 'everything')
-      ? suggestionsBy(db, locals.user.id)
+      ? await suggestionsBy(db, locals.user.id)
       : null,
     // For the passport. The same people who may be told I'm at home may know where that is
     home: locals.user && home
@@ -216,7 +213,7 @@ export const load: PageServerLoad = ({ locals }) => {
 async function visibleDestination(request: Request, user: User, locale: Locale) {
   const id = Number((await request.formData()).get('destinationId'))
   const destination = Number.isInteger(id)
-    ? findDestination(db, id)
+    ? await findDestination(db, id)
     : undefined
   if (!destination || !visibleVisibilities(user).includes(destination.visibility))
     error(404, createT(locale)('errors.destinationNotFound'))
@@ -289,7 +286,7 @@ export const actions: Actions = {
   },
   addStop: async ({ request, locals }) => {
     const { form, spot } = await ownSpot(request, locals)
-    const trip = db.select({ id: trips.id, title: trips.title }).from(trips).where(eq(trips.id, Number(form.get('tripId')))).get()
+    const [trip] = await db.select({ id: trips.id, title: trips.title }).from(trips).where(eq(trips.id, Number(form.get('tripId'))))
     if (!trip)
       error(404, createT(locals.locale)('errors.tripNotFound'))
 
@@ -303,14 +300,14 @@ export const actions: Actions = {
     // Once it's planned the trip carries the news, so there's nothing left to wait for. A trip this reader can't see
     // carries nothing to them, and a follow button that quietly did nothing would say why
     const planned = destination.tripId !== null
-      && Boolean(db.select({ id: trips.id }).from(trips).where(and(eq(trips.id, destination.tripId), tripVisibleTo(user))).get())
+      && Boolean((await db.select({ id: trips.id }).from(trips).where(and(eq(trips.id, destination.tripId), tripVisibleTo(user))))[0])
     if (user.role !== 'owner' && !planned)
-      followDestination(db, user.id, destination.id)
+      await followDestination(db, user.id, destination.id)
   },
   unfollow: async ({ request, locals }) => {
     const user = signedIn(locals)
     const destination = await visibleDestination(request, user, locals.locale)
-    unfollowDestination(db, user.id, destination.id)
+    await unfollowDestination(db, user.id, destination.id)
   },
   suggest: async ({ request, locals }) => {
     const user = signedIn(locals)
@@ -334,6 +331,6 @@ export const actions: Actions = {
     const user = signedIn(locals)
     const id = Number((await request.formData()).get('id'))
     if (Number.isInteger(id))
-      withdrawSuggestion(db, user.id, id)
+      await withdrawSuggestion(db, user.id, id)
   },
 }

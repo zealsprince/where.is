@@ -15,7 +15,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals, url }) =>
 
   setLocaleCookie(cookies, locale)
   if (locals.user)
-    db.update(users).set({ locale }).where(eq(users.id, locals.user.id)).run()
+    await db.update(users).set({ locale }).where(eq(users.id, locals.user.id))
 
   redirect(303, backTo(request.headers.get('referer'), url.origin))
 }

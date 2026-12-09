@@ -17,11 +17,10 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   if (!Number.isInteger(id) || !isVariant(params.variant))
     notFound()
 
-  const photo = db.select({ id: photos.id, tripId: photos.tripId, hdr: photos.hdr })
+  const [photo] = await db.select({ id: photos.id, tripId: photos.tripId, hdr: photos.hdr })
     .from(photos)
     .innerJoin(trips, eq(trips.id, photos.tripId))
     .where(and(eq(photos.id, id), tripVisibleTo(locals.user), photoVisibleTo(locals.user)))
-    .get()
   if (!photo)
     notFound()
 

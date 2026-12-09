@@ -7,7 +7,7 @@ import { db } from '#lib/server/db/index.ts'
 import { ValidationError } from '#lib/server/trips.ts'
 
 export const POST: RequestHandler = endpoint(async ({ params, request }) => {
-  const destination = destinationById(pathId(params.id))
+  const destination = await destinationById(pathId(params.id))
   const body = await readBody(request)
 
   let target: PlanTarget
@@ -20,7 +20,7 @@ export const POST: RequestHandler = endpoint(async ({ params, request }) => {
     if (PLAN_TRIP_FIELDS.some(name => Object.hasOwn(body, name)))
       badRequest('Send either tripSlug or the fields for a new trip, not both')
 
-    const trip = findTrip(String(body.tripSlug))
+    const trip = await findTrip(String(body.tripSlug))
     if (!trip)
       throw new ValidationError('errors.tripNotFound')
 

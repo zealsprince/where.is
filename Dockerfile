@@ -18,13 +18,14 @@ RUN apt-get update \
   && apt-get autoremove -y \
   && rm -rf /var/lib/apt/lists/*
 
-# The server runs from here, migrations load from ./drizzle
+# The server runs from here, migrations load from ./drizzle, or ./drizzle-pg on Postgres
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/build ./build
 COPY drizzle ./drizzle
+COPY drizzle-pg ./drizzle-pg
 COPY litestream.yml /etc/litestream.yml
 COPY scripts/start.sh ./start.sh
 

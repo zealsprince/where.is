@@ -7,9 +7,9 @@ import { db } from '#lib/server/db/index.ts'
 import { stops, trips } from '#lib/server/db/schema.ts'
 import { attempt, fields } from '#lib/server/form.ts'
 
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = async () => {
   return {
-    trips: db.select({
+    trips: await db.select({
       id: trips.id,
       title: trips.title,
       startDate: trips.startDate,
@@ -20,8 +20,7 @@ export const load: PageServerLoad = () => {
       .from(trips)
       .leftJoin(stops, eq(stops.tripId, trips.id))
       .groupBy(trips.id)
-      .orderBy(desc(trips.startDate))
-      .all(),
+      .orderBy(desc(trips.startDate)),
   }
 }
 

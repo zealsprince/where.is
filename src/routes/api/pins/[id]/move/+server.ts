@@ -5,8 +5,8 @@ import { moveDayTripPinCommand } from '#lib/server/commands.ts'
 import { db } from '#lib/server/db/index.ts'
 
 export const POST: RequestHandler = endpoint(async ({ params, request }) => {
-  const pin = pinById(pathId(params.id))
+  const pin = await pinById(pathId(params.id))
 
   await moveDayTripPinCommand(db, pin.id, direction(await readBody(request)))
-  return json(pinById(pin.id))
+  return json(await pinById(pin.id))
 })

@@ -1,22 +1,21 @@
 import type { Actions, PageServerLoad } from './$types'
-import { and, asc, desc, eq, inArray, isNotNull, or } from 'drizzle-orm'
-import { alias } from 'drizzle-orm/sqlite-core'
+import { and, asc, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
 import { groupBy } from '#lib/group.ts'
 import { countryTally } from '#lib/passport.ts'
 import { signedIn } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
-import { destinations, stops, subscriptions, trips } from '#lib/server/db/schema.ts'
+import { alias, destinations, stops, subscriptions, trips } from '#lib/server/db/schema.ts'
 import { follow, followsEverything, unfollow, unfollowDestination } from '#lib/server/subscriptions.ts'
 import { destinationVisibleTo, tripVisibleTo, visibleVisibilities } from '#lib/server/visibility.ts'
 
-// The trip a followed place got planned into, joined a second time next to the followed trip
-const planned = alias(trips, 'planned')
-
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = async ({ locals }) => {
   const user = signedIn(locals)
 
+  // The trip a followed place got planned into, joined a second time next to the followed trip
+  const planned = alias(trips, 'planned')
+
   // One pass over the subscriptions: a row is either a trip or a someday place
-  const subscribed = db.select({
+  const subscribed = await db.select({
     trip: {
       id: trips.id,
       slug: trips.slug,
@@ -40,19 +39,17 @@ export const load: PageServerLoad = ({ locals }) => {
         and(isNotNull(subscriptions.destinationId), destinationVisibleTo(user)),
       ),
     ))
-    .orderBy(desc(trips.startDate), asc(destinations.name))
-    .all()
+    // Spelled out because Postgres sorts nulls to the other end from SQLite
+    .orderBy(sql`${desc(trips.startDate)} nulls last`, asc(destinations.name))
 
-  const visible = db.select({ id: trips.id, startDate: trips.startDate })
+  const visible = await db.select({ id: trips.id, startDate: trips.startDate })
     .from(trips)
     .where(tripVisibleTo(user))
     .orderBy(desc(trips.startDate))
-    .all()
   const rows = visible.length
-    ? db.select({ tripId: stops.tripId, country: stops.country })
+    ? await db.select({ tripId: stops.tripId, country: stops.country })
         .from(stops)
         .where(inArray(stops.tripId, visible.map(trip => trip.id)))
-        .all()
     : []
   const countriesOf = groupBy(rows.filter(row => row.country), row => row.tripId, row => row.country!)
   const visited = visible.map(trip => ({ startDate: trip.startDate, countries: countriesOf.get(trip.id) ?? [] }))
@@ -67,7 +64,7 @@ export const load: PageServerLoad = ({ locals }) => {
     // The passport's stamps: a country for every place I've stopped on a trip this reader can see
     stamps: countryTally(visited),
     tripCount: visible.length,
-    followsEverything: followsEverything(db, user.id),
+    followsEverything: await followsEverything(db, user.id),
     followed: subscribed.flatMap(({ trip }) => trip
       ? [trip]
       : []),
@@ -80,22 +77,22 @@ export const load: PageServerLoad = ({ locals }) => {
 }
 
 export const actions: Actions = {
-  followAll: ({ locals }) => {
-    follow(db, signedIn(locals).id, null)
+  followAll: async ({ locals }) => {
+    await follow(db, signedIn(locals).id, null)
   },
-  unfollowAll: ({ locals }) => {
-    unfollow(db, signedIn(locals).id, null)
+  unfollowAll: async ({ locals }) => {
+    await unfollow(db, signedIn(locals).id, null)
   },
   unfollow: async ({ request, locals }) => {
     const user = signedIn(locals)
     const tripId = Number((await request.formData()).get('tripId'))
     if (Number.isInteger(tripId))
-      unfollow(db, user.id, tripId)
+      await unfollow(db, user.id, tripId)
   },
   unfollowSomeday: async ({ request, locals }) => {
     const user = signedIn(locals)
     const destinationId = Number((await request.formData()).get('destinationId'))
     if (Number.isInteger(destinationId))
-      unfollowDestination(db, user.id, destinationId)
+      await unfollowDestination(db, user.id, destinationId)
   },
 }

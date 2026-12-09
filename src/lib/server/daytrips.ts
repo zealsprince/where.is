@@ -59,8 +59,8 @@ function pinValues(input: PinInput) {
 }
 
 // The base stop and its trip, for ownership checks, touching the trip and geocoding next to the base
-export function dayTripBase(db: Pick<Db, 'select'>, dayTripId: number) {
-  return db.select({
+export async function dayTripBase(db: Pick<Db, 'select'>, dayTripId: number) {
+  const [row] = await db.select({
     tripId: stops.tripId,
     stopId: stops.id,
     country: stops.country,
@@ -70,16 +70,15 @@ export function dayTripBase(db: Pick<Db, 'select'>, dayTripId: number) {
     .from(dayTrips)
     .innerJoin(stops, eq(stops.id, dayTrips.stopId))
     .where(eq(dayTrips.id, dayTripId))
-    .get()
+  return row
 }
 
-export function pinTripId(db: Pick<Db, 'select'>, pinId: number) {
-  return db.select({ tripId: stops.tripId })
+export async function pinTripId(db: Pick<Db, 'select'>, pinId: number) {
+  return (await db.select({ tripId: stops.tripId })
     .from(dayTripPins)
     .innerJoin(dayTrips, eq(dayTrips.id, dayTripPins.dayTripId))
     .innerJoin(stops, eq(stops.id, dayTrips.stopId))
-    .where(eq(dayTripPins.id, pinId))
-    .get()
+    .where(eq(dayTripPins.id, pinId)))[0]
     ?.tripId
 }
 
@@ -94,178 +93,171 @@ function neighbours(rows: { id: number, position: number }[], id: number, direct
     : [rows[index], other] as const
 }
 
-export function addDayTrip(db: Db, stopId: number, input: DayTripInput): DayTrip | undefined {
+export async function addDayTrip(db: Db, stopId: number, input: DayTripInput): Promise<DayTrip | undefined> {
   const values = dayTripValues(input)
-  return db.transaction((tx) => {
-    const stop = tx.select({ tripId: stops.tripId }).from(stops).where(eq(stops.id, stopId)).get()
+  return db.transaction(async (tx) => {
+    const [stop] = await tx.select({ tripId: stops.tripId }).from(stops).where(eq(stops.id, stopId))
     if (!stop)
       return undefined
-    const { last } = tx.select({
+    const { last } = (await tx.select({
       last: max(dayTrips.position),
-    }).from(dayTrips).where(eq(dayTrips.stopId, stopId)).get() ?? {}
-    const dayTrip = tx.insert(dayTrips).values({ ...values, stopId, position: (last ?? 0) + 1 }).returning().get()
-    touch(tx, stop.tripId)
+    }).from(dayTrips).where(eq(dayTrips.stopId, stopId)))[0] ?? {}
+    const [dayTrip] = await tx.insert(dayTrips).values({ ...values, stopId, position: (last ?? 0) + 1 }).returning()
+    await touch(tx, stop.tripId)
     return dayTrip
   })
 }
 
-export function updateDayTrip(db: Db, id: number, input: DayTripInput): DayTrip | undefined {
+export async function updateDayTrip(db: Db, id: number, input: DayTripInput): Promise<DayTrip | undefined> {
   const values = dayTripValues(input)
-  const dayTrip = db.update(dayTrips).set(values).where(eq(dayTrips.id, id)).returning().get()
-  const base = dayTrip && dayTripBase(db, id)
+  const [dayTrip] = await db.update(dayTrips).set(values).where(eq(dayTrips.id, id)).returning()
+  const base = dayTrip && await dayTripBase(db, id)
   if (base)
-    touch(db, base.tripId)
+    await touch(db, base.tripId)
   return dayTrip
 }
 
-export function deleteDayTrip(db: Db, id: number) {
-  return db.transaction((tx) => {
-    const base = dayTripBase(tx, id)
+export async function deleteDayTrip(db: Db, id: number) {
+  return db.transaction(async (tx) => {
+    const base = await dayTripBase(tx, id)
     if (!base)
       return false
-    tx.delete(dayTrips).where(eq(dayTrips.id, id)).run()
-    const rest = tx.select({ id: dayTrips.id }).from(dayTrips).where(eq(dayTrips.stopId, base.stopId)).orderBy(asc(dayTrips.position)).all()
-    rest.forEach((row, index) => {
-      tx.update(dayTrips).set({ position: index + 1 }).where(eq(dayTrips.id, row.id)).run()
-    })
-    touch(tx, base.tripId)
+    await tx.delete(dayTrips).where(eq(dayTrips.id, id))
+    const rest = await tx.select({ id: dayTrips.id }).from(dayTrips).where(eq(dayTrips.stopId, base.stopId)).orderBy(asc(dayTrips.position))
+    for (const [index, row] of rest.entries())
+      await tx.update(dayTrips).set({ position: index + 1 }).where(eq(dayTrips.id, row.id))
+    await touch(tx, base.tripId)
     return true
   })
 }
 
-export function moveDayTrip(db: Db, id: number, direction: Direction) {
-  return db.transaction((tx) => {
-    const base = dayTripBase(tx, id)
+export async function moveDayTrip(db: Db, id: number, direction: Direction) {
+  return db.transaction(async (tx) => {
+    const base = await dayTripBase(tx, id)
     if (!base)
       return false
-    const siblings = tx.select({ id: dayTrips.id, position: dayTrips.position })
+    const siblings = await tx.select({ id: dayTrips.id, position: dayTrips.position })
       .from(dayTrips)
       .where(eq(dayTrips.stopId, base.stopId))
       .orderBy(asc(dayTrips.position))
-      .all()
     const pair = neighbours(siblings, id, direction)
     if (!pair)
       return false
     const [row, other] = pair
-    tx.update(dayTrips).set({ position: other.position }).where(eq(dayTrips.id, row.id)).run()
-    tx.update(dayTrips).set({ position: row.position }).where(eq(dayTrips.id, other.id)).run()
-    touch(tx, base.tripId)
+    await tx.update(dayTrips).set({ position: other.position }).where(eq(dayTrips.id, row.id))
+    await tx.update(dayTrips).set({ position: row.position }).where(eq(dayTrips.id, other.id))
+    await touch(tx, base.tripId)
     return true
   })
 }
 
-export function addDayTripPin(db: Db, dayTripId: number, input: PinInput): DayTripPin | undefined {
+export async function addDayTripPin(db: Db, dayTripId: number, input: PinInput): Promise<DayTripPin | undefined> {
   const values = pinValues(input)
-  return db.transaction((tx) => {
-    const base = dayTripBase(tx, dayTripId)
+  return db.transaction(async (tx) => {
+    const base = await dayTripBase(tx, dayTripId)
     if (!base)
       return undefined
-    const { last } = tx.select({
+    const { last } = (await tx.select({
       last: max(dayTripPins.position),
-    }).from(dayTripPins).where(eq(dayTripPins.dayTripId, dayTripId)).get() ?? {}
-    const pin = tx.insert(dayTripPins).values({ ...values, dayTripId, position: (last ?? 0) + 1 }).returning().get()
-    touch(tx, base.tripId)
+    }).from(dayTripPins).where(eq(dayTripPins.dayTripId, dayTripId)))[0] ?? {}
+    const [pin] = await tx.insert(dayTripPins).values({ ...values, dayTripId, position: (last ?? 0) + 1 }).returning()
+    await touch(tx, base.tripId)
     return pin
   })
 }
 
-export function updateDayTripPin(db: Db, id: number, input: PinInput): DayTripPin | undefined {
+export async function updateDayTripPin(db: Db, id: number, input: PinInput): Promise<DayTripPin | undefined> {
   const values = pinValues(input)
-  const pin = db.update(dayTripPins).set(values).where(eq(dayTripPins.id, id)).returning().get()
-  const tripId = pin && pinTripId(db, id)
+  const [pin] = await db.update(dayTripPins).set(values).where(eq(dayTripPins.id, id)).returning()
+  const tripId = pin && await pinTripId(db, id)
   if (tripId)
-    touch(db, tripId)
+    await touch(db, tripId)
   return pin
 }
 
-export function deleteDayTripPin(db: Db, id: number) {
-  return db.transaction((tx) => {
-    const tripId = pinTripId(tx, id)
-    const pin = tx.delete(dayTripPins).where(eq(dayTripPins.id, id)).returning().get()
+export async function deleteDayTripPin(db: Db, id: number) {
+  return db.transaction(async (tx) => {
+    const tripId = await pinTripId(tx, id)
+    const [pin] = await tx.delete(dayTripPins).where(eq(dayTripPins.id, id)).returning()
     if (!pin || !tripId)
       return false
-    const rest = tx.select({ id: dayTripPins.id }).from(dayTripPins).where(eq(dayTripPins.dayTripId, pin.dayTripId)).orderBy(asc(dayTripPins.position)).all()
-    rest.forEach((row, index) => {
-      tx.update(dayTripPins).set({ position: index + 1 }).where(eq(dayTripPins.id, row.id)).run()
-    })
-    touch(tx, tripId)
+    const rest = await tx.select({ id: dayTripPins.id }).from(dayTripPins).where(eq(dayTripPins.dayTripId, pin.dayTripId)).orderBy(asc(dayTripPins.position))
+    for (const [index, row] of rest.entries())
+      await tx.update(dayTripPins).set({ position: index + 1 }).where(eq(dayTripPins.id, row.id))
+    await touch(tx, tripId)
     return true
   })
 }
 
-export function moveDayTripPin(db: Db, id: number, direction: Direction) {
-  return db.transaction((tx) => {
-    const pin = tx.select({ dayTripId: dayTripPins.dayTripId }).from(dayTripPins).where(eq(dayTripPins.id, id)).get()
-    const tripId = pinTripId(tx, id)
+export async function moveDayTripPin(db: Db, id: number, direction: Direction) {
+  return db.transaction(async (tx) => {
+    const [pin] = await tx.select({ dayTripId: dayTripPins.dayTripId }).from(dayTripPins).where(eq(dayTripPins.id, id))
+    const tripId = await pinTripId(tx, id)
     if (!pin || !tripId)
       return false
-    const siblings = tx.select({ id: dayTripPins.id, position: dayTripPins.position })
+    const siblings = await tx.select({ id: dayTripPins.id, position: dayTripPins.position })
       .from(dayTripPins)
       .where(eq(dayTripPins.dayTripId, pin.dayTripId))
       .orderBy(asc(dayTripPins.position))
-      .all()
     const pair = neighbours(siblings, id, direction)
     if (!pair)
       return false
     const [row, other] = pair
-    tx.update(dayTripPins).set({ position: other.position }).where(eq(dayTripPins.id, row.id)).run()
-    tx.update(dayTripPins).set({ position: row.position }).where(eq(dayTripPins.id, other.id)).run()
-    touch(tx, tripId)
+    await tx.update(dayTripPins).set({ position: other.position }).where(eq(dayTripPins.id, row.id))
+    await tx.update(dayTripPins).set({ position: row.position }).where(eq(dayTripPins.id, other.id))
+    await touch(tx, tripId)
     return true
   })
 }
 
 // What routing a day trip needs: how it went, where it set out from, and its pins in order
-export function dayTripCourse(db: Pick<Db, 'select'>, dayTripId: number) {
-  const dayTrip = db.select({ mode: dayTrips.mode }).from(dayTrips).where(eq(dayTrips.id, dayTripId)).get()
-  const base = dayTripBase(db, dayTripId)
+export async function dayTripCourse(db: Pick<Db, 'select'>, dayTripId: number) {
+  const [dayTrip] = await db.select({ mode: dayTrips.mode }).from(dayTrips).where(eq(dayTrips.id, dayTripId))
+  const base = await dayTripBase(db, dayTripId)
   if (!dayTrip || !base)
     return undefined
 
-  const pins = db.select({ lat: dayTripPins.lat, lng: dayTripPins.lng })
+  const pins = await db.select({ lat: dayTripPins.lat, lng: dayTripPins.lng })
     .from(dayTripPins)
     .where(eq(dayTripPins.dayTripId, dayTripId))
     .orderBy(asc(dayTripPins.position))
-    .all()
   return { mode: dayTrip.mode, base, pins }
 }
 
-export function setDayTripPath(db: Db, id: number, path: [number, number][] | null) {
-  return db.update(dayTrips)
+export async function setDayTripPath(db: Db, id: number, path: [number, number][] | null) {
+  const [row] = await db.update(dayTrips)
     .set({ path })
     .where(eq(dayTrips.id, id))
     .returning()
-    .get()
+  return row
 }
 
-export function dayTripIdsAt(db: Pick<Db, 'select'>, stopId: number) {
-  return db.select({ id: dayTrips.id }).from(dayTrips).where(eq(dayTrips.stopId, stopId)).all().map(row => row.id)
+export async function dayTripIdsAt(db: Pick<Db, 'select'>, stopId: number) {
+  return (await db.select({ id: dayTrips.id }).from(dayTrips).where(eq(dayTrips.stopId, stopId))).map(row => row.id)
 }
 
-export function dayTripOfPin(db: Pick<Db, 'select'>, pinId: number) {
-  return db.select({ dayTripId: dayTripPins.dayTripId }).from(dayTripPins).where(eq(dayTripPins.id, pinId)).get()?.dayTripId
+export async function dayTripOfPin(db: Pick<Db, 'select'>, pinId: number) {
+  return (await db.select({ dayTripId: dayTripPins.dayTripId }).from(dayTripPins).where(eq(dayTripPins.id, pinId)))[0]?.dayTripId
 }
 
 // Day trips of every stop matching the condition, keyed by stop id, in two queries however many stops there are
-export function dayTripsWhere(db: Db, where: SQL | undefined): Record<number, DayTripWithPins[]> {
-  const rows = db.select({ dayTrip: dayTrips, stopPosition: stops.position })
+export async function dayTripsWhere(db: Db, where: SQL | undefined): Promise<Record<number, DayTripWithPins[]>> {
+  const rows = await db.select({ dayTrip: dayTrips, stopPosition: stops.position })
     .from(dayTrips)
     .innerJoin(stops, eq(stops.id, dayTrips.stopId))
     .innerJoin(trips, eq(trips.id, stops.tripId))
     .where(where)
     .orderBy(asc(dayTrips.stopId), asc(dayTrips.position))
-    .all()
   if (!rows.length)
     return {}
 
-  const pins = db.select({ pin: dayTripPins })
+  const pins = await db.select({ pin: dayTripPins })
     .from(dayTripPins)
     .innerJoin(dayTrips, eq(dayTrips.id, dayTripPins.dayTripId))
     .innerJoin(stops, eq(stops.id, dayTrips.stopId))
     .innerJoin(trips, eq(trips.id, stops.tripId))
     .where(where)
     .orderBy(asc(dayTripPins.dayTripId), asc(dayTripPins.position))
-    .all()
   const pinsByDayTrip = Map.groupBy(pins.map(row => row.pin), pin => pin.dayTripId)
 
   const byStop = Map.groupBy(rows, row => row.dayTrip.stopId)
@@ -282,19 +274,19 @@ export function dayTripsWhere(db: Db, where: SQL | undefined): Record<number, Da
   }))
 }
 
-export function dayTripsForTrip(db: Db, tripId: number) {
+export async function dayTripsForTrip(db: Db, tripId: number) {
   return dayTripsWhere(db, eq(stops.tripId, tripId))
 }
 
 // Narrows a write to day trips of one trip, for the admin's ownership checks
-export function dayTripInTrip(db: Db, dayTripId: number, tripId: number) {
-  return dayTripBase(db, dayTripId)?.tripId === tripId
+export async function dayTripInTrip(db: Db, dayTripId: number, tripId: number) {
+  return (await dayTripBase(db, dayTripId))?.tripId === tripId
 }
 
-export function pinInTrip(db: Db, pinId: number, tripId: number) {
-  return pinTripId(db, pinId) === tripId
+export async function pinInTrip(db: Db, pinId: number, tripId: number) {
+  return await pinTripId(db, pinId) === tripId
 }
 
-export function stopInTrip(db: Db, stopId: number, tripId: number) {
-  return Boolean(db.select({ id: stops.id }).from(stops).where(and(eq(stops.id, stopId), eq(stops.tripId, tripId))).get())
+export async function stopInTrip(db: Db, stopId: number, tripId: number) {
+  return Boolean((await db.select({ id: stops.id }).from(stops).where(and(eq(stops.id, stopId), eq(stops.tripId, tripId))))[0])
 }

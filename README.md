@@ -12,7 +12,18 @@ npm run dev
 npm run lint
 npm run check
 npm test
+npm run test:postgres
 npm run build
+```
+
+`npm run test:postgres` runs the tests on an in-process Postgres instead of SQLite.
+
+### Postgres
+
+The data lives in SQLite at `DATABASE_PATH` unless `DATABASE_URL` is set to a Postgres URL:
+
+```sh
+DATABASE_URL=postgres://user:password@host:5432/where
 ```
 
 ### CLI

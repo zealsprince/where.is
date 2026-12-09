@@ -12,8 +12,8 @@ import { users } from '#lib/server/db/schema.ts'
 import { sendLoginLink } from '#lib/server/email.ts'
 import { allowSubmission } from '#lib/server/ratelimit.ts'
 
-export const load: PageServerLoad = ({ params, request, locals }) => {
-  const invite = getInvite(db, params.token)
+export const load: PageServerLoad = async ({ params, request, locals }) => {
+  const invite = await getInvite(db, params.token)
 
   // After a successful redeem the invite's used, so the load that follows the action has to let it through
   if (request.method !== 'POST' && !invite)
@@ -28,21 +28,21 @@ export const load: PageServerLoad = ({ params, request, locals }) => {
 export const actions: Actions = {
   default: async ({ params, request, locals, cookies, getClientAddress }) => {
     const t = createT(locals.locale)
-    const invite = getInvite(db, params.token)
+    const invite = await getInvite(db, params.token)
     if (!invite)
       error(404, t('errors.notFound'))
 
     // The link came out of their own inbox, which is all a sign-in link proves too, so there's no second email to
     // wait for. It takes this press and not the visit, because mail scanners follow every link in a message
     if (invite.email) {
-      const guest = redeemInvite(db, params.token, invite.email)
+      const guest = await redeemInvite(db, params.token, invite.email)
       if (!guest)
         error(404, t('errors.notFound'))
 
       if (!guest.locale)
-        db.update(users).set({ locale: locals.locale }).where(eq(users.id, guest.id)).run()
+        await db.update(users).set({ locale: locals.locale }).where(eq(users.id, guest.id))
 
-      setSessionCookie(cookies, createSession(db, guest.id))
+      setSessionCookie(cookies, await createSession(db, guest.id))
       redirect(303, resolve('/'))
     }
 
@@ -62,7 +62,7 @@ export const actions: Actions = {
       })
     }
 
-    if (!redeemInvite(db, params.token, email))
+    if (!await redeemInvite(db, params.token, email))
       error(404, t('errors.notFound'))
 
     await sendLoginLink(db, email, locals.locale, true)

@@ -5,8 +5,8 @@ import { moveDayTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 
 export const POST: RequestHandler = endpoint(async ({ params, request }) => {
-  const dayTrip = dayTripById(pathId(params.id))
+  const dayTrip = await dayTripById(pathId(params.id))
 
-  moveDayTrip(db, dayTrip.id, direction(await readBody(request)))
-  return json(dayTripById(dayTrip.id))
+  await moveDayTrip(db, dayTrip.id, direction(await readBody(request)))
+  return json(await dayTripById(dayTrip.id))
 })

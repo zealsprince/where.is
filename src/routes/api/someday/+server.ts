@@ -5,8 +5,8 @@ import { createDestinationCommand } from '#lib/server/commands.ts'
 import { db } from '#lib/server/db/index.ts'
 import { listDestinations } from '#lib/server/destinations.ts'
 
-export const GET: RequestHandler = () => {
-  return json(listDestinations(db))
+export const GET: RequestHandler = async () => {
+  return json(await listDestinations(db))
 }
 
 export const POST: RequestHandler = endpoint(async ({ request }) => {

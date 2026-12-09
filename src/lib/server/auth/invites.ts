@@ -5,9 +5,9 @@ import { invites, users } from '../db/schema.ts'
 import { normalizeEmail } from './login.ts'
 import { generateToken, hashToken } from './tokens.ts'
 
-export function createInvite(db: Db, ownerId: number, note: string | null, expiresAt?: string | null, email?: string | null) {
+export async function createInvite(db: Db, ownerId: number, note: string | null, expiresAt?: string | null, email?: string | null) {
   const token = generateToken()
-  db.insert(invites).values({
+  await db.insert(invites).values({
     tokenHash: hashToken(token),
     note,
     email: email
@@ -15,7 +15,7 @@ export function createInvite(db: Db, ownerId: number, note: string | null, expir
       : null,
     createdBy: ownerId,
     expiresAt: expiresAt ?? null,
-  }).run()
+  })
   return token
 }
 
@@ -27,27 +27,26 @@ function usable(rawToken: string) {
   )
 }
 
-export function getInvite(db: Db, rawToken: string): Invite | null {
-  return db.select().from(invites).where(usable(rawToken)).get() ?? null
+export async function getInvite(db: Db, rawToken: string): Promise<Invite | null> {
+  return (await db.select().from(invites).where(usable(rawToken)))[0] ?? null
 }
 
-export function redeemInvite(db: Db, rawToken: string, email: string): User | null {
+export async function redeemInvite(db: Db, rawToken: string, email: string): Promise<User | null> {
   const address = normalizeEmail(email)
-  return db.transaction((tx) => {
-    const invite = tx.select({ id: invites.id }).from(invites).where(usable(rawToken)).get()
+  return db.transaction(async (tx) => {
+    const [invite] = await tx.select({ id: invites.id }).from(invites).where(usable(rawToken))
     if (!invite)
       return null
 
-    const user = tx.select().from(users).where(eq(users.email, address)).get()
-      ?? tx.insert(users).values({ email: address }).returning().get()
+    const user = (await tx.select().from(users).where(eq(users.email, address)))[0]
+      ?? (await tx.insert(users).values({ email: address }).returning())[0]
 
-    tx.update(invites)
+    await tx.update(invites)
       .set({
         usedAt: new Date().toISOString(),
         usedBy: user.id,
       })
       .where(eq(invites.id, invite.id))
-      .run()
 
     return user
   })

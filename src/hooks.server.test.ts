@@ -4,23 +4,21 @@ import { createApiKey, revokeApiKey } from '#lib/server/auth/apikeys.ts'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { createSession } from '#lib/server/auth/sessions.ts'
 import { db } from '#lib/server/db/index.ts'
-import { runMigrations } from '#lib/server/db/migrate.ts'
 import { users } from '#lib/server/db/schema.ts'
 import { handle } from './hooks.server.ts'
 
+vi.mock('#lib/server/db/index.ts', async () => (await import('#lib/server/db/testing.ts')).testDbModule())
 vi.mock('$app/env/private', () => ({
-  DATABASE_PATH: ':memory:',
   OWNER_EMAIL: 'owner@example.com',
   ORIGIN: 'https://where.example',
   RESEND_API_KEY: undefined,
   EMAIL_FROM: 'test@example.com',
 }))
 
-let owner: ReturnType<typeof ensureOwner>
+let owner: Awaited<ReturnType<typeof ensureOwner>>
 
-beforeAll(() => {
-  runMigrations(db)
-  owner = ensureOwner(db, 'owner@example.com')
+beforeAll(async () => {
+  owner = await ensureOwner(db, 'owner@example.com')
 })
 
 function apiEvent(authorization?: string) {
@@ -51,7 +49,7 @@ describe('the API gate', () => {
   })
 
   it('resolves the owner for a valid key', async () => {
-    const { key } = createApiKey(db, owner.id, 'script')
+    const { key } = await createApiKey(db, owner.id, 'script')
     const event = apiEvent(`Bearer ${key}`)
     const { response, resolve } = await call(event)
 
@@ -62,8 +60,8 @@ describe('the API gate', () => {
   })
 
   it('answers 401 for a revoked key', async () => {
-    const { key, row } = createApiKey(db, owner.id, 'old laptop')
-    revokeApiKey(db, row.id, owner.id)
+    const { key, row } = await createApiKey(db, owner.id, 'old laptop')
+    await revokeApiKey(db, row.id, owner.id)
     const { response, resolve } = await call(apiEvent(`Bearer ${key}`))
 
     expect(response.status).toBe(401)
@@ -111,7 +109,7 @@ describe('the size of a form', () => {
   it('leaves my own uploads alone, in admin, on a trip and for my passport photo', async () => {
     for (const route of ['/admin/trips/[id]', '/trips/[slug]', '/']) {
       const mine = {
-        session: createSession(db, owner.id),
+        session: await createSession(db, owner.id),
       }
       const { resolve } = await call(post(route, mine, 10 * 1024 * 1024))
 
@@ -152,31 +150,31 @@ describe('the theme', () => {
 })
 
 describe('looking at the site as someone else', () => {
-  const asOwner = (view: string) => ({
-    session: createSession(db, owner.id),
+  const asOwner = async (view: string) => ({
+    session: await createSession(db, owner.id),
     view_as: view,
   })
 
   it('turns me into a guest, or into nobody, for every page', async () => {
-    const guest = pageEvent('/', asOwner('guest'))
+    const guest = pageEvent('/', await asOwner('guest'))
     await call(guest)
     expect(guest.locals).toMatchObject({
       viewingAs: 'guest',
       user: { id: owner.id, role: 'guest' },
     })
 
-    const visitor = pageEvent('/', asOwner('public'))
+    const visitor = pageEvent('/', await asOwner('public'))
     await call(visitor)
     expect(visitor.locals).toMatchObject({ viewingAs: 'public', user: null })
   })
 
   it('shuts admin the way it is shut for them', async () => {
-    await expect(call(pageEvent('/admin', asOwner('guest')))).rejects.toMatchObject({ status: 404 })
-    await expect(call(pageEvent('/admin', asOwner('public')))).rejects.toMatchObject({ status: 404 })
+    await expect(call(pageEvent('/admin', await asOwner('guest')))).rejects.toMatchObject({ status: 404 })
+    await expect(call(pageEvent('/admin', await asOwner('public')))).rejects.toMatchObject({ status: 404 })
   })
 
   it('writes nothing, apart from the way back, signing out, the language and the theme', async () => {
-    await expect(call(pageEvent('/trips/[slug]', asOwner('guest'), 'POST'))).rejects.toMatchObject({ status: 403 })
+    await expect(call(pageEvent('/trips/[slug]', await asOwner('guest'), 'POST'))).rejects.toMatchObject({ status: 403 })
 
     for (const route of [
       '/view-as',
@@ -184,13 +182,13 @@ describe('looking at the site as someone else', () => {
       '/locale',
       '/theme',
     ]) {
-      const { resolve } = await call(pageEvent(route, asOwner('guest'), 'POST'))
+      const { resolve } = await call(pageEvent(route, await asOwner('guest'), 'POST'))
       expect(resolve, route).toHaveBeenCalledOnce()
     }
   })
 
   it('hands the switch the real me, so I can get back', async () => {
-    const event = pageEvent('/view-as', asOwner('public'), 'POST')
+    const event = pageEvent('/view-as', await asOwner('public'), 'POST')
     await call(event)
 
     expect(event.locals).toMatchObject({
@@ -200,9 +198,9 @@ describe('looking at the site as someone else', () => {
   })
 
   it('ignores the cookie on anyone else, and anything it does not know', async () => {
-    const sam = db.insert(users).values({ email: 'sam@example.com' }).returning().get()
+    const [sam] = await db.insert(users).values({ email: 'sam@example.com' }).returning()
     const guest = pageEvent('/', {
-      session: createSession(db, sam.id),
+      session: await createSession(db, sam.id),
       view_as: 'public',
     })
     await call(guest)
@@ -211,7 +209,7 @@ describe('looking at the site as someone else', () => {
       user: { id: sam.id, role: 'guest' },
     })
 
-    const odd = pageEvent('/', asOwner('owner'))
+    const odd = pageEvent('/', await asOwner('owner'))
     await call(odd)
     expect(odd.locals).toMatchObject({
       viewingAs: null,

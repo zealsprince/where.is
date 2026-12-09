@@ -5,8 +5,8 @@ import { db } from '#lib/server/db/index.ts'
 import { movePhoto } from '#lib/server/photos.ts'
 
 export const POST: RequestHandler = endpoint(async ({ params, request }) => {
-  const photo = photoById(pathId(params.id))
+  const photo = await photoById(pathId(params.id))
 
-  movePhoto(db, photo.id, direction(await readBody(request)))
-  return json(photoById(photo.id))
+  await movePhoto(db, photo.id, direction(await readBody(request)))
+  return json(await photoById(photo.id))
 })

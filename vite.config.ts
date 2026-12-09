@@ -1,3 +1,4 @@
+import process from 'node:process'
 import adapter from '@sveltejs/adapter-node'
 import { sveltekit } from '@sveltejs/kit/vite'
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte'
@@ -28,6 +29,12 @@ export default defineConfig({
           environment: 'node',
           include: ['src/**/*.{test,spec}.{js,ts}', 'cli/**/*.{test,spec}.{js,ts}'],
           exclude: ['src/**/*.svelte.{test,spec}.{js,ts}'],
+          // Each test file starts its own in-process Postgres on first use, which takes seconds with every worker
+          // starting one at once
+          ...process.env.TEST_DB === 'postgres' && {
+            testTimeout: 30_000,
+            hookTimeout: 30_000,
+          },
         },
       },
     ],

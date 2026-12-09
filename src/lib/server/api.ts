@@ -213,18 +213,18 @@ export function direction(body: Body): Direction {
   return value
 }
 
-export function findTrip(slug: string) {
-  return db.select().from(trips).where(eq(trips.slug, slug)).get()
+export async function findTrip(slug: string) {
+  return (await db.select().from(trips).where(eq(trips.slug, slug)))[0]
 }
 
-export function tripBySlug(slug: string) {
-  return found(findTrip(slug))
+export async function tripBySlug(slug: string) {
+  return found(await findTrip(slug))
 }
 
-export const stopById = (id: number) => found(db.select().from(stops).where(eq(stops.id, id)).get())
-export const legById = (id: number) => found(db.select().from(legs).where(eq(legs.id, id)).get())
-export const entryById = (id: number) => found(db.select().from(journalEntries).where(eq(journalEntries.id, id)).get())
-export const photoById = (id: number) => found(db.select().from(photos).where(eq(photos.id, id)).get())
-export const dayTripById = (id: number) => found(db.select().from(dayTrips).where(eq(dayTrips.id, id)).get())
-export const pinById = (id: number) => found(db.select().from(dayTripPins).where(eq(dayTripPins.id, id)).get())
-export const destinationById = (id: number) => found(db.select().from(destinations).where(eq(destinations.id, id)).get())
+export const stopById = async (id: number) => found((await db.select().from(stops).where(eq(stops.id, id)))[0])
+export const legById = async (id: number) => found((await db.select().from(legs).where(eq(legs.id, id)))[0])
+export const entryById = async (id: number) => found((await db.select().from(journalEntries).where(eq(journalEntries.id, id)))[0])
+export const photoById = async (id: number) => found((await db.select().from(photos).where(eq(photos.id, id)))[0])
+export const dayTripById = async (id: number) => found((await db.select().from(dayTrips).where(eq(dayTrips.id, id)))[0])
+export const pinById = async (id: number) => found((await db.select().from(dayTripPins).where(eq(dayTripPins.id, id)))[0])
+export const destinationById = async (id: number) => found((await db.select().from(destinations).where(eq(destinations.id, id)))[0])

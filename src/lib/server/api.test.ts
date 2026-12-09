@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { direction, endpoint, notify, patch, pathId, pick, readBody, readForm } from './api.ts'
 import { ValidationError } from './trips.ts'
 
-vi.mock('$app/env/private', () => ({ DATABASE_PATH: ':memory:' }))
+vi.mock('#lib/server/db/index.ts', async () => (await import('#lib/server/db/testing.ts')).testDbModule())
 
 function jsonRequest(body: string) {
   return new Request('http://where.example/api', {

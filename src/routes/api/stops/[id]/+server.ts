@@ -7,7 +7,7 @@ import { deleteStop } from '#lib/server/trips.ts'
 
 // Clearing a stop's coordinates looks it up again by name, the same as adding one
 export const PATCH: RequestHandler = endpoint(async ({ params, request }) => {
-  const stop = stopById(pathId(params.id))
+  const stop = await stopById(pathId(params.id))
   const input = patch(stop, await readBody(request), STOP_FIELDS)
 
   const updated = await updateStopCommand(db, stop.id, input)
@@ -17,8 +17,8 @@ export const PATCH: RequestHandler = endpoint(async ({ params, request }) => {
   })
 })
 
-export const DELETE: RequestHandler = endpoint(({ params }) => {
-  if (!deleteStop(db, pathId(params.id)))
+export const DELETE: RequestHandler = endpoint(async ({ params }) => {
+  if (!await deleteStop(db, pathId(params.id)))
     notFound()
 
   return noContent()

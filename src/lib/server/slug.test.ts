@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { createDb } from './db/client.ts'
-import { runMigrations } from './db/migrate.ts'
+import type { Db } from './db/client.ts'
+import type { Trip } from './db/schema.ts'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { trips } from './db/schema.ts'
+import { testDb } from './db/testing.ts'
 import { slugify, uniqueSlug } from './slug.ts'
 
 describe('slugify', () => {
@@ -24,25 +25,29 @@ describe('slugify', () => {
 })
 
 describe('uniqueSlug', () => {
-  const db = createDb(':memory:')
-  runMigrations(db)
-  const [first] = db.insert(trips).values([
-    { slug: 'lisbon', title: 'Lisbon', startDate: '2026-01-01' },
-    { slug: 'lisbon-2', title: 'Lisbon again', startDate: '2026-02-01' },
-  ]).returning().all()
+  let db: Db
+  let first: Trip
 
-  it('appends the next free number', () => {
-    expect(uniqueSlug(db, 'porto')).toBe('porto')
-    expect(uniqueSlug(db, 'lisbon')).toBe('lisbon-3')
+  beforeAll(async () => {
+    db = await testDb()
+    ;[first] = await db.insert(trips).values([
+      { slug: 'lisbon', title: 'Lisbon', startDate: '2026-01-01' },
+      { slug: 'lisbon-2', title: 'Lisbon again', startDate: '2026-02-01' },
+    ]).returning()
   })
 
-  it('ignores the excluded trip', () => {
-    expect(uniqueSlug(db, 'lisbon', first.id)).toBe('lisbon')
+  it('appends the next free number', async () => {
+    expect(await uniqueSlug(db, 'porto')).toBe('porto')
+    expect(await uniqueSlug(db, 'lisbon')).toBe('lisbon-3')
   })
 
-  it('keeps suffixed slugs within 64 characters', () => {
+  it('ignores the excluded trip', async () => {
+    expect(await uniqueSlug(db, 'lisbon', first.id)).toBe('lisbon')
+  })
+
+  it('keeps suffixed slugs within 64 characters', async () => {
     const long = 'y'.repeat(64)
-    db.insert(trips).values({ slug: long, title: 'Long', startDate: '2026-03-01' }).run()
-    expect(uniqueSlug(db, long)).toBe(`${'y'.repeat(62)}-2`)
+    await db.insert(trips).values({ slug: long, title: 'Long', startDate: '2026-03-01' })
+    expect(await uniqueSlug(db, long)).toBe(`${'y'.repeat(62)}-2`)
   })
 })

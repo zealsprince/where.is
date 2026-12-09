@@ -10,19 +10,19 @@ import { users } from '#lib/server/db/schema.ts'
 
 // Opening the link only asks. Mail scanners follow every link in a message, so a GET that signed in would spend the
 // link before its reader got to it, and leave the scanner holding their session
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
   const token = url.searchParams.get('token')
 
   return {
-    ready: Boolean(token && loginTokenWorks(db, token)),
+    ready: Boolean(token && await loginTokenWorks(db, token)),
   }
 }
 
 export const actions: Actions = {
-  default: ({ url, cookies, locals }) => {
+  default: async ({ url, cookies, locals }) => {
     const token = url.searchParams.get('token')
     const user = token
-      ? consumeLoginToken(db, token)
+      ? await consumeLoginToken(db, token)
       : null
 
     // Spent or expired between the page and the press. The load that follows says so
@@ -30,9 +30,9 @@ export const actions: Actions = {
       return
 
     if (!user.locale)
-      db.update(users).set({ locale: locals.locale }).where(eq(users.id, user.id)).run()
+      await db.update(users).set({ locale: locals.locale }).where(eq(users.id, user.id))
 
-    setSessionCookie(cookies, createSession(db, user.id))
+    setSessionCookie(cookies, await createSession(db, user.id))
     redirect(303, safeNext(url.searchParams.get('next')) ?? '/')
   },
 }

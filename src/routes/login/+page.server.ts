@@ -35,14 +35,14 @@ export const actions: Actions = {
       })
     }
 
-    const user = db.select({ id: users.id }).from(users).where(eq(users.email, email)).get()
+    const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, email))
     if (user) {
       // Not awaited, so the response takes the same time either way
-      void sendLoginLink(db, email, locals.locale, false, safeNext(url.searchParams.get('next')))
+      void await sendLoginLink(db, email, locals.locale, false, safeNext(url.searchParams.get('next')))
     }
-    else if (upsertAccessRequest(db, email, message)) {
+    else if (await upsertAccessRequest(db, email, message)) {
       // Not awaited either. Only a first knock reaches my inbox, asking again just brings the request up to date
-      void sendRequestNotice(db, email, message)
+      void await sendRequestNotice(db, email, message)
     }
 
     return { sent: true }

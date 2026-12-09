@@ -33,21 +33,21 @@ function homeValues(input: HomeInput) {
   }
 }
 
-export function createHome(db: Db, input: HomeInput): Home {
-  return db.insert(homes).values(homeValues(input)).returning().get()
+export async function createHome(db: Db, input: HomeInput): Promise<Home> {
+  return (await db.insert(homes).values(homeValues(input)).returning())[0]
 }
 
-export function updateHome(db: Db, id: number, input: HomeInput): Home | undefined {
-  return db.update(homes).set(homeValues(input)).where(eq(homes.id, id)).returning().get()
+export async function updateHome(db: Db, id: number, input: HomeInput): Promise<Home | undefined> {
+  return (await db.update(homes).set(homeValues(input)).where(eq(homes.id, id)).returning())[0]
 }
 
-export function deleteHome(db: Db, id: number) {
-  return db.delete(homes).where(eq(homes.id, id)).returning({ id: homes.id }).all().length > 0
+export async function deleteHome(db: Db, id: number) {
+  return (await db.delete(homes).where(eq(homes.id, id)).returning({ id: homes.id })).length > 0
 }
 
 // Newest move first
-export function listHomes(db: Db) {
-  return db.select().from(homes).orderBy(desc(homes.since), desc(homes.id)).all()
+export async function listHomes(db: Db) {
+  return db.select().from(homes).orderBy(desc(homes.since), desc(homes.id))
 }
 
 // homeOn over moves I've already read, newest first, for when I need it for many days at once
@@ -83,6 +83,6 @@ export function placedHome(moves: readonly Home[], day: string | null) {
 }
 
 // Where I lived on a given day: the last place I'd moved to by then. A move I've only planned doesn't count until its day comes
-export function homeOn(db: Db, day: string): Home | undefined {
-  return db.select().from(homes).where(lte(homes.since, day)).orderBy(desc(homes.since), desc(homes.id)).limit(1).get()
+export async function homeOn(db: Db, day: string): Promise<Home | undefined> {
+  return (await db.select().from(homes).where(lte(homes.since, day)).orderBy(desc(homes.since), desc(homes.id)).limit(1))[0]
 }

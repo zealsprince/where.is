@@ -8,15 +8,15 @@ import { storage } from '#lib/server/storage/index.ts'
 import { ValidationError } from '#lib/server/trips.ts'
 
 export const PATCH: RequestHandler = endpoint(async ({ params, request }) => {
-  const photo = photoById(pathId(params.id))
+  const photo = await photoById(pathId(params.id))
   const input = patch(photo, await readBody(request), PHOTO_FIELDS)
 
-  return json(found(updatePhoto(db, photo.id, input)))
+  return json(found(await updatePhoto(db, photo.id, input)))
 })
 
 // A new image for the photo, sent as multipart form data in a field called photo. Everything else about it stays
 export const PUT: RequestHandler = endpoint(async ({ params, request }) => {
-  const photo = photoById(pathId(params.id))
+  const photo = await photoById(pathId(params.id))
   const { form } = await readForm(request)
   const file = form.get('photo')
   if (!(file instanceof File) || !file.size)

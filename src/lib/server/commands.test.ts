@@ -1,4 +1,5 @@
 import type { LadderPlace } from '#lib/stations.ts'
+import type { Db } from './db/client.ts'
 import type { Email } from './email.ts'
 import type { Place } from './geocode.ts'
 import type { LngLat } from './legs.ts'
@@ -28,9 +29,8 @@ import {
   updateTripCommand,
 } from './commands.ts'
 import { addDayTrip } from './daytrips.ts'
-import { createDb } from './db/client.ts'
-import { runMigrations } from './db/migrate.ts'
 import { notifications, photos, stops, users } from './db/schema.ts'
+import { testDb } from './db/testing.ts'
 import { createDestination } from './destinations.ts'
 import { addLeg, legsOf, setLegRoute, updateLeg } from './legs.ts'
 import { processOutbox } from './notifications.ts'
@@ -48,18 +48,17 @@ vi.mock('$app/env/private', () => ({
   EMAIL_FROM: 'test@example.com',
 }))
 
-let db: ReturnType<typeof createDb>
+let db: Db
 
-beforeEach(() => {
-  db = createDb(':memory:')
-  runMigrations(db)
+beforeEach(async () => {
+  db = await testDb()
 
   // Following everything puts the guest on the list for every trip that isn't private
-  const guest = db.insert(users).values({ email: 'guest@example.com' }).returning().get()
-  follow(db, guest.id, null)
+  const [guest] = await db.insert(users).values({ email: 'guest@example.com' }).returning()
+  await follow(db, guest.id, null)
 })
 
-const outbox = () => db.select({ kind: notifications.kind, refId: notifications.refId, count: notifications.count }).from(notifications).all()
+const outbox = async () => await db.select({ kind: notifications.kind, refId: notifications.refId, count: notifications.count }).from(notifications)
 
 function geocoder(place: Place | null) {
   const queries: string[] = []
@@ -85,47 +84,47 @@ function router(path: LngLat[] | null) {
 }
 
 describe('createTripCommand', () => {
-  it('tells followers about a trip that isn\'t private', () => {
-    createTripCommand(db, { title: 'Hidden', startDate: '2026-05-01', visibility: 'private' })
-    expect(outbox()).toEqual([])
+  it('tells followers about a trip that isn\'t private', async () => {
+    await createTripCommand(db, { title: 'Hidden', startDate: '2026-05-01', visibility: 'private' })
+    expect(await outbox()).toEqual([])
 
-    createTripCommand(db, { title: 'Portugal', startDate: '2026-05-01' })
-    expect(outbox().map(row => row.kind)).toEqual(['trip'])
+    await createTripCommand(db, { title: 'Portugal', startDate: '2026-05-01' })
+    expect((await outbox()).map(row => row.kind)).toEqual(['trip'])
   })
 
-  it('stays quiet when notify is off', () => {
-    const trip = createTripCommand(db, { title: 'Portugal', startDate: '2026-05-01' }, { notify: false })
+  it('stays quiet when notify is off', async () => {
+    const trip = await createTripCommand(db, { title: 'Portugal', startDate: '2026-05-01' }, { notify: false })
     expect(trip.title).toBe('Portugal')
-    expect(outbox()).toEqual([])
+    expect(await outbox()).toEqual([])
   })
 })
 
 describe('updateTripCommand', () => {
-  it('tells followers only when a private trip goes visible', () => {
-    const trip = createTrip(db, { title: 'Portugal', startDate: '2026-05-01', visibility: 'private' })
+  it('tells followers only when a private trip goes visible', async () => {
+    const trip = await createTrip(db, { title: 'Portugal', startDate: '2026-05-01', visibility: 'private' })
 
-    updateTripCommand(db, trip.id, { title: 'Portugal', startDate: '2026-05-01', visibility: 'private' })
-    expect(outbox()).toEqual([])
+    await updateTripCommand(db, trip.id, { title: 'Portugal', startDate: '2026-05-01', visibility: 'private' })
+    expect(await outbox()).toEqual([])
 
-    expect(updateTripCommand(db, trip.id, { title: 'Portugal', startDate: '2026-05-01', visibility: 'guests' })?.visibility).toBe('guests')
-    expect(outbox().map(row => row.kind)).toEqual(['trip'])
+    expect((await updateTripCommand(db, trip.id, { title: 'Portugal', startDate: '2026-05-01', visibility: 'guests' }))?.visibility).toBe('guests')
+    expect((await outbox()).map(row => row.kind)).toEqual(['trip'])
 
-    updateTripCommand(db, trip.id, { title: 'Portugal', startDate: '2026-05-01', visibility: 'public' })
-    expect(outbox()).toHaveLength(1)
+    await updateTripCommand(db, trip.id, { title: 'Portugal', startDate: '2026-05-01', visibility: 'public' })
+    expect(await outbox()).toHaveLength(1)
   })
 
-  it('stays quiet on the transition when notify is off', () => {
-    const trip = createTrip(db, { title: 'Portugal', startDate: '2026-05-01', visibility: 'private' })
-    updateTripCommand(db, trip.id, { title: 'Portugal', startDate: '2026-05-01', visibility: 'guests' }, { notify: false })
-    expect(outbox()).toEqual([])
+  it('stays quiet on the transition when notify is off', async () => {
+    const trip = await createTrip(db, { title: 'Portugal', startDate: '2026-05-01', visibility: 'private' })
+    await updateTripCommand(db, trip.id, { title: 'Portugal', startDate: '2026-05-01', visibility: 'guests' }, { notify: false })
+    expect(await outbox()).toEqual([])
   })
 })
 
 describe('addStopCommand', () => {
   let tripId: number
 
-  beforeEach(() => {
-    tripId = createTrip(db, { title: 'Portugal', startDate: '2026-05-01' }).id
+  beforeEach(async () => {
+    tripId = (await createTrip(db, { title: 'Portugal', startDate: '2026-05-01' })).id
   })
 
   it('fills the coordinates and country from the geocoder', async () => {
@@ -178,9 +177,9 @@ describe('addStopCommand', () => {
 describe('updateStopCommand', () => {
   let stopId: number
 
-  beforeEach(() => {
-    const tripId = createTrip(db, { title: 'Portugal', startDate: '2026-05-01' }).id
-    stopId = addStop(db, tripId, { name: 'Lisbon', lat: '38.7', lng: '-9.1' }).id
+  beforeEach(async () => {
+    const tripId = (await createTrip(db, { title: 'Portugal', startDate: '2026-05-01' })).id
+    stopId = (await addStop(db, tripId, { name: 'Lisbon', lat: '38.7', lng: '-9.1' })).id
   })
 
   it('looks the place up again when the coordinates are cleared', async () => {
@@ -216,9 +215,9 @@ describe('updateStopCommand', () => {
 
 describe('addDayTripPinCommand', () => {
   it('looks the pin up next to its base stop', async () => {
-    const tripId = createTrip(db, { title: 'Portugal', startDate: '2026-05-01' }).id
-    const lisbon = addStop(db, tripId, { name: 'Lisbon', country: 'Portugal' })
-    const sintra = addDayTrip(db, lisbon.id, { title: 'Sintra' })!
+    const tripId = (await createTrip(db, { title: 'Portugal', startDate: '2026-05-01' })).id
+    const lisbon = await addStop(db, tripId, { name: 'Lisbon', country: 'Portugal' })
+    const sintra = (await addDayTrip(db, lisbon.id, { title: 'Sintra' }))!
     const { queries, geocode } = geocoder({ lat: 38.79, lng: -9.39, country: 'Portugal' })
 
     const { pin, geocodeFailed } = await addDayTripPinCommand(db, sintra.id, { name: 'Pena Palace', lat: '', lng: '' }, { geocode })
@@ -231,9 +230,9 @@ describe('addDayTripPinCommand', () => {
 describe('routing a day trip', () => {
   let lisbon: number
 
-  beforeEach(() => {
-    const tripId = createTrip(db, { title: 'Portugal', startDate: '2026-05-01' }).id
-    lisbon = addStop(db, tripId, { name: 'Lisbon', lat: '38.7', lng: '-9.1' }).id
+  beforeEach(async () => {
+    const tripId = (await createTrip(db, { title: 'Portugal', startDate: '2026-05-01' })).id
+    lisbon = (await addStop(db, tripId, { name: 'Lisbon', lat: '38.7', lng: '-9.1' })).id
   })
 
   const pin = (name: string, lat: string, lng: string) => ({ name, lat, lng })
@@ -329,8 +328,8 @@ const STATIONS = {
 describe('routeLeg', () => {
   let tripId: number
 
-  beforeEach(() => {
-    tripId = createTrip(db, { title: 'Europe', startDate: '2025-10-18' }).id
+  beforeEach(async () => {
+    tripId = (await createTrip(db, { title: 'Europe', startDate: '2025-10-18' })).id
   })
 
   const ends = (extra: Record<string, string> = {}) => ({
@@ -357,7 +356,7 @@ describe('routeLeg', () => {
       [9.5, 53.3],
       [10.01, 53.55],
     ])
-    const drive = await routeLeg(db, addLeg(db, tripId, { ...placed, mode: 'road' }), roads)
+    const drive = await routeLeg(db, await addLeg(db, tripId, { ...placed, mode: 'road' }), roads)
 
     expect(roads.calls).toEqual([
       [
@@ -371,7 +370,7 @@ describe('routeLeg', () => {
       [10.01, 53.55],
     ])
 
-    const sail = await routeLeg(db, updateLeg(db, drive.id, { ...placed, mode: 'ship' })!, roads)
+    const sail = await routeLeg(db, (await updateLeg(db, drive.id, { ...placed, mode: 'ship' }))!, roads)
     expect(roads.calls).toHaveLength(1)
     expect(sail?.path).toBeNull()
   })
@@ -381,7 +380,7 @@ describe('routeLeg', () => {
       [8.81, 53.08],
       [10.01, 53.55],
     ])
-    const ride = await routeLeg(db, addLeg(db, tripId, { ...placed, mode: 'train' }), tracks)
+    const ride = await routeLeg(db, await addLeg(db, tripId, { ...placed, mode: 'train' }), tracks)
 
     expect(tracks.profiles).toEqual(['rail'])
     expect(ride.path).toHaveLength(2)
@@ -392,15 +391,15 @@ describe('routeLeg', () => {
       [8.81, 53.08],
       [10.01, 53.55],
     ])
-    await routeLeg(db, addLeg(db, tripId, { ...placed, mode: 'road' }), trails)
-    const walk = await routeLeg(db, addLeg(db, tripId, { ...placed, mode: 'hike' }), trails)
+    await routeLeg(db, await addLeg(db, tripId, { ...placed, mode: 'road' }), trails)
+    const walk = await routeLeg(db, await addLeg(db, tripId, { ...placed, mode: 'hike' }), trails)
 
     expect(trails.profiles).toEqual(['driving-car', 'foot-hiking'])
     expect(walk.path).toHaveLength(2)
   })
 
   it('goes back to a straight line when the roads can\'t be found', async () => {
-    const leg = await routeLeg(db, addLeg(db, tripId, { ...placed, mode: 'road' }), router(null))
+    const leg = await routeLeg(db, await addLeg(db, tripId, { ...placed, mode: 'road' }), router(null))
 
     expect(leg.path).toBeNull()
   })
@@ -423,19 +422,19 @@ describe('setStretchCommand', () => {
     ...more,
   })
 
-  beforeEach(() => {
-    tripId = createTrip(db, { title: 'Europe', startDate: '2025-10-18', mode: 'flight' }).id
-    butjadingen = addStop(db, tripId, { name: 'Butjadingen', lat: '53.56', lng: '8.3' }).id
-    copenhagen = addStop(db, tripId, {
+  beforeEach(async () => {
+    tripId = (await createTrip(db, { title: 'Europe', startDate: '2025-10-18', mode: 'flight' })).id
+    butjadingen = (await addStop(db, tripId, { name: 'Butjadingen', lat: '53.56', lng: '8.3' })).id
+    copenhagen = (await addStop(db, tripId, {
       name: 'Copenhagen',
       lat: '55.68',
       lng: '12.57',
       arrivedBy: 'train',
-    }).id
+    })).id
   })
 
   it('joins the places into a stop in place of the old legs, looking up only the ones I typed', async () => {
-    addLeg(db, tripId, {
+    await addLeg(db, tripId, {
       segment: 'arrive',
       stopId: copenhagen,
       fromName: 'Somewhere',
@@ -467,7 +466,7 @@ describe('setStretchCommand', () => {
 
     expect(lookup.queries).toEqual(['Bremen Hbf', 'Copenhagen H'])
     expect(lookup.pauses).toEqual([1000])
-    expect(legsOf(db, [tripId]).map(leg => [
+    expect((await legsOf(db, [tripId])).map(leg => [
       leg.fromName,
       leg.toName,
       leg.mode,
@@ -517,7 +516,7 @@ describe('setStretchCommand', () => {
       ],
     }, atlas(STATIONS))
 
-    expect(legsOf(db, [tripId]).map(leg => [
+    expect((await legsOf(db, [tripId])).map(leg => [
       leg.segment,
       leg.stopId,
       leg.fromName,
@@ -537,7 +536,7 @@ describe('setStretchCommand', () => {
   })
 
   it('keeps the bends and roads of a leg whose ends and mode didn\'t change, and routes the rest', async () => {
-    const kept = addLeg(db, tripId, {
+    const kept = await addLeg(db, tripId, {
       segment: 'arrive',
       stopId: copenhagen,
       fromName: 'Butjadingen',
@@ -548,7 +547,7 @@ describe('setStretchCommand', () => {
       toLng: 12.57,
       mode: 'road',
     })
-    setLegRoute(db, kept.id, {
+    await setLegRoute(db, kept.id, {
       via: [
         [10, 54],
       ],
@@ -581,7 +580,7 @@ describe('setStretchCommand', () => {
     })
 
     expect(roads.calls).toEqual([])
-    expect(legsOf(db, [tripId]).map(leg => [leg.via, leg.path])).toEqual([
+    expect((await legsOf(db, [tripId])).map(leg => [leg.via, leg.path])).toEqual([
       [
         [
           [10, 54],
@@ -594,7 +593,7 @@ describe('setStretchCommand', () => {
       ],
     ])
 
-    const [now] = legsOf(db, [tripId])
+    const [now] = await legsOf(db, [tripId])
     await setStretchCommand(db, tripId, {
       segment: 'arrive',
       stopId: String(copenhagen),
@@ -613,7 +612,7 @@ describe('setStretchCommand', () => {
     })
 
     expect(roads.calls).toHaveLength(2)
-    expect(legsOf(db, [tripId]).map(leg => leg.via)).toEqual([null, null])
+    expect((await legsOf(db, [tripId])).map(leg => leg.via)).toEqual([null, null])
   })
 
   it('keeps a track I recorded through a new mode, a nudged hut and a new label, without routing it', async () => {
@@ -674,7 +673,7 @@ describe('setStretchCommand', () => {
       route: trails.route,
     })
 
-    const [walked] = legsOf(db, [tripId])
+    const [walked] = await legsOf(db, [tripId])
     expect(trails.calls).toEqual([])
     expect([
       walked.mode,
@@ -683,7 +682,7 @@ describe('setStretchCommand', () => {
       walked.ascent,
     ]).toEqual(['road', day1, true, 640])
 
-    const named = await routeLeg(db, updateLeg(db, walked.id, {
+    const named = await routeLeg(db, (await updateLeg(db, walked.id, {
       segment: 'arrive',
       stopId: copenhagen,
       fromName: walked.fromName,
@@ -694,7 +693,7 @@ describe('setStretchCommand', () => {
       toLng: walked.toLng,
       mode: 'hike',
       label: 'Day one',
-    })!, { route: trails.route })
+    }))!, { route: trails.route })
     expect(trails.calls).toEqual([])
     expect(named?.path).toEqual(day1)
   })
@@ -800,7 +799,7 @@ describe('setStretchCommand', () => {
       [10, 54],
       [12.57, 55.68],
     ])
-    expect(legsOf(db, [tripId]).map(each => [each.via, each.path])).toEqual([
+    expect((await legsOf(db, [tripId])).map(each => [each.via, each.path])).toEqual([
       [
         [
           [10, 54],
@@ -844,11 +843,11 @@ describe('setStretchCommand', () => {
       [54.5, 11.2],
     ])
     expect(lookup.pauses).toEqual([1000])
-    expect(legsOf(db, [tripId]).map(leg => leg.toName)).toEqual(['Hamburg', '54.500, 11.200', 'Copenhagen'])
+    expect((await legsOf(db, [tripId])).map(leg => leg.toName)).toEqual(['Hamburg', '54.500, 11.200', 'Copenhagen'])
   })
 
   it('fails the whole save on a place it can\'t find and keeps the legs there were', async () => {
-    const old = addLeg(db, tripId, {
+    const old = await addLeg(db, tripId, {
       segment: 'arrive',
       stopId: copenhagen,
       fromName: 'Butjadingen',
@@ -883,13 +882,13 @@ describe('setStretchCommand', () => {
       params: { name: 'Hambrug Hbf' },
     })
     expect(lookup.queries).toEqual(['Bremen Hbf', 'Hambrug Hbf'])
-    expect(legsOf(db, [tripId]).map(leg => leg.id)).toEqual([old.id])
+    expect((await legsOf(db, [tripId])).map(leg => leg.id)).toEqual([old.id])
   })
 
   it('needs a stop of this trip with a placed stop before it, named places and good modes', async () => {
-    const other = createTrip(db, { title: 'Elsewhere', startDate: '2025-01-01' }).id
-    const foreign = addStop(db, other, { name: 'Lisbon', lat: '38.7', lng: '-9.1' }).id
-    const unplaced = addStop(db, tripId, { name: 'Nowhere' }).id
+    const other = (await createTrip(db, { title: 'Elsewhere', startDate: '2025-01-01' })).id
+    const foreign = (await addStop(db, other, { name: 'Lisbon', lat: '38.7', lng: '-9.1' })).id
+    const unplaced = (await addStop(db, tripId, { name: 'Nowhere' })).id
     const lookup = atlas(STATIONS)
     const keyOf = (stopId: number, places: LadderPlace[] = [BUTJADINGEN, COPENHAGEN], legs = places.slice(1).map(() => by(null)), segment = 'arrive') =>
       setStretchCommand(db, tripId, {
@@ -928,14 +927,14 @@ describe('setStretchCommand', () => {
 })
 
 describe('addJournalEntryCommand', () => {
-  it('queues the entry for followers unless notify is off', () => {
-    const tripId = createTrip(db, { title: 'Portugal', startDate: '2026-05-01' }).id
+  it('queues the entry for followers unless notify is off', async () => {
+    const tripId = (await createTrip(db, { title: 'Portugal', startDate: '2026-05-01' })).id
 
-    addJournalEntryCommand(db, tripId, { date: '2026-05-02', body: 'Quiet' }, { notify: false })
-    expect(outbox()).toEqual([])
+    await addJournalEntryCommand(db, tripId, { date: '2026-05-02', body: 'Quiet' }, { notify: false })
+    expect(await outbox()).toEqual([])
 
-    const entry = addJournalEntryCommand(db, tripId, { date: '2026-05-03', body: 'Loud' })
-    expect(outbox()).toEqual([
+    const entry = await addJournalEntryCommand(db, tripId, { date: '2026-05-03', body: 'Loud' })
+    expect(await outbox()).toEqual([
       { kind: 'journal', refId: entry.id, count: 1 },
     ])
   })
@@ -945,9 +944,9 @@ describe('addPhotosCommand', () => {
   let root: string
   let tripId: number
 
-  beforeEach(() => {
+  beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), 'commands-'))
-    tripId = createTrip(db, { title: 'Portugal', startDate: '2026-05-01' }).id
+    tripId = (await createTrip(db, { title: 'Portugal', startDate: '2026-05-01' })).id
   })
 
   afterEach(() => {
@@ -986,17 +985,17 @@ describe('addPhotosCommand', () => {
     expect(failures).toEqual([
       { name: 'notes.txt', key: 'errors.photoType' },
     ])
-    expect(outbox()).toEqual([
+    expect(await outbox()).toEqual([
       { kind: 'photos', refId: null, count: 2 },
     ])
   })
 
   it('tells followers about photos held back to guests, and says nothing of private ones', async () => {
     await addPhotosCommand(db, createLocalStorage(root), tripId, [await photo('mine.jpg')], { visibility: 'private' })
-    expect(outbox()).toEqual([])
+    expect(await outbox()).toEqual([])
 
     await addPhotosCommand(db, createLocalStorage(root), tripId, [await photo('ours.jpg')], { visibility: 'guests' })
-    expect(outbox()).toEqual([
+    expect(await outbox()).toEqual([
       { kind: 'photos', refId: null, count: 1 },
     ])
   })
@@ -1005,7 +1004,7 @@ describe('addPhotosCommand', () => {
     const { added } = await addPhotosCommand(db, createLocalStorage(root), tripId, [await photo('one.jpg')], {}, { notify: false })
 
     expect(added).toBe(1)
-    expect(outbox()).toEqual([])
+    expect(await outbox()).toEqual([])
   })
 
   it('puts a batch in the order it was shot, behind what was there, and leaves undated photos in place', async () => {
@@ -1019,7 +1018,7 @@ describe('addPhotosCommand', () => {
       await photo('lunch.jpg', '2026:05:03 13:00:00'),
     ], {}, { notify: false })
 
-    const order = db.select({ takenAt: photos.takenAt, caption: photos.caption }).from(photos).orderBy(asc(photos.position)).all()
+    const order = await db.select({ takenAt: photos.takenAt, caption: photos.caption }).from(photos).orderBy(asc(photos.position))
     expect(order.map(({ takenAt, caption }) => caption ?? takenAt?.slice(11, 16) ?? 'undated')).toEqual([
       'earlier upload',
       '08:00',
@@ -1078,7 +1077,7 @@ describe('createDestinationCommand', () => {
 
 describe('updateDestinationCommand', () => {
   it('looks the place up again only once the coordinates are cleared', async () => {
-    const helsinki = createDestination(db, { name: 'Helsinki', lat: 60.17, lng: 24.94 })
+    const helsinki = await createDestination(db, { name: 'Helsinki', lat: 60.17, lng: 24.94 })
     const { queries, geocode } = geocoder({ lat: 60.45, lng: 22.27, country: 'Finland' })
 
     const kept = await updateDestinationCommand(db, helsinki.id, {
@@ -1108,20 +1107,20 @@ describe('updateDestinationCommand', () => {
 
 describe('planDestinationCommand', () => {
   let followerId: number
-  let helsinki: ReturnType<typeof createDestination>
+  let helsinki: Awaited<ReturnType<typeof createDestination>>
 
-  beforeEach(() => {
-    followerId = db.insert(users).values({ email: 'sam@example.com' }).returning().get().id
-    helsinki = createDestination(db, {
+  beforeEach(async () => {
+    followerId = (await db.insert(users).values({ email: 'sam@example.com' }).returning())[0].id
+    helsinki = await createDestination(db, {
       name: 'Helsinki',
       country: 'Finland',
       lat: 60.17,
       lng: 24.94,
     })
-    followDestination(db, followerId, helsinki.id)
+    await followDestination(db, followerId, helsinki.id)
   })
 
-  const queued = () => db.select({
+  const queued = async () => await db.select({
     email: users.email,
     kind: notifications.kind,
     tripId: notifications.tripId,
@@ -1130,7 +1129,6 @@ describe('planDestinationCommand', () => {
     .from(notifications)
     .innerJoin(users, eq(users.id, notifications.userId))
     .orderBy(asc(notifications.id))
-    .all()
 
   it('creates a trip with one stop there, then tells everyone once', async () => {
     const { geocode, queries } = geocoder(null)
@@ -1141,7 +1139,7 @@ describe('planDestinationCommand', () => {
     expect(queries).toEqual([])
     expect(planned?.trip).toMatchObject({ title: 'Helsinki', startDate: '2027-06-01', visibility: 'guests' })
     expect(planned?.destination.tripId).toBe(planned?.trip.id)
-    expect(db.select().from(stops).all()).toEqual([
+    expect(await db.select().from(stops)).toEqual([
       expect.objectContaining({
         tripId: planned?.trip.id,
         name: 'Helsinki',
@@ -1152,7 +1150,7 @@ describe('planDestinationCommand', () => {
     ])
 
     // The guest follows everything, so they get the trip and not the destination as well
-    expect(queued()).toEqual([
+    expect(await queued()).toEqual([
       {
         email: 'guest@example.com',
         kind: 'trip',
@@ -1169,14 +1167,14 @@ describe('planDestinationCommand', () => {
   })
 
   it('links a trip I already have and stays quiet when notify is off', async () => {
-    const trip = createTripCommand(db, { title: 'Baltics', startDate: '2027-06-01' }, { notify: false })
+    const trip = await createTripCommand(db, { title: 'Baltics', startDate: '2027-06-01' }, { notify: false })
 
     const quiet = await planDestinationCommand(db, helsinki.id, { tripId: trip.id }, { notify: false })
     expect(quiet?.destination.tripId).toBe(trip.id)
-    expect(queued()).toEqual([])
+    expect(await queued()).toEqual([])
 
     await planDestinationCommand(db, helsinki.id, { tripId: trip.id })
-    expect(queued()).toEqual([
+    expect(await queued()).toEqual([
       {
         email: 'sam@example.com',
         kind: 'destination',
@@ -1184,13 +1182,13 @@ describe('planDestinationCommand', () => {
         refId: helsinki.id,
       },
     ])
-    expect(db.select().from(stops).all()).toEqual([])
+    expect(await db.select().from(stops)).toEqual([])
   })
 
   it('tells nobody about a private trip', async () => {
-    const trip = createTripCommand(db, { title: 'Secret', startDate: '2027-06-01', visibility: 'private' })
+    const trip = await createTripCommand(db, { title: 'Secret', startDate: '2027-06-01', visibility: 'private' })
     await planDestinationCommand(db, helsinki.id, { tripId: trip.id })
-    expect(queued()).toEqual([])
+    expect(await queued()).toEqual([])
   })
 
   it('refuses an unknown trip and passes over an unknown destination', async () => {
@@ -1201,7 +1199,7 @@ describe('planDestinationCommand', () => {
   })
 
   it('leads the digest with where I\'m going', async () => {
-    const trip = createTripCommand(db, { title: 'Baltics', startDate: '2027-06-01' }, { notify: false })
+    const trip = await createTripCommand(db, { title: 'Baltics', startDate: '2027-06-01' }, { notify: false })
     await planDestinationCommand(db, helsinki.id, { tripId: trip.id })
 
     const sent: Email[] = []
@@ -1223,7 +1221,7 @@ describe('startTripHereCommand and addStopHereCommand', () => {
     const trip = await startTripHereCommand(db, spot, { reverseGeocode })
 
     expect(trip).toMatchObject({ title: 'Zlín', startDate: '2026-12-06', visibility: 'private' })
-    expect(db.select().from(stops).where(eq(stops.tripId, trip.id)).all()).toMatchObject([
+    expect(await db.select().from(stops).where(eq(stops.tripId, trip.id))).toMatchObject([
       {
         name: 'Zlín',
         country: 'Czechia',
@@ -1232,7 +1230,7 @@ describe('startTripHereCommand and addStopHereCommand', () => {
         arriveOn: '2026-12-06',
       },
     ])
-    expect(outbox()).toEqual([])
+    expect(await outbox()).toEqual([])
   })
 
   it('adds a stop to a trip, and goes by the coordinates when the map has no name', async () => {
@@ -1242,6 +1240,6 @@ describe('startTripHereCommand and addStopHereCommand', () => {
     })
 
     expect(stop).toMatchObject({ name: '0.50, -30.25', arriveOn: '2026-12-07' })
-    expect(db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position)).all().map(row => row.name)).toEqual(['Zlín', '0.50, -30.25'])
+    expect((await db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position))).map(row => row.name)).toEqual(['Zlín', '0.50, -30.25'])
   })
 })

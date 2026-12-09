@@ -18,16 +18,15 @@ export function slugify(title: string) {
     .replace(/-+$/, '')
 }
 
-export function uniqueSlug(db: Db, base: string, excludeTripId?: number) {
-  const taken = (slug: string) => Boolean(db.select({ id: trips.id })
+export async function uniqueSlug(db: Db, base: string, excludeTripId?: number) {
+  const taken = async (slug: string) => Boolean((await db.select({ id: trips.id })
     .from(trips)
     .where(excludeTripId === undefined
       ? eq(trips.slug, slug)
-      : and(eq(trips.slug, slug), ne(trips.id, excludeTripId)))
-    .get())
+      : and(eq(trips.slug, slug), ne(trips.id, excludeTripId))))[0])
 
   let slug = base
-  for (let n = 2; taken(slug); n++) {
+  for (let n = 2; await taken(slug); n++) {
     const suffix = `-${n}`
     slug = `${base.slice(0, MAX_LENGTH - suffix.length).replace(/-+$/, '')}${suffix}`
   }

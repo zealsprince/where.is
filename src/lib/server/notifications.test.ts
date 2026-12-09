@@ -1,10 +1,10 @@
+import type { Db } from './db/client.ts'
 import type { Email } from './email.ts'
 import type { Send } from './notifications.ts'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createDb } from './db/client.ts'
-import { runMigrations } from './db/migrate.ts'
 import { notifications, trips, users } from './db/schema.ts'
+import { testDb } from './db/testing.ts'
 import { DEBOUNCE_MS, enqueue, MAX_ATTEMPTS, notifyTripPublished, processOutbox, recipientsFor } from './notifications.ts'
 import { follow } from './subscriptions.ts'
 import { addJournalEntry } from './trips.ts'
@@ -13,19 +13,19 @@ import { addJournalEntry } from './trips.ts'
 vi.mock('#lib/postcards.ts', () => ({ POSTCARDS: true }))
 vi.mock('$app/env/private', () => ({ ORIGIN: 'https://where.example', RESEND_API_KEY: undefined, EMAIL_FROM: 'test@example.com' }))
 
-let db: ReturnType<typeof createDb>
+let db: Db
 
-function user(email: string, values: Partial<typeof users.$inferInsert> = {}) {
-  return db.insert(users).values({ email, ...values }).returning().get()
+async function user(email: string, values: Partial<typeof users.$inferInsert> = {}) {
+  return (await db.insert(users).values({ email, ...values }).returning())[0]
 }
 
-function trip(slug: string, visibility: 'public' | 'guests' | 'private' = 'guests') {
-  return db.insert(trips).values({
+async function trip(slug: string, visibility: 'public' | 'guests' | 'private' = 'guests') {
+  return (await db.insert(trips).values({
     slug,
     title: `Trip ${slug}`,
     startDate: '2026-05-01',
     visibility,
-  }).returning().get()
+  }).returning())[0]
 }
 
 function recorder(error: { message: string } | null = null) {
@@ -38,78 +38,77 @@ function recorder(error: { message: string } | null = null) {
 }
 
 const later = (ms: number) => new Date(Date.now() + ms)
-const outbox = () => db.select().from(notifications).all()
+const outbox = async () => await db.select().from(notifications)
 
-beforeEach(() => {
-  db = createDb(':memory:')
-  runMigrations(db)
+beforeEach(async () => {
+  db = await testDb()
 })
 
 describe('recipientsFor', () => {
-  it('picks followers who can see the trip and leaves the owner out', () => {
-    const portugal = trip('portugal')
-    const other = trip('other')
-    const hidden = trip('hidden', 'private')
-    const follower = user('follower@example.com')
-    const everything = user('everything@example.com')
-    const owner = user('owner@example.com', { role: 'owner' })
-    const elsewhere = user('elsewhere@example.com')
+  it('picks followers who can see the trip and leaves the owner out', async () => {
+    const portugal = await trip('portugal')
+    const other = await trip('other')
+    const hidden = await trip('hidden', 'private')
+    const follower = await user('follower@example.com')
+    const everything = await user('everything@example.com')
+    const owner = await user('owner@example.com', { role: 'owner' })
+    const elsewhere = await user('elsewhere@example.com')
 
-    follow(db, follower.id, portugal.id)
-    follow(db, everything.id, null)
-    follow(db, everything.id, portugal.id)
-    follow(db, owner.id, null)
-    follow(db, owner.id, portugal.id)
-    follow(db, elsewhere.id, other.id)
+    await follow(db, follower.id, portugal.id)
+    await follow(db, everything.id, null)
+    await follow(db, everything.id, portugal.id)
+    await follow(db, owner.id, null)
+    await follow(db, owner.id, portugal.id)
+    await follow(db, elsewhere.id, other.id)
 
-    expect(recipientsFor(db, portugal.id).map(row => row.email)).toEqual(['follower@example.com', 'everything@example.com'])
-    expect(recipientsFor(db, hidden.id)).toEqual([])
+    expect((await recipientsFor(db, portugal.id)).map(row => row.email)).toEqual(['follower@example.com', 'everything@example.com'])
+    expect(await recipientsFor(db, hidden.id)).toEqual([])
   })
 })
 
 describe('enqueue', () => {
-  it('merges photos into an unsent row', () => {
-    const portugal = trip('portugal')
-    const guest = user('guest@example.com')
-    follow(db, guest.id, portugal.id)
+  it('merges photos into an unsent row', async () => {
+    const portugal = await trip('portugal')
+    const guest = await user('guest@example.com')
+    await follow(db, guest.id, portugal.id)
 
-    enqueue(db, { kind: 'photos', tripId: portugal.id, count: 2 })
-    enqueue(db, { kind: 'photos', tripId: portugal.id, count: 3 })
-    expect(outbox().map(row => [row.kind, row.count])).toEqual([
+    await enqueue(db, { kind: 'photos', tripId: portugal.id, count: 2 })
+    await enqueue(db, { kind: 'photos', tripId: portugal.id, count: 3 })
+    expect((await outbox()).map(row => [row.kind, row.count])).toEqual([
       ['photos', 5],
     ])
 
-    db.update(notifications).set({
+    await db.update(notifications).set({
       sentAt: new Date().toISOString(),
-    }).run()
-    enqueue(db, { kind: 'photos', tripId: portugal.id })
-    expect(outbox().map(row => row.count)).toEqual([5, 1])
+    })
+    await enqueue(db, { kind: 'photos', tripId: portugal.id })
+    expect((await outbox()).map(row => row.count)).toEqual([5, 1])
   })
 
-  it('skips private trips when publishing', () => {
-    const hidden = trip('hidden', 'private')
-    user('guest@example.com')
-    expect(notifyTripPublished(db, hidden)).toBe(0)
-    expect(outbox()).toEqual([])
+  it('skips private trips when publishing', async () => {
+    const hidden = await trip('hidden', 'private')
+    await user('guest@example.com')
+    expect(await notifyTripPublished(db, hidden)).toBe(0)
+    expect(await outbox()).toEqual([])
   })
 })
 
 describe('processOutbox', () => {
-  let portugal: ReturnType<typeof trip>
+  let portugal: Awaited<ReturnType<typeof trip>>
 
-  beforeEach(() => {
-    portugal = trip('portugal')
-    follow(db, user('en@example.com').id, portugal.id)
+  beforeEach(async () => {
+    portugal = await trip('portugal')
+    await follow(db, (await user('en@example.com')).id, portugal.id)
   })
 
-  function addEntry(title?: string) {
-    const entry = addJournalEntry(db, portugal.id, { date: '2026-05-09', title, body: 'Text' })
-    enqueue(db, { kind: 'journal', tripId: portugal.id, refId: entry.id })
+  async function addEntry(title?: string) {
+    const entry = await addJournalEntry(db, portugal.id, { date: '2026-05-09', title, body: 'Text' })
+    await enqueue(db, { kind: 'journal', tripId: portugal.id, refId: entry.id })
   }
 
   it('waits for the debounce, then sends one email per user with everything in it', async () => {
-    addEntry('Porto at night')
-    enqueue(db, { kind: 'photos', tripId: portugal.id, count: 3 })
+    await addEntry('Porto at night')
+    await enqueue(db, { kind: 'photos', tripId: portugal.id, count: 3 })
     const { sent, send } = recorder()
 
     expect(await processOutbox(db, send)).toEqual({ sent: 0, failed: 0 })
@@ -125,13 +124,13 @@ describe('processOutbox', () => {
     expect(sent[0].text).toContain('https://where.example/me')
 
     // The same news as a postcard, with a way out that needs no sign-in
-    const token = db.select().from(users).get()!.unsubscribeToken
+    const token = (await db.select().from(users))[0]!.unsubscribeToken
     expect(token).toMatch(/^[\w-]{43}$/)
     expect(sent[0].text).toContain(`Stop all postcards: https://where.example/unsubscribe/${token}`)
     expect(sent[0].html).toContain('Porto at night')
     expect(sent[0].html).toContain(`href="https://where.example/unsubscribe/${token}"`)
     expect(sent[0].headers).toEqual({ 'List-Unsubscribe': `<https://where.example/unsubscribe/${token}>` })
-    expect(outbox().every(row => row.sentAt)).toBe(true)
+    expect((await outbox()).every(row => row.sentAt)).toBe(true)
 
     expect(await processOutbox(db, send, {
       now: later(DEBOUNCE_MS * 2),
@@ -139,8 +138,8 @@ describe('processOutbox', () => {
   })
 
   it('writes in the user\'s language', async () => {
-    db.update(users).set({ locale: 'de' }).run()
-    addEntry()
+    await db.update(users).set({ locale: 'de' })
+    await addEntry()
     const { sent, send } = recorder()
     await processOutbox(db, send, { force: true })
     expect(sent[0].subject).toBe('Neues von unterwegs')
@@ -148,19 +147,19 @@ describe('processOutbox', () => {
   })
 
   it('sends right away when forced', async () => {
-    addEntry()
+    await addEntry()
     const { sent, send } = recorder()
     expect(await processOutbox(db, send, { force: true })).toEqual({ sent: 1, failed: 0 })
     expect(sent).toHaveLength(1)
   })
 
   it('backs off after a failure and gives up after six', async () => {
-    addEntry()
+    await addEntry()
     const { sent, send } = recorder({ message: 'nope' })
     let now = new Date()
 
     expect(await processOutbox(db, send, { now, force: true })).toEqual({ sent: 0, failed: 1 })
-    let [row] = outbox()
+    let [row] = await outbox()
     expect(row.attempts).toBe(1)
     expect(row.lastError).toBe('nope')
     expect(row.nextAttemptAt).toBe(new Date(now.getTime() + 2 * 60_000).toISOString())
@@ -168,10 +167,10 @@ describe('processOutbox', () => {
     expect(await processOutbox(db, send, { now, force: true })).toEqual({ sent: 0, failed: 0 })
 
     for (let attempt = 2; attempt <= MAX_ATTEMPTS; attempt++) {
-      now = new Date(outbox()[0].nextAttemptAt!)
+      now = new Date((await outbox())[0].nextAttemptAt!)
       await processOutbox(db, send, { now, force: true })
     }
-    ;[row] = outbox()
+    ;[row] = await outbox()
     expect(sent).toHaveLength(MAX_ATTEMPTS)
     expect(row.attempts).toBe(MAX_ATTEMPTS)
     expect(row.sentAt).toBeNull()
@@ -185,20 +184,20 @@ describe('processOutbox', () => {
   })
 
   it('doesn\'t throw when the sender does', async () => {
-    addEntry()
+    await addEntry()
     const send: Send = async () => {
       throw new Error('offline')
     }
     expect(await processOutbox(db, send, { force: true })).toEqual({ sent: 0, failed: 1 })
-    expect(outbox()[0].lastError).toBe('offline')
+    expect((await outbox())[0].lastError).toBe('offline')
   })
 
   it('drops items the user can\'t see any more', async () => {
-    addEntry()
-    db.update(trips).set({ visibility: 'private' }).where(eq(trips.id, portugal.id)).run()
+    await addEntry()
+    await db.update(trips).set({ visibility: 'private' }).where(eq(trips.id, portugal.id))
     const { sent, send } = recorder()
     expect(await processOutbox(db, send, { force: true })).toEqual({ sent: 0, failed: 0 })
     expect(sent).toEqual([])
-    expect(outbox()).toEqual([])
+    expect(await outbox()).toEqual([])
   })
 })

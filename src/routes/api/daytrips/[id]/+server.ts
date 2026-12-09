@@ -6,14 +6,14 @@ import { deleteDayTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 
 export const PATCH: RequestHandler = endpoint(async ({ params, request }) => {
-  const dayTrip = dayTripById(pathId(params.id))
+  const dayTrip = await dayTripById(pathId(params.id))
   const input = patch(dayTrip, await readBody(request), DAY_TRIP_FIELDS)
 
   return json(found(await updateDayTripCommand(db, dayTrip.id, input)))
 })
 
-export const DELETE: RequestHandler = endpoint(({ params }) => {
-  if (!deleteDayTrip(db, pathId(params.id)))
+export const DELETE: RequestHandler = endpoint(async ({ params }) => {
+  if (!await deleteDayTrip(db, pathId(params.id)))
     notFound()
 
   return noContent()

@@ -4,12 +4,12 @@ import { createT } from '#lib/i18n/index.ts'
 import { createApiKey, listApiKeys, revokeApiKey } from '#lib/server/auth/apikeys.ts'
 import { db } from '#lib/server/db/index.ts'
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = async ({ locals }) => {
   if (!locals.user)
     error(404, createT(locals.locale)('errors.notFound'))
 
   return {
-    keys: listApiKeys(db, locals.user.id),
+    keys: await listApiKeys(db, locals.user.id),
   }
 }
 
@@ -28,7 +28,7 @@ export const actions: Actions = {
       })
     }
 
-    const { key } = createApiKey(db, locals.user.id, name)
+    const { key } = await createApiKey(db, locals.user.id, name)
     return { key }
   },
   revoke: async ({ request, locals }) => {
@@ -36,6 +36,6 @@ export const actions: Actions = {
       error(404, createT(locals.locale)('errors.notFound'))
 
     const form = await request.formData()
-    revokeApiKey(db, Number(form.get('id')), locals.user.id)
+    await revokeApiKey(db, Number(form.get('id')), locals.user.id)
   },
 }

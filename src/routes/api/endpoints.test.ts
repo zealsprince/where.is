@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
 import { db } from '#lib/server/db/index.ts'
-import { runMigrations } from '#lib/server/db/migrate.ts'
 import { destinations, notifications, stops as stopRows, trips, users } from '#lib/server/db/schema.ts'
 import { geocode } from '#lib/server/geocode.ts'
 import { route } from '#lib/server/routing.ts'
@@ -21,8 +20,8 @@ import * as stops from './trips/[slug]/stops/+server.ts'
 
 // Postcards are switched off on the site. These tests keep them working for when they're back
 vi.mock('#lib/postcards.ts', () => ({ POSTCARDS: true }))
+vi.mock('#lib/server/db/index.ts', async () => (await import('#lib/server/db/testing.ts')).testDbModule())
 vi.mock('$app/env/private', () => ({
-  DATABASE_PATH: ':memory:',
   OWNER_EMAIL: 'owner@example.com',
   ORIGIN: 'https://where.example',
   RESEND_API_KEY: undefined,
@@ -44,27 +43,26 @@ vi.mock('#lib/server/routing.ts', () => ({
   ]),
 }))
 
-let owner: ReturnType<typeof ensureOwner>
+let owner: Awaited<ReturnType<typeof ensureOwner>>
 let follower: typeof users.$inferSelect
 
-beforeAll(() => {
-  runMigrations(db)
-  owner = ensureOwner(db, 'owner@example.com')
+beforeAll(async () => {
+  owner = await ensureOwner(db, 'owner@example.com')
 
   // Following everything puts the guest on the list, so anything that notifies shows up in the outbox
-  const guest = db.insert(users).values({ email: 'guest@example.com' }).returning().get()
-  follow(db, guest.id, null)
-  follower = db.insert(users).values({ email: 'sam@example.com' }).returning().get()
+  const [guest] = await db.insert(users).values({ email: 'guest@example.com' }).returning()
+  await follow(db, guest.id, null)
+  follower = (await db.insert(users).values({ email: 'sam@example.com' }).returning())[0]
 })
 
-beforeEach(() => {
-  db.delete(notifications).run()
-  db.delete(trips).run()
-  db.delete(destinations).run()
+beforeEach(async () => {
+  await db.delete(notifications)
+  await db.delete(trips)
+  await db.delete(destinations)
   vi.mocked(geocode).mockClear()
 })
 
-const outbox = () => db.select({ kind: notifications.kind }).from(notifications).all()
+const outbox = async () => await db.select({ kind: notifications.kind }).from(notifications)
 
 type Handler = (event: never) => Response | Promise<Response>
 
@@ -128,7 +126,7 @@ describe('trips', () => {
     const created = await read(await call(tripList.POST, {}, { title: 'Portugal', startDate: '2026-05-01', notify: false }))
     expect(created.status).toBe(201)
     expect(created.body).toMatchObject({ slug: 'portugal', title: 'Portugal', visibility: 'guests' })
-    expect(outbox()).toEqual([])
+    expect(await outbox()).toEqual([])
 
     const listed = await read(await call(tripList.GET))
     expect(listed.body).toEqual([
@@ -152,8 +150,8 @@ describe('trips', () => {
     expect(second.status).toBe(200)
     expect(second.body).toMatchObject({ id: first.body.id, slug: 'lisbon-2024', title: 'Lisbon again' })
 
-    expect(db.select().from(trips).all()).toHaveLength(1)
-    expect(outbox()).toEqual([])
+    expect(await db.select().from(trips)).toHaveLength(1)
+    expect(await outbox()).toEqual([])
   })
 
   it('patches only the fields sent and stays quiet when told', async () => {
@@ -174,7 +172,7 @@ describe('trips', () => {
       startDate: '2024-03-01',
       visibility: 'public',
     })
-    expect(outbox()).toEqual([])
+    expect(await outbox()).toEqual([])
 
     const cleared = await read(await call(trip.PATCH, { slug: 'lisbon-2024' }, { summary: null }))
     expect(cleared.body).toMatchObject({ title: 'Lisbon', summary: null, visibility: 'public' })
@@ -185,7 +183,7 @@ describe('trips', () => {
     const { status, body } = await read(await call(trip.PUT, { slug: 'Not A Slug' }, { title: 'Lisbon', startDate: '2024-03-01' }))
     expect(status).toBe(400)
     expect(body.error).toBe('bad_request')
-    expect(db.select().from(trips).all()).toEqual([])
+    expect(await db.select().from(trips)).toEqual([])
   })
 
   it('answers 404 for an unknown slug', async () => {
@@ -221,7 +219,7 @@ describe('trips', () => {
     }))
     expect(entry.status).toBe(201)
     expect(entry.body).toMatchObject({ stopId: porto.body.id, body: 'Tiles everywhere.' })
-    expect(outbox()).toEqual([])
+    expect(await outbox()).toEqual([])
 
     const details = await read(await call(trip.GET, { slug: 'porto' }))
     expect(details.body).toMatchObject({
@@ -236,7 +234,7 @@ describe('trips', () => {
     })
 
     expect((await call(trip.DELETE, { slug: 'porto' })).status).toBe(204)
-    expect(db.select().from(trips).all()).toEqual([])
+    expect(await db.select().from(trips)).toEqual([])
     expect((await call(trip.GET, { slug: 'porto' })).status).toBe(404)
   })
 
@@ -244,10 +242,10 @@ describe('trips', () => {
     await call(trip.PUT, { slug: 'porto' }, { title: 'Porto', startDate: '2026-05-01', notify: false })
 
     await call(entries.POST, { slug: 'porto' }, { date: '2026-05-02', body: 'Quiet.', notify: false })
-    expect(outbox()).toEqual([])
+    expect(await outbox()).toEqual([])
 
     await call(entries.POST, { slug: 'porto' }, { date: '2026-05-03', body: 'Loud.' })
-    expect(outbox()).toEqual([
+    expect(await outbox()).toEqual([
       { kind: 'journal' },
     ])
   })
@@ -310,10 +308,9 @@ describe('someday', () => {
     lng: 24.94,
   }
 
-  const queued = () => db.select({ email: users.email, kind: notifications.kind })
+  const queued = async () => await db.select({ email: users.email, kind: notifications.kind })
     .from(notifications)
     .innerJoin(users, eq(users.id, notifications.userId))
-    .all()
 
   it('creates a destination and lists it', async () => {
     const created = await read(await call(somedayList.POST, {}, { ...helsinki, note: 'Sauna' }))
@@ -346,12 +343,12 @@ describe('someday', () => {
     expect(patched.body).toMatchObject({ ...helsinki, note: 'Midsummer', visibility: 'guests' })
 
     expect((await call(someday.DELETE, { id })).status).toBe(204)
-    expect(db.select().from(destinations).all()).toEqual([])
+    expect(await db.select().from(destinations)).toEqual([])
   })
 
   it('plans a new trip with one stop there and tells the destination\'s followers', async () => {
     const created = await read(await call(somedayList.POST, {}, helsinki))
-    followDestination(db, follower.id, created.body.id)
+    await followDestination(db, follower.id, created.body.id)
 
     const planned = await read(await call(somedayPlan.POST, {
       id: String(created.body.id),
@@ -368,7 +365,7 @@ describe('someday', () => {
       },
       geocodeFailed: false,
     })
-    expect(db.select().from(stopRows).all()).toEqual([
+    expect(await db.select().from(stopRows)).toEqual([
       expect.objectContaining({
         tripId: planned.body.trip.id,
         name: 'Helsinki',
@@ -379,7 +376,7 @@ describe('someday', () => {
     ])
 
     // The guest follows everything, so they hear about the trip and not the destination on top
-    expect(queued()).toEqual([
+    expect(await queued()).toEqual([
       { email: 'guest@example.com', kind: 'trip' },
       { email: 'sam@example.com', kind: 'destination' },
     ])
@@ -388,7 +385,7 @@ describe('someday', () => {
   it('plans with a trip that\'s already there', async () => {
     await call(trip.PUT, { slug: 'baltics' }, { title: 'Baltics', startDate: '2027-06-01', notify: false })
     const created = await read(await call(somedayList.POST, {}, helsinki))
-    followDestination(db, follower.id, created.body.id)
+    await followDestination(db, follower.id, created.body.id)
 
     const planned = await read(await call(somedayPlan.POST, {
       id: String(created.body.id),
@@ -399,8 +396,8 @@ describe('someday', () => {
       geocodeFailed: false,
     })
     expect(planned.body.tripId).toBe(planned.body.trip.id)
-    expect(db.select().from(stopRows).all()).toEqual([])
-    expect(queued()).toEqual([
+    expect(await db.select().from(stopRows)).toEqual([])
+    expect(await queued()).toEqual([
       { email: 'sam@example.com', kind: 'destination' },
     ])
 

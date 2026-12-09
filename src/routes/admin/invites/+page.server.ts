@@ -10,9 +10,9 @@ import { db } from '#lib/server/db/index.ts'
 import { invites, users } from '#lib/server/db/schema.ts'
 import { sendInvite } from '#lib/server/email.ts'
 
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = async () => {
   return {
-    invites: db.select({
+    invites: await db.select({
       id: invites.id,
       note: invites.note,
       email: invites.email,
@@ -23,8 +23,7 @@ export const load: PageServerLoad = () => {
     })
       .from(invites)
       .leftJoin(users, eq(users.id, invites.usedBy))
-      .orderBy(desc(invites.createdAt))
-      .all(),
+      .orderBy(desc(invites.createdAt)),
     now: new Date().toISOString(),
   }
 }
@@ -66,7 +65,7 @@ export const actions: Actions = {
       expiresAt = new Date(Date.now() + count * DAY_MS).toISOString()
     }
 
-    const token = createInvite(db, locals.user.id, note, expiresAt, email || null)
+    const token = await createInvite(db, locals.user.id, note, expiresAt, email || null)
     const inviteUrl = `${ORIGIN}/invite/${token}`
     if (!email)
       return { inviteUrl }
@@ -83,11 +82,10 @@ export const actions: Actions = {
   revoke: async ({ request }) => {
     const form = await request.formData()
     const id = Number(form.get('id'))
-    db.update(invites)
+    await db.update(invites)
       .set({
         expiresAt: new Date().toISOString(),
       })
       .where(and(eq(invites.id, id), isNull(invites.usedAt)))
-      .run()
   },
 }
