@@ -163,12 +163,24 @@
         <!-- Glyph and word on a wide screen. On a phone the words would push the header onto two rows, so only the
              glyph shows and the word stays for screen readers -->
         {#if data.user.admin}
-          <a class="chip glyphed" href={resolve('/admin')} title={t('nav.admin')}>
+          {@const mine = data.user.settings
+            ? t('nav.settings')
+            : t('nav.admin')}
+          <a class="chip glyphed" href={resolve('/admin')} title={mine}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M2 4h12M2 8h12M2 12h12" />
               <circle cx="5" cy="4" r="1.7" />
               <circle cx="11" cy="8" r="1.7" />
               <circle cx="7" cy="12" r="1.7" />
+            </svg>
+            <span class="word">{mine}</span>
+          </a>
+        {/if}
+        {#if data.user.site}
+          <a class="chip glyphed" href={resolve('/admin/site')} title={t('nav.admin')}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 1.8 13 3.6v4.2c0 2.9-2 5.2-5 6.4-3-1.2-5-3.5-5-6.4V3.6Z" />
+              <path d="m5.8 8 1.6 1.6 2.9-3.1" />
             </svg>
             <span class="word">{t('nav.admin')}</span>
           </a>

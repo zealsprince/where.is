@@ -1,6 +1,7 @@
 export const en = {
   nav: {
     admin: 'Admin',
+    settings: 'Settings',
     signIn: 'Sign in',
     signOut: 'Sign out',
     passport: 'Passport',
@@ -413,8 +414,6 @@ export const en = {
   admin: {
     title: 'Admin',
     overview: 'Overview',
-    mySpace: 'My space',
-    parts: 'Which half of the admin',
     export: {
       title: 'Everything in one file',
       intro: 'My trips with their stops, legs, day trips, entries and photo records, my Someday places and my homes, as one JSON file.',
@@ -765,7 +764,6 @@ export const en = {
       },
     },
     site: {
-      title: 'Site',
       heading: 'The site',
       overview: 'Overview',
       photos: 'Photos stored',

@@ -1,6 +1,6 @@
 import type { LayoutServerLoad } from './$types'
 import { LETTER_COOKIE } from '#lib/letter.ts'
-import { canUseAdmin, isSiteOwner } from '#lib/server/policy.ts'
+import { canManageTravellers, canUseAdmin, isSiteOwner, sharesSite } from '#lib/server/policy.ts'
 
 export const load: LayoutServerLoad = ({ locals, cookies }) => {
   const { user, locale, viewingAs, theme } = locals
@@ -23,6 +23,9 @@ export const load: LayoutServerLoad = ({ locals, cookies }) => {
           // For display only. Every action asks the policy again on the server
           owner: isSiteOwner(user),
           admin: canUseAdmin(user),
+          // With spaces on my own pages are Settings and the site's are Admin. On a site that's mine alone it's all Admin
+          settings: canUseAdmin(user) && sharesSite(),
+          site: canManageTravellers(user),
         }
       : null,
   }

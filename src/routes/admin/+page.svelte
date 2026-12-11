@@ -73,15 +73,20 @@
       line: t('admin.home.activeKeys'),
     },
   ])
+
+  // My own pages are Settings once the site has an Admin of its own. On a site that's mine alone they're the Admin
+  const name = $derived(data.user?.settings
+    ? t('nav.settings')
+    : t('admin.title'))
 </script>
 
 <svelte:head>
-  <title>{t('admin.title')}</title>
+  <title>{name}</title>
 </svelte:head>
 
 <main class="page wide">
   <header>
-    <h1>{t('admin.title')}</h1>
+    <h1>{name}</h1>
     <p class="actions">
       <a class="action" href={resolve('/admin/trips')}>{t('admin.trips.new')}</a>
     </p>

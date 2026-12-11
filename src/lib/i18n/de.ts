@@ -3,6 +3,7 @@ import type { Messages } from './en.ts'
 export const de: Messages = {
   nav: {
     admin: 'Admin',
+    settings: 'Einstellungen',
     signIn: 'Anmelden',
     signOut: 'Abmelden',
     passport: 'Reisepass',
@@ -413,8 +414,6 @@ export const de: Messages = {
   admin: {
     title: 'Admin',
     overview: 'Übersicht',
-    mySpace: 'Mein Bereich',
-    parts: 'Welche Hälfte des Admins',
     export: {
       title: 'Alles in einer Datei',
       intro: 'Meine Reisen mit Stationen, Etappen, Tagesausflügen, Einträgen und den Angaben zu den Fotos, meine Irgendwann-Orte und meine Wohnorte, als eine JSON-Datei.',
@@ -765,7 +764,6 @@ export const de: Messages = {
       },
     },
     site: {
-      title: 'Site',
       heading: 'Die Site',
       overview: 'Übersicht',
       photos: 'Gespeicherte Fotos',

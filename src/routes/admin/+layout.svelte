@@ -9,8 +9,11 @@
   const { children, data }: LayoutProps = $props()
   const { t } = useI18n()
 
-  // Two halves once there are spaces: my own space, which every traveller has, and the site's, which is mine alone
-  const twoParts = $derived(data.site.travellers)
+  // With spaces on these pages are two places, each with its own button in the header: Settings for my own space,
+  // which every traveller has, and Admin for the site, which is mine alone. With spaces off it's all Admin
+  const name = $derived(data.part === 'space' && data.user?.settings
+    ? t('nav.settings')
+    : t('admin.title'))
   const groups = $derived(adminTabs(data))
 
   // An overview is only current on itself. Every other tab is current on its own pages too
@@ -38,31 +41,11 @@
   })
 </script>
 
-<!-- Index tabs on every admin page: down the left edge where there's room, along the top where there isn't. Over
-     them, once there are spaces, the two drawers they come out of -->
+<!-- Index tabs on every admin page: down the left edge where there's room, along the top where there isn't -->
 <div class="office">
   {#if data.desk}
-    <div class="rail" class:site={data.part === 'site'}>
-      {#if twoParts}
-        <nav class="parts" aria-label={t('admin.parts')}>
-          <a href={resolve('/admin')} aria-current={data.part === 'space'
-            ? 'true'
-            : undefined}>{t('admin.mySpace')}</a>
-          <a href={resolve('/admin/site')} aria-current={data.part === 'site'
-            ? 'true'
-            : undefined}>
-            {t('admin.site.title')}
-            {#if data.part === 'space' && data.pendingSpaces}
-              <span class="count">{data.pendingSpaces}</span>
-            {/if}
-          </a>
-        </nav>
-      {/if}
-      <nav class="tabs" aria-label={twoParts
-        ? t(data.part === 'site'
-            ? 'admin.site.title'
-            : 'admin.mySpace')
-        : t('admin.title')} bind:this={strip}>
+    <div class="rail">
+      <nav class="tabs" aria-label={name} bind:this={strip}>
         {#each groups as group, index (group[0].path)}
           {#if index}
             <span class="seam" aria-hidden="true"></span>
@@ -139,54 +122,6 @@
     }
   }
 
-  // The two drawers: my space and the site. Kraft labels like the pigeonholes wear, the open one in clean paper
-  .parts {
-    display: flex;
-    gap: 0.5rem;
-    max-width: 26rem;
-    padding: 1rem 1.25rem 0;
-    font-family: var(--font-type);
-    font-size: 0.78rem;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-
-    a {
-      display: inline-flex;
-      flex: 1 1 0;
-      gap: 0.4rem;
-      align-items: center;
-      justify-content: center;
-      min-width: 0;
-      padding: 0.45rem 0.6rem 0.35rem;
-      border: 1.5px dashed var(--line);
-      border-radius: var(--radius);
-      background-color: var(--paper-light);
-      background-image: linear-gradient(color-mix(in srgb, var(--paper-light) 70%, transparent), color-mix(in srgb, var(--paper-light) 70%, transparent)), var(--grain-kraft);
-      background-size: auto, 512px;
-      background-blend-mode: normal, var(--grain-blend);
-      color: var(--sepia);
-      text-align: center;
-      text-decoration: none;
-
-      &:hover {
-        color: var(--stamp);
-      }
-    }
-
-    [aria-current='true'] {
-      border-style: solid;
-      border-color: var(--ink);
-      background-image: none;
-      color: var(--ink);
-    }
-  }
-
-  // The site's drawer is struck in the stamp's red, so there's no mistaking which half I'm working in
-  .rail.site .parts [aria-current='true'] {
-    border-color: var(--stamp);
-    color: var(--stamp);
-  }
-
   @media (min-width: 60rem) {
     .office {
       display: grid;
@@ -194,7 +129,7 @@
       align-items: start;
     }
 
-    // The strip stood on its end, under the drawers. It stays put under the header while the page beside it scrolls
+    // The strip stood on its end. It stays put under the header while the page beside it scrolls
     .rail {
       position: sticky;
       top: var(--header-height, 3.8rem);
@@ -203,12 +138,6 @@
       height: calc(100dvh - var(--header-height, 3.8rem));
       overflow: hidden auto;
       border-right: 1.5px dashed var(--line);
-    }
-
-    .parts {
-      flex-wrap: wrap;
-      padding: 1.5rem 1rem 0 1.25rem;
-      font-size: 0.72rem;
     }
 
     .tabs {

@@ -59,7 +59,7 @@ const { data }: PageProps = $props()
 </script>
 
 <svelte:head>
-  <title>{t('admin.site.title')}</title>
+  <title>{t('admin.title')}</title>
 </svelte:head>
 
 <main class="page wide">
