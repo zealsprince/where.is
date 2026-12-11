@@ -21,7 +21,7 @@ import { createHome, updateHome } from './homes.ts'
 import { legMode, legsOf, lngLats, replaceStretch, SEGMENTS, setLegRoute, trackLine } from './legs.ts'
 import { enqueue, enqueueDestination, notifyTripPublished } from './notifications.ts'
 import { addPhoto, orderByTakenAt } from './photos.ts'
-import { stopsEditableBy, tripsEditableBy } from './policy.ts'
+import { legsHiddenIn, stopsEditableBy, tripsEditableBy } from './policy.ts'
 import { route } from './routing.ts'
 import { addJournalEntry, addStop, choice, createTrip, editableTrip, optional, ownTrip, updateStop, updateTrip, ValidationError } from './trips.ts'
 
@@ -314,8 +314,10 @@ export async function setStretchCommand(db: Db, actor: Actor, tripId: number, in
     points.push({ name: place.name, lat: found.lat, lng: found.lng })
   }
 
+  // Only legs the actor may see can lend a new leg their roads. A hidden one named by its id would hand its path over
+  const hidden = await legsHiddenIn(db, actor, tripId)
   const before = new Map((await legsOf(db, [tripId]))
-    .filter(leg => leg.segment === segment && leg.stopId === stopId)
+    .filter(leg => leg.segment === segment && leg.stopId === stopId && !hidden.has(leg.id))
     .map(leg => [leg.id, leg]))
   const chain = await replaceStretch(db, actor, tripId, segment, stopId, ladderChain(points, input.legs.map((leg, index) => ({ ...leg, mode: modes[index] }))))
 

@@ -147,39 +147,39 @@ export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRo
     }
   }
 
-  const byTrip = new Map(groups.map(group => [group[0].tripId, group]))
-  for (const home of homes) {
-    const group = byTrip.get(home.tripId)
-    if (!group)
-      continue
-
-    const out = { tripId: home.tripId, color: group[0].color, step: 0 }
+  // The way out and back come from the legs alone. A reader who may not know my home gets them without the legs that
+  // touch it and no home, so they start and end wherever the legs they have do, and nothing reaches toward home
+  const homeOf = new Map<number | undefined, TripHome>(homes.map(home => [home.tripId, home]))
+  for (const group of groups) {
+    const tripId = group[0].tripId
+    const home = homeOf.get(tripId)
+    const out = { tripId, color: group[0].color, step: 0 }
     const back = { ...out, step: group.length }
     const first = group[0]
     const last = group.at(-1)!
 
     // Home to the first leg, the legs themselves, then on to the first stop, each gap only if it's a real one
-    const outLegs = legsOf(home.tripId, 'out')
+    const outLegs = legsOf(tripId, 'out')
     if (outLegs.length) {
-      if (home.from && km(home.from, outLegs[0].from) > GAP_KM)
+      if (home?.from && km(home.from, outLegs[0].from) > GAP_KM)
         add('home', [home.from, outLegs[0].from], out)
       along('home', outLegs, out)
       if (km(outLegs.at(-1)!.to, first) > GAP_KM)
         add('home', [outLegs.at(-1)!.to, first], out)
     }
-    else if (home.from) {
+    else if (home?.from) {
       add('home', [home.from, first], out)
     }
 
-    const backLegs = legsOf(home.tripId, 'back')
+    const backLegs = legsOf(tripId, 'back')
     if (backLegs.length) {
       if (km(last, backLegs[0].from) > GAP_KM)
         add('home', [last, backLegs[0].from], back)
-      along('home', backLegs, back, home.mode)
-      if (home.to && km(backLegs.at(-1)!.to, home.to) > GAP_KM)
+      along('home', backLegs, back, home?.mode)
+      if (home?.to && km(backLegs.at(-1)!.to, home.to) > GAP_KM)
         add('home', [backLegs.at(-1)!.to, home.to], back)
     }
-    else if (home.to) {
+    else if (home?.to) {
       add('home', [
         last,
         { ...home.to, mode: home.mode },

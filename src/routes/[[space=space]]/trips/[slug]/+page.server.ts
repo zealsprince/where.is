@@ -19,7 +19,7 @@ import { drawableLeg, legsOf } from '#lib/server/legs.ts'
 import { renderMarkdown } from '#lib/server/markdown.ts'
 import { namesOn } from '#lib/server/members.ts'
 import { assignEntryPhotos, deletePhoto, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
-import { canContributeTo, canEditAdditions, canEditTrip, canSeeHomesOf, canSeeNames, tripsReadableBy } from '#lib/server/policy.ts'
+import { canContributeTo, canEditAdditions, canEditTrip, canSeeHomesOf, canSeeNames, legsShownTo, tripsReadableBy } from '#lib/server/policy.ts'
 import { inSpace, movedSpaceParam, spaceOf, spaceShown } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { follow, followsEverything, isFollowing, unfollow } from '#lib/server/subscriptions.ts'
@@ -99,9 +99,10 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
     ...shots,
   ])
 
-  // The legs out from home and back say where home is
+  // The legs out from home and back say where home is. Whoever may not see it, an editor or co-owner included, gets the
+  // way out and back without the legs that touch it, and no home to start or end them at
   const seesHome = await canSeeHomesOf(db, locals.user, trip.ownerId)
-  const legs = await legsOf(db, [trip.id])
+  const legs = await legsShownTo(db, locals.user, [trip], await legsOf(db, [trip.id]))
   const itinerary = await db.select().from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position))
   const now = new Date()
   const day = today(now)
@@ -138,15 +139,13 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
     })),
     now: now.toISOString(),
     follow: await followFor(locals.user, trip),
-    legs: legs
-      .filter(leg => seesHome || leg.segment === 'arrive')
-      .map(drawableLeg),
+    legs: legs.map(drawableLeg),
     // Every leg in full, names and labels and all, only for whoever edits them
     legRows: contributes
       ? legs
       : [],
     // Where the way out starts and the way home ends when I haven't said otherwise
-    homeEnds: contributes
+    homeEnds: contributes && seesHome
       ? await homeEnds(trip)
       : null,
     // Where it left from and came back to, for the dashed legs. Home only ever goes to signed-in readers

@@ -105,6 +105,37 @@ describe('buildThreads with legs', () => {
     ])
   })
 
+  it('draws the way out and back it was given with no home, and nothing toward where they began', () => {
+    const munich = { lat: 48.35, lng: 11.79 }
+    const threads = buildThreads([butjadingen, copenhagen], [], [], [
+      {
+        tripId: 1,
+        segment: 'out',
+        stopId: null,
+        from: frankfurt,
+        to: bremen,
+        mode: 'flight',
+      },
+      {
+        tripId: 1,
+        segment: 'back',
+        stopId: null,
+        from: { lat: 55.62, lng: 12.65 },
+        to: munich,
+        mode: 'flight',
+      },
+    ])
+    const home = threads.filter(thread => thread.kind === 'home')
+
+    // Bremen to Butjadingen closes the way out. Copenhagen's airport is a few kilometres from the stop, so no connector
+    expect(home.map(({ from, to, step }) => [from.lat, to.lat, step])).toEqual([
+      [50.11, 53.08, 0],
+      [53.08, 53.56, 0],
+      [55.62, 48.35, 2],
+    ])
+    expect(home.flatMap(({ from, to }) => [from, to]).some(point => point.lng < 0)).toBe(false)
+  })
+
   it('falls back to the plain home leg for a trip without out legs', () => {
     const threads = buildThreads([butjadingen, copenhagen], [], [
       { tripId: 1, from: calgary, to: null },

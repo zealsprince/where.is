@@ -187,9 +187,9 @@ describe('legInTrip', () => {
     const other = await createTrip(db, owner, { title: 'Elsewhere', startDate: '2025-01-01' })
     const mine = (await addLeg(db, owner, trip.id, leg('out', CALGARY, BREMEN)))!
 
-    expect(await legInTrip(db, mine.id, trip.id)).toBe(true)
-    expect(await legInTrip(db, mine.id, other.id)).toBe(false)
-    expect(await legInTrip(db, mine.id + 1, trip.id)).toBe(false)
+    expect(await legInTrip(db, owner, mine.id, trip.id)).toBe(true)
+    expect(await legInTrip(db, owner, mine.id, other.id)).toBe(false)
+    expect(await legInTrip(db, owner, mine.id + 1, trip.id)).toBe(false)
   })
 })
 

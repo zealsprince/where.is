@@ -515,9 +515,14 @@
     <!-- Out of the page's measure to nearly the window's width, and as tall as I ask for -->
     <!-- While I edit a stretch the map stays pinned above the list, so I can work in both at once -->
     <div class="map-wrap" class:tall class:editing={draft !== null} bind:this={mapWrap}>
-      <TripMap class="trip-map" stops={pins} dayTrips={routes} legs={data.legs} homes={data.home
-        ? [data.home]
-        : []} homeFor={data.trip.id} {spot} onselect={jump} editing={draft?.shape ?? null} onstretch={change => draft?.apply(change)} />
+      <TripMap class="trip-map" stops={pins} dayTrips={routes} legs={data.legs} homes={[
+        data.home ?? {
+          tripId: data.trip.id,
+          from: null,
+          to: null,
+          mode: data.trip.mode ?? undefined,
+        },
+      ]} homeFor={data.trip.id} {spot} onselect={jump} editing={draft?.shape ?? null} onstretch={change => draft?.apply(change)} />
       {#if draft}
         {@const [first, last] = [
           draft.rungs[0],

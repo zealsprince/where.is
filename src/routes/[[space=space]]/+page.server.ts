@@ -23,7 +23,7 @@ import { attempt, fields } from '#lib/server/form.ts'
 import { homeOn, listHomes, placedHome } from '#lib/server/homes.ts'
 import { feedCursor, landingFeed, landingMap, landingTravellers } from '#lib/server/landing.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
-import { canAskForSpace, canEditDestination, canOpenSpace, canSeeHomesOf, canWithdrawSpaceRequest, isGuestOf, isSiteOwner, isSpaceOwner, photosReadableBy, spacesMode, spacesOffered, tripsReadableBy } from '#lib/server/policy.ts'
+import { canAskForSpace, canEditDestination, canOpenSpace, canSeeHomesOf, canWithdrawSpaceRequest, isGuestOf, isSiteOwner, isSpaceOwner, legsShownTo, photosReadableBy, spacesMode, spacesOffered, tripsReadableBy } from '#lib/server/policy.ts'
 import { clearPortrait, portraitStamp, setPortrait } from '#lib/server/portrait.ts'
 import { inSpace, movedSpaceParam, spaceOf, spaceParamFor, spaceShown } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
@@ -251,9 +251,9 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
       day,
     }),
     dayTrips,
-    // The legs out from home and back start and end there, so only those who may know that home get them
-    legs: (await legsOf(db, visibleTrips.map(trip => trip.id)))
-      .filter(leg => leg.segment === 'arrive' || movesOf.has(tripsById.get(leg.tripId)!.ownerId))
+    // The legs out from home and back start and end there. Whoever may not know that home gets them without the legs
+    // that touch it
+    legs: (await legsShownTo(db, locals.user, visibleTrips, await legsOf(db, visibleTrips.map(trip => trip.id))))
       // The home map never zooms in past 11, where a thousandth of a degree is about a pixel and a half. Every trip's
       // roads at full detail came to about 20k points
       .map(leg => drawableLeg(leg.path

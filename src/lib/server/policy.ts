@@ -1,8 +1,10 @@
 import type { Column, SQL } from 'drizzle-orm'
+import type { LatLng } from '../geo.ts'
 import type { SpacesMode } from '../spaces.ts'
 import type { Db } from './db/client.ts'
-import type { Destination, Photo, Trip, TripMember, User } from './db/schema.ts'
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import type { Destination, Leg, Photo, Trip, TripMember, User } from './db/schema.ts'
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { km } from '../geo.ts'
 import { normalizeHandle } from '../spaces.ts'
 import { HOMES_UNSET, narrower, SOMEDAY_UNSET } from '../visibility.ts'
 import { accessRequests, apiKeys, dayTripPins, dayTrips, destinations, guests, homes, invites, journalEntries, legs, photos, stops, suggestions, tripMembers, trips, users } from './db/schema.ts'
@@ -495,6 +497,106 @@ export async function canSeeHomesOf(db: Querier, viewer: Viewer, ownerId: number
 
 export function homesReadableBy(viewer: Viewer) {
   return and(keptByKeeper(homes.ownerId), spaceShows(homes.ownerId, homesSetting(), viewer))!
+}
+
+// ── The way out and back ──
+
+// A leg out or back with either end this close to home touches it. That's an hour or so on the motorway, enough to
+// cover the drive to the airport most people fly from, so the airport a trip took off from is dropped with the drive
+export const NEAR_HOME_KM = 100
+
+type ChainLeg = Pick<Leg, 'id' | 'tripId' | 'segment' | 'position' | 'fromLat' | 'fromLng' | 'toLat' | 'toLng'>
+type LegTrip = Pick<Trip, 'id' | 'ownerId' | 'startDate' | 'endDate'>
+
+// The legs of one trip that touch home: the first of the way out, the last of the way back, and any out or back leg
+// with an end near one of these homes. Every other leg of the chain shows how the trip began and ended without saying
+// where from
+export function legsTouchingHome(tripLegs: readonly ChainLeg[], near: readonly LatLng[]): Set<number> {
+  const touching = new Set<number>()
+  for (const segment of ['out', 'back'] as const) {
+    const chain = tripLegs.filter(leg => leg.segment === segment).toSorted((a, b) => a.position - b.position)
+    if (!chain.length)
+      continue
+
+    touching.add(segment === 'out'
+      ? chain[0].id
+      : chain.at(-1)!.id)
+
+    for (const leg of chain) {
+      const ends = [
+        { lat: leg.fromLat, lng: leg.fromLng },
+        { lat: leg.toLat, lng: leg.toLng },
+      ]
+      if (ends.some(end => near.some(home => km(end, home) <= NEAR_HOME_KM)))
+        touching.add(leg.id)
+    }
+  }
+
+  return touching
+}
+
+// Where the trip's owner lived when it set off and when it ended, at full precision, since this never leaves the server
+async function homesOnTrip(db: Querier, trip: LegTrip): Promise<LatLng[]> {
+  const moves = await db.select({ lat: homes.lat, lng: homes.lng, since: homes.since })
+    .from(homes)
+    .where(eq(homes.ownerId, trip.ownerId))
+    .orderBy(desc(homes.since), desc(homes.id))
+
+  return [trip.startDate, trip.endDate ?? trip.startDate].flatMap((day) => {
+    const home = moves.find(move => move.since <= day)
+    return home && home.lat !== null && home.lng !== null
+      ? [
+          { lat: home.lat, lng: home.lng },
+        ]
+      : []
+  })
+}
+
+// The out and back legs this viewer may not have, of one trip. Nothing is hidden from whoever may see the home. For
+// anyone else, a leg that touches home would give it away by its name, its ends, its path or the road it bends through,
+// so it never reaches them in any form, and nothing they write may change it
+export async function legsHiddenFrom(db: Querier, viewer: Viewer, trip: LegTrip, tripLegs: readonly ChainLeg[]): Promise<Set<number>> {
+  if (!tripLegs.some(leg => leg.segment !== 'arrive') || await canSeeHomesOf(db, viewer, trip.ownerId))
+    return new Set()
+
+  return legsTouchingHome(tripLegs, await homesOnTrip(db, trip))
+}
+
+// The legs of these trips this viewer may have, in the order they came
+export async function legsShownTo<L extends ChainLeg>(db: Querier, viewer: Viewer, tripList: readonly LegTrip[], tripLegs: readonly L[]): Promise<L[]> {
+  const hidden = new Set<number>()
+  for (const trip of tripList) {
+    for (const id of await legsHiddenFrom(db, viewer, trip, tripLegs.filter(leg => leg.tripId === trip.id)))
+      hidden.add(id)
+  }
+
+  return tripLegs.filter(leg => !hidden.has(leg.id))
+}
+
+// The legs of a trip that a write by this actor has to leave exactly as they are
+export async function legsHiddenIn(db: Querier, actor: Viewer, tripId: number): Promise<Set<number>> {
+  const [trip] = await db.select({
+    id: trips.id,
+    ownerId: trips.ownerId,
+    startDate: trips.startDate,
+    endDate: trips.endDate,
+  })
+    .from(trips)
+    .where(eq(trips.id, tripId))
+  if (!trip)
+    return new Set()
+
+  const tripLegs = await db.select({
+    id: legs.id,
+    tripId: legs.tripId,
+    segment: legs.segment,
+    position: legs.position,
+    fromLat: legs.fromLat,
+    fromLng: legs.fromLng,
+    toLat: legs.toLat,
+    toLng: legs.toLng,
+  }).from(legs).where(eq(legs.tripId, tripId))
+  return legsHiddenFrom(db, actor, trip, tripLegs)
 }
 
 // ── Writing ──

@@ -31,7 +31,7 @@ import { homeIn, listHomes } from '#lib/server/homes.ts'
 import { addLeg, deleteLeg, legInTrip, legsOf, moveLeg, updateLeg } from '#lib/server/legs.ts'
 import { listMembers, removeMember, setMember, taggable } from '#lib/server/members.ts'
 import { deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
-import { canDeleteTrip, canUseAdmin, tripsEditableBy } from '#lib/server/policy.ts'
+import { canDeleteTrip, canSeeHomesOf, canUseAdmin, legsShownTo, tripsEditableBy } from '#lib/server/policy.ts'
 import { spaceParamFor } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { deleteTrip } from '#lib/server/trips.ts'
@@ -62,8 +62,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
   const id = await tripId(params, locals)
   const trip = (await db.select().from(trips).where(eq(trips.id, id)))[0]!
 
-  // Where home was when I set off and when I got back, to name the ends of the way out and back
-  const moves = await listHomes(db, trip.ownerId)
+  // Where home was when I set off and when I got back, to name the ends of the way out and back. A co-owner my setting
+  // keeps my home from gets neither it nor the legs that touch it
+  const seesHome = await canSeeHomesOf(db, runner(locals), trip.ownerId)
+  const moves = seesHome
+    ? await listHomes(db, trip.ownerId)
+    : []
   const homeAt = (day: string | null) => {
     const home = day === null
       ? undefined
@@ -89,7 +93,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
       .orderBy(asc(journalEntries.date), asc(journalEntries.id)),
     photos: await photosForTrip(db, id, locals.user),
     dayTrips: await dayTripsForTrip(db, id),
-    legs: await legsOf(db, [id]),
+    legs: await legsShownTo(db, runner(locals), [trip], await legsOf(db, [id])),
     members: await listMembers(db, runner(locals), id),
     // My guests not on the trip yet, the only people anyone can put on it
     taggable: await taggable(db, runner(locals), id),
@@ -151,7 +155,7 @@ export const actions: Actions = {
     const id = await tripId(params, locals)
     const form = await request.formData()
     const scope = `leg-${form.get('id')}`
-    if (!await legInTrip(db, Number(form.get('id')), id))
+    if (!await legInTrip(db, runner(locals), Number(form.get('id')), id))
       return notFound(locals.locale, scope, 'errors.legNotFound')
 
     const values = fields(form, LEG_FIELDS)
@@ -168,7 +172,7 @@ export const actions: Actions = {
   moveLeg: async ({ request, params, locals }) => {
     const id = await tripId(params, locals)
     const form = await request.formData()
-    if (!await legInTrip(db, Number(form.get('id')), id))
+    if (!await legInTrip(db, runner(locals), Number(form.get('id')), id))
       return notFound(locals.locale, `leg-${form.get('id')}`, 'errors.legNotFound')
 
     const direction = form.get('direction')
@@ -178,7 +182,7 @@ export const actions: Actions = {
   deleteLeg: async ({ request, params, locals }) => {
     const id = await tripId(params, locals)
     const form = await request.formData()
-    if (!await legInTrip(db, Number(form.get('id')), id) || !await deleteLeg(db, runner(locals), Number(form.get('id'))))
+    if (!await legInTrip(db, runner(locals), Number(form.get('id')), id) || !await deleteLeg(db, runner(locals), Number(form.get('id'))))
       return notFound(locals.locale, `leg-${form.get('id')}`, 'errors.legNotFound')
   },
   addPhotos: async ({ request, params, locals }) => {

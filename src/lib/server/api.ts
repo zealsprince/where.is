@@ -8,8 +8,9 @@ import { json } from '@sveltejs/kit'
 import { and, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { db } from './db/index.ts'
-import { dayTripPins, dayTrips, destinations, journalEntries, legs, photos, stops, trips } from './db/schema.ts'
-import { canUseApi, dayTripsEditableBy, destinationsEditableBy, entriesEditableBy, legsEditableBy, photosEditableBy, pinsEditableBy, stopsEditableBy, tripsOwnedBy } from './policy.ts'
+import { dayTripPins, dayTrips, destinations, journalEntries, photos, stops, trips } from './db/schema.ts'
+import { touchableLeg } from './legs.ts'
+import { canUseApi, dayTripsEditableBy, destinationsEditableBy, entriesEditableBy, photosEditableBy, pinsEditableBy, stopsEditableBy, tripsOwnedBy } from './policy.ts'
 import { ValidationError } from './trips.ts'
 
 export type Value = string | number | boolean | null
@@ -234,7 +235,7 @@ export async function tripBySlug(actor: Actor, slug: string) {
 }
 
 export const stopById = async (actor: Actor, id: number) => found((await db.select().from(stops).where(and(eq(stops.id, id), stopsEditableBy(actor))))[0])
-export const legById = async (actor: Actor, id: number) => found((await db.select().from(legs).where(and(eq(legs.id, id), legsEditableBy(actor))))[0])
+export const legById = async (actor: Actor, id: number) => found(await touchableLeg(db, actor, id))
 export const entryById = async (actor: Actor, id: number) => found((await db.select().from(journalEntries).where(and(eq(journalEntries.id, id), entriesEditableBy(actor))))[0])
 export const photoById = async (actor: Actor, id: number) => found((await db.select().from(photos).where(and(eq(photos.id, id), photosEditableBy(actor))))[0])
 export const dayTripById = async (actor: Actor, id: number) => found((await db.select().from(dayTrips).where(and(eq(dayTrips.id, id), dayTripsEditableBy(actor))))[0])
