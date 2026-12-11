@@ -152,8 +152,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
   const day = today(now)
   const stopsOf = (trip: { id: number }) => stopsByTrip.get(trip.id) ?? []
 
-  // The dashed legs out from home and back. A home is only ever told to its owner and their guests, and as coarsely
-  // as the at home line has it. The way back waits until the trip is over
+  // The dashed legs out from home and back. A home is only ever told to whoever its owner's setting lets know it, and
+  // as coarsely as the at home line has it. The way back waits until the trip is over
   const movesOf = new Map<number, Home[]>()
   for (const ownerId of new Set(visibleTrips.map(trip => trip.ownerId))) {
     if (await canSeeHomesOf(db, locals.user, ownerId))
@@ -245,7 +245,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     whereabouts: whereabouts({
       phases: mine,
       stopsOf,
-      signedIn: seesHome,
+      seesHome,
       hiddenUnderway,
       home,
       day,
@@ -280,6 +280,12 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     home: seesHome && home
       ? { name: home.name, country: home.country }
       : null,
+    // What the letter may promise this reader: the gold pin only when it can ever show for them, and the Someday list
+    // only when there's something on it they can see
+    letter: {
+      pin: Boolean(seesHome && home && home.lat !== null && home.lng !== null),
+      someday: destinations.length > 0,
+    },
     now: now.toISOString(),
   }
 }

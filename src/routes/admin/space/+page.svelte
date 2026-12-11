@@ -4,13 +4,31 @@
   import { formatBytes } from '#lib/bytes.ts'
   import Meter from '#lib/components/Meter.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { VISIBILITIES } from '#lib/visibility.ts'
 
   const { data, form }: PageProps = $props()
   const i18n = useI18n()
   const { t } = i18n
 
   const home = $derived(resolve('/[[space=space]]', { space: data.address ?? undefined }))
+
+  // What the form sent back when it failed, else what's stored
+  const shownTo = $derived(form?.scope === 'shownTo' && form.error
+    ? { homes: form.homes ?? data.shownTo.homes, someday: form.someday ?? data.shownTo.someday }
+    : data.shownTo)
 </script>
+
+{#snippet shownToSelect(name: 'homes' | 'someday', value: string)}
+  <label>
+    {t(`admin.space.${name}`)}
+    <select {name}>
+      {#each VISIBILITIES as visibility (visibility)}
+        <option value={visibility} selected={visibility === value}>{t(`admin.space.choices.${visibility}`)}</option>
+      {/each}
+    </select>
+  </label>
+  <p class="muted">{t(`admin.space.${name}Hint`)}</p>
+{/snippet}
 
 <svelte:head>
   <title>{t('admin.space.title')}</title>
@@ -24,9 +42,23 @@
     <p><a href={home}>{data.address
       ? `/${data.address}`
       : t('admin.space.atRoot')}</a></p>
-    {#if !data.traveller}
+    {#if data.site}
       <p class="muted">{t('admin.space.siteAddress')} <a href={resolve('/admin/site/settings')}>{t('admin.site.settings.title')}</a></p>
     {/if}
+  </section>
+
+  <section>
+    <h2>{t('admin.space.shownTo')}</h2>
+    <form method="POST" action="?/shownTo" class="form">
+      {@render shownToSelect('homes', shownTo.homes)}
+      {@render shownToSelect('someday', shownTo.someday)}
+      {#if form?.scope === 'shownTo' && form.error}
+        <p role="alert">{form.error}</p>
+      {:else if form?.scope === 'shownTo' && 'saved' in form}
+        <p role="status">{t('space.saved')}</p>
+      {/if}
+      <button type="submit">{t('admin.trips.save')}</button>
+    </form>
   </section>
 
   <section>

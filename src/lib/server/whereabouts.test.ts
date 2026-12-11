@@ -35,7 +35,7 @@ function where(input: Partial<WhereaboutsInput>) {
   return whereabouts({
     phases: { now: [], next: [], past: [] },
     stopsOf: () => [],
-    signedIn: true,
+    seesHome: true,
     hiddenUnderway: false,
     day: '2026-11-29',
     ...input,
@@ -110,7 +110,7 @@ describe('whereabouts', () => {
         lat: 51.05,
       },
     })
-    expect(where({ home, signedIn: false })).toBeNull()
+    expect(where({ home, seesHome: false })).toBeNull()
     expect(where({
       home,
       phases: {
@@ -124,7 +124,7 @@ describe('whereabouts', () => {
 
   it('never tells the open web I am home, only what is coming', () => {
     expect(where({
-      signedIn: false,
+      seesHome: false,
       phases: {
         now: [],
         next: [lapland],
@@ -134,7 +134,7 @@ describe('whereabouts', () => {
       state: 'next',
       next: { slug: 'lapland' },
     })
-    expect(where({ signedIn: false })).toBeNull()
+    expect(where({ seesHome: false })).toBeNull()
   })
 
   it('does not claim I am home while a trip this reader cannot see is underway', () => {

@@ -6,7 +6,7 @@
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { VISIBILITIES } from '#lib/visibility.ts'
+  import { narrower, VISIBILITIES } from '#lib/visibility.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate } = useI18n()
@@ -210,8 +210,14 @@
               <p class="place">
                 <strong>{name}</strong>{#if destination.country}, {destination.country}<Flag country={destination.country} />{/if}
               </p>
-              <VisibilityStamp visibility={destination.visibility} />
+              <!-- The stamp says who actually sees it, so one my space settings hold back never claims more -->
+              <VisibilityStamp visibility={narrower(destination.visibility, data.ceiling)} />
             </div>
+            {#if narrower(destination.visibility, data.ceiling) !== destination.visibility}
+              <p class="held">{t('admin.someday.heldBack', {
+                own: t(`admin.trips.visibility.${destination.visibility}`),
+              })} <a href={resolve('/admin/space')}>{t('admin.space.title')}</a></p>
+            {/if}
             <p class="plan-state">
               {#if destination.tripId !== null}
                 {t('admin.someday.planned')}
@@ -311,7 +317,8 @@
     align-items: center;
   }
 
-  .plan-state {
+  .plan-state,
+  .held {
     color: var(--ink-soft);
     font-size: 0.9rem;
   }

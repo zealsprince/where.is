@@ -4,6 +4,7 @@ import type { Db } from './db/client.ts'
 import type { Destination, Photo, Trip, TripMember, User } from './db/schema.ts'
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { normalizeHandle } from '../spaces.ts'
+import { HOMES_UNSET, narrower, SOMEDAY_UNSET } from '../visibility.ts'
 import { accessRequests, apiKeys, dayTripPins, dayTrips, destinations, guests, homes, invites, journalEntries, legs, photos, stops, suggestions, tripMembers, trips, users } from './db/schema.ts'
 
 // Every decision about who may see or change what is made here. The rest of the code asks, it never checks a role
@@ -176,6 +177,12 @@ export function spacesDeletableBy(actor: Viewer): SQL {
 // Whether the space this page belongs to is this viewer's own, the one place they can edit it from
 export function isSpaceOwner(viewer: Viewer, ownerId: number) {
   return keeps(viewer, ownerId)
+}
+
+// The page for a space's own settings: for everyone who keeps a space, mine included with spaces off, where my space
+// is the whole site
+export function hasSpaceSettings(user: Viewer): user is Actor {
+  return canOwn(user)
 }
 
 // ── Owning ──
@@ -388,14 +395,16 @@ async function visibleTo(db: Querier, viewer: Viewer, ownerId: number, visibilit
   return visibility === 'guests' && await isGuestOf(db, viewer, ownerId)
 }
 
-function shown(ownerId: Column, visibility: Column, viewer: Viewer): SQL {
+// Takes a visibility column, or a space's setting worked out from its owner's row
+function shown(ownerId: Column, visibility: Column | SQL, viewer: Viewer): SQL {
+  const level = sql`${visibility}`
   if (!viewer)
-    return eq(visibility, 'public')
+    return eq(level, 'public')
 
   return or(
-    eq(visibility, 'public'),
+    eq(level, 'public'),
     keptBy(ownerId, viewer),
-    and(eq(visibility, 'guests'), hostedBy(ownerId, viewer)),
+    and(eq(level, 'guests'), hostedBy(ownerId, viewer)),
   )!
 }
 
@@ -419,12 +428,39 @@ export function tripsReadableBy(viewer: Viewer, table: { id: Column, ownerId: Co
   return and(keptByKeeper(table.ownerId), or(shown(table.ownerId, table.visibility, viewer), memberOn(table.id, viewer)))!
 }
 
-export function canReadDestination(db: Querier, viewer: Viewer, destination: Pick<Destination, 'ownerId' | 'visibility'>) {
-  return visibleTo(db, viewer, destination.ownerId, destination.visibility)
+// Who a space's owner lets see their home and their Someday list, with the ones they've never set filled in
+export async function spaceVisibilityOf(db: Querier, ownerId: number) {
+  const [row] = await db.select({ homes: users.homesVisibility, someday: users.somedayVisibility })
+    .from(users)
+    .where(eq(users.id, ownerId))
+
+  return {
+    homes: row?.homes ?? HOMES_UNSET,
+    someday: row?.someday ?? SOMEDAY_UNSET,
+  }
+}
+
+// The same settings as conditions on the users table, filled in the same way
+const homesSetting = () => sql`coalesce(${users.homesVisibility}, ${HOMES_UNSET})`
+const somedaySetting = () => sql`coalesce(${users.somedayVisibility}, ${SOMEDAY_UNSET})`
+
+// The owner column names someone whose setting shows their rows to this viewer
+function spaceShows(ownerId: Column, setting: SQL, viewer: Viewer): SQL {
+  return sql`${ownerId} in (select ${users.id} from ${users} where ${shown(users.id, setting, viewer)})`
+}
+
+// A Someday place shows to the narrower of its own visibility and its space's setting for the whole list. Every place
+// a destination is read goes through one of these two, the follows on /me and the postcards about one included
+export async function canReadDestination(db: Querier, viewer: Viewer, destination: Pick<Destination, 'ownerId' | 'visibility'>) {
+  const { someday } = await spaceVisibilityOf(db, destination.ownerId)
+  return visibleTo(db, viewer, destination.ownerId, narrower(destination.visibility, someday))
 }
 
 export function destinationsReadableBy(viewer: Viewer) {
-  return visibleWhere(destinations.ownerId, destinations.visibility, viewer)
+  return and(
+    visibleWhere(destinations.ownerId, destinations.visibility, viewer),
+    spaceShows(destinations.ownerId, somedaySetting(), viewer),
+  )!
 }
 
 // A photo can be held back further than its trip, never shown wider. Both of these go next to the trip's own check,
@@ -450,9 +486,15 @@ export function photosReadableBy(viewer: Viewer): SQL {
   )!
 }
 
-// Where someone lives, and the legs out from there and back, go to them and the people they've let in
+// Where someone lives, the at home line, and the legs out from there and back, go to whoever their setting says:
+// everyone, their guests, or only them. Unset is their guests
 export async function canSeeHomesOf(db: Querier, viewer: Viewer, ownerId: number) {
-  return keeps(viewer, ownerId) || await isGuestOf(db, viewer, ownerId)
+  const { homes } = await spaceVisibilityOf(db, ownerId)
+  return visibleTo(db, viewer, ownerId, homes)
+}
+
+export function homesReadableBy(viewer: Viewer) {
+  return and(keptByKeeper(homes.ownerId), spaceShows(homes.ownerId, homesSetting(), viewer))!
 }
 
 // ── Writing ──

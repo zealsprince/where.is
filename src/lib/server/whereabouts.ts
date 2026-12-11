@@ -15,7 +15,8 @@ export interface WhereaboutsInput {
   // The trips this reader may see, sorted into phases
   phases: Record<Phase, Listed[]>
   stopsOf: (trip: Listed) => Leg[]
-  signedIn: boolean
+  // This reader may know where I live, as canSeeHomesOf says
+  seesHome: boolean
   // A trip this reader can't see is underway
   hiddenUnderway: boolean
   // Where I live today, when I've said
@@ -33,11 +34,10 @@ export function coarse(value: number | null) {
 
 // The answer to the question the site is named after, as far as this reader is allowed to know it.
 //   trip: on a trip they can see, at a stop when the itinerary has dates
-//   home: nothing underway anywhere. Only said to people who are signed in, the open web
-//         doesn't need to know when the flat is occupied or which town it's in, and never while a trip
-//         they can't see is underway, which would make it a lie
+//   home: nothing underway anywhere. Only said to whoever my home setting lets know it, my guests unless I've
+//         said otherwise, and never while a trip they can't see is underway, which would make it a lie
 //   next: nothing to say about today, but there's a trip coming
-export function whereabouts({ phases, stopsOf, signedIn, hiddenUnderway, home = null, day }: WhereaboutsInput) {
+export function whereabouts({ phases, stopsOf, seesHome, hiddenUnderway, home = null, day }: WhereaboutsInput) {
   const [underway] = phases.now
   const [upcoming] = phases.next
 
@@ -72,7 +72,7 @@ export function whereabouts({ phases, stopsOf, signedIn, hiddenUnderway, home = 
     home: null,
   }
 
-  if (signedIn && !hiddenUnderway) {
+  if (seesHome && !hiddenUnderway) {
     return {
       ...rest,
       state: 'home' as const,

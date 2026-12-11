@@ -3,7 +3,7 @@ import { and, count, eq } from 'drizzle-orm'
 import { admin } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { accessRequests, users } from '#lib/server/db/schema.ts'
-import { canManageTravellers, canRenameSpace, canRunOutbox, canRunSite, canUseAdmin, canViewAs, requestsEditableBy } from '#lib/server/policy.ts'
+import { canManageTravellers, canRunOutbox, canRunSite, canUseAdmin, canViewAs, hasSpaceSettings, requestsEditableBy } from '#lib/server/policy.ts'
 import { spaceParamFor } from '#lib/server/spaces.ts'
 import { waitingSuggestions } from '#lib/server/suggestions.ts'
 
@@ -35,8 +35,8 @@ export const load: LayoutServerLoad = async ({ locals, route }) => {
     part: route.id?.startsWith('/admin/site') && canRunSite(user)
       ? 'site' as const
       : 'space' as const,
-    // The page about the space itself: a traveller's handle and deleting it, or how much my own holds
-    settings: canRenameSpace(user) || canRunSite(user),
+    // The page about the space itself: who sees home and Someday, how much it holds, and a traveller's handle
+    settings: hasSpaceSettings(user),
     // Shown on the nav, so someone knocking gets seen from any admin page
     pendingRequests: (await db.select({
       total: count(),

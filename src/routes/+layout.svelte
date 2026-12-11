@@ -210,7 +210,7 @@
 
 <Toasts />
 
-<IntroLetter unread={data.unread} signedIn={Boolean(data.user)} bind:open={sheets.letter} />
+<IntroLetter unread={data.unread} signedIn={Boolean(data.user)} promises={page.data.letter ?? { pin: false, someday: false }} bind:open={sheets.letter} />
 
 <!-- A click that lands on the dialog and not on something inside it is a click on the table around the passport -->
 <dialog class="sheet" bind:this={sheet} aria-label={t('passport.title')} onclose={putAway} onclick={event => event.target === sheet && putAway()}>

@@ -10,7 +10,7 @@ import { db } from '#lib/server/db/index.ts'
 import { trips } from '#lib/server/db/schema.ts'
 import { deleteDestination, listDestinations } from '#lib/server/destinations.ts'
 import { attempt, fields, notFound } from '#lib/server/form.ts'
-import { tripsOwnedBy } from '#lib/server/policy.ts'
+import { spaceVisibilityOf, tripsOwnedBy } from '#lib/server/policy.ts'
 import { acceptSuggestion, declineSuggestion, findSuggestion, listSuggestions } from '#lib/server/suggestions.ts'
 
 const DESTINATION_FIELDS = [
@@ -42,6 +42,8 @@ export const load: PageServerLoad = async ({ locals }) => {
     destinations: await listDestinations(db, user),
     suggestions: await listSuggestions(db, user),
     trips: await db.select({ id: trips.id, title: trips.title }).from(trips).where(tripsOwnedBy(user)).orderBy(desc(trips.startDate)),
+    // The widest any place on the list may show, from my space's settings
+    ceiling: (await spaceVisibilityOf(db, user.id)).someday,
   }
 }
 

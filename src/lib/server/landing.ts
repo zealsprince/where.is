@@ -332,7 +332,7 @@ async function whereaboutsFor(db: Db, viewer: Viewer, ownerId: number, day: stri
   const found = whereabouts({
     phases: byPhase(listed, day, stopsOf),
     stopsOf,
-    signedIn: await canSeeHomesOf(db, viewer, ownerId),
+    seesHome: await canSeeHomesOf(db, viewer, ownerId),
     hiddenUnderway: hidden.some(trip => tripPhase(trip, day, hiddenStops.filter(stop => stop.tripId === trip.id)) === 'now'),
     home: await homeOn(db, ownerId, day),
     day,

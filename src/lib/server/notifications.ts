@@ -10,7 +10,7 @@ import { createT, DEFAULT_LOCALE, formatDate } from '#lib/i18n/index.ts'
 import { POSTCARDS } from '#lib/postcards.ts'
 import { destinations, journalEntries, notifications, subscriptions, trips, users } from './db/schema.ts'
 import { letterEmail, sendEmail } from './email.ts'
-import { canReadTrip, canRunOutbox, destinationsEditableBy, isSiteOwner, landingShown, tripsOwnedBy } from './policy.ts'
+import { canReadDestination, canReadTrip, canRunOutbox, destinationsEditableBy, isSiteOwner, landingShown, tripsOwnedBy } from './policy.ts'
 import { destinationFollowerIds, followsAll, unsubscribeToken } from './subscriptions.ts'
 
 export const DEBOUNCE_MS = 5 * 60 * 1000
@@ -79,10 +79,12 @@ export async function outboxTally(db: Pick<Db, 'select'>, user: Actor) {
   }
 }
 
-// Everyone following everything in the trip's space hears about the trip itself, so a destination row would only say it twice
+// Everyone following everything in the trip's space hears about the trip itself, so a destination row would only say it
+// twice. A follower who can no longer see the place, held back since they followed it, hears nothing about it
 export async function destinationRecipientsFor(db: Pick<Db, 'select'>, destinationId: number, tripId: number): Promise<User[]> {
   const [trip] = await db.select({ id: trips.id, ownerId: trips.ownerId, visibility: trips.visibility }).from(trips).where(eq(trips.id, tripId))
-  if (!trip)
+  const [place] = await db.select({ ownerId: destinations.ownerId, visibility: destinations.visibility }).from(destinations).where(eq(destinations.id, destinationId))
+  if (!trip || !place)
     return []
 
   const told = new Set([
@@ -96,10 +98,18 @@ export async function destinationRecipientsFor(db: Pick<Db, 'select'>, destinati
   if (!ids.length)
     return []
 
-  return mayRead(db, await db.select()
+  const followers = await mayRead(db, await db.select()
     .from(users)
     .where(inArray(users.id, ids))
     .orderBy(asc(users.id)), trip)
+
+  const readers: User[] = []
+  for (const user of followers) {
+    if (await canReadDestination(db, user, place))
+      readers.push(user)
+  }
+
+  return readers
 }
 
 export async function enqueue(db: Db, { kind, tripId, refId = null, count = 1, by }: EnqueueInput) {
@@ -271,7 +281,12 @@ async function itemsFor(db: Db, user: User, rows: Notification[]) {
     : [])
   const destinationIds = refIds(rows, 'destination')
   const destinationsById = new Map(destinationIds.length
-    ? (await db.select({ id: destinations.id, name: destinations.name })
+    ? (await db.select({
+        id: destinations.id,
+        name: destinations.name,
+        ownerId: destinations.ownerId,
+        visibility: destinations.visibility,
+      })
         .from(destinations)
         .where(inArray(destinations.id, destinationIds)))
         .map(destination => [destination.id, destination])
@@ -326,8 +341,8 @@ async function itemsFor(db: Db, user: User, rows: Notification[]) {
     const destination = row.kind === 'destination'
       ? destinationsById.get(row.refId ?? -1) ?? null
       : null
-    // The trip went private or the entry or destination got deleted since
-    if (!trip || !await canReadTrip(db, user, trip) || (row.kind === 'journal' && !entry) || (row.kind === 'destination' && !destination)) {
+    // The trip went private, the entry or destination got deleted since, or the destination is held back from them now
+    if (!trip || !await canReadTrip(db, user, trip) || (row.kind === 'journal' && !entry) || (row.kind === 'destination' && !(destination && await canReadDestination(db, user, destination)))) {
       stale.push(row.id)
     }
     else {

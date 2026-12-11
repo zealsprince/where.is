@@ -1,18 +1,22 @@
 <script lang="ts">
+  import type { LetterPromises } from '#lib/letter.ts'
   import { resolve } from '$app/paths'
   import { tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { mapSentences } from '#lib/letter.ts'
 
   interface Props {
     // Opens by itself on the way in, until it's been read once
     unread: boolean
     signedIn: boolean
+    // What the map shows this reader, so the letter promises nothing they won't find
+    promises: LetterPromises
     // Set to open it again, from the line in the home page's sidebar
     open: boolean
   }
 
-  let { unread, signedIn, open = $bindable() }: Props = $props()
+  let { unread, signedIn, promises, open = $bindable() }: Props = $props()
   const { t } = useI18n()
 
   let dialog = $state<HTMLDialogElement>()
@@ -78,7 +82,7 @@
     ? undefined
     : 'letter-greeting'}>{t('letter.greeting')}</h2>
   <p>{t('letter.what')}</p>
-  <p>{t('letter.map')}</p>
+  <p>{mapSentences(promises).map(key => t(key)).join(' ')}</p>
   {#if !signedIn}
     <p>{t('letter.guests')} <a href={resolve('/login')}>{t('letter.signIn')}</a></p>
   {/if}

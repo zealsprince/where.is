@@ -33,6 +33,14 @@ export const users = sqliteTable('users', {
   }),
   // How many bytes of storage their space may fill, set by me. Null is SPACE_STORAGE_LIMIT
   storageLimit: integer(),
+  // Who sees where this space's owner lives. Null is their guests
+  homesVisibility: text({
+    enum: VISIBILITIES,
+  }),
+  // The widest any of their Someday places may show, whatever the place says. Null is everyone
+  somedayVisibility: text({
+    enum: VISIBILITIES,
+  }),
 }, table => [
   // An index and not a column constraint. SQLite can only add that by rebuilding the table, and dropping users cascades into everything that points at it
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),

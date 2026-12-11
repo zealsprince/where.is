@@ -719,7 +719,7 @@ describe('the admin', () => {
     expect(await run(oldOutbox as Run, event(a))).toEqual({ status: 301, location: '/admin/site/outbox' })
   })
 
-  it('is one admin with spaces off: no site half, the outbox and my space settings as they were', async () => {
+  it('is one admin with spaces off: no site half, the outbox as it was, and my space\'s own settings', async () => {
     setSpacesMode('off')
 
     expect((await run(outboxLoad as Run, event(a))).status).toBe(200)
@@ -727,14 +727,17 @@ describe('the admin', () => {
       siteLoad,
       siteSettingsLoad,
       travellersLoad,
-      spaceSettingsLoad,
     ])
       expect((await run(load as Run, event(a))).status).toBe(404)
+
+    // Who sees my home and my Someday list are mine to set whether or not there are other spaces
+    const settings = await run(spaceSettingsLoad as Run, event(a))
+    expect([settings.status, settings.data.site, settings.data.traveller]).toEqual([200, false, false])
 
     const layout = await run(adminLayoutLoad as Run, event(a, { route: '/admin/site/outbox' }))
     expect([layout.data.part, layout.data.settings, layout.data.site]).toEqual([
       'space',
-      false,
+      true,
       { outbox: true, viewAs: true, travellers: false },
     ])
   })

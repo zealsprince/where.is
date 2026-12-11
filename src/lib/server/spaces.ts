@@ -1,4 +1,5 @@
 import type { Column, SQL } from 'drizzle-orm'
+import type { Visibility } from '../visibility.ts'
 import type { Db } from './db/client.ts'
 import type { User } from './db/schema.ts'
 import type { Actor, Viewer } from './policy.ts'
@@ -6,9 +7,10 @@ import type { Storage } from './storage/client.ts'
 import { and, asc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
 import { parseBytes } from '../bytes.ts'
 import { isHandle, normalizeHandle, spaceParam } from '../spaces.ts'
+import { VISIBILITIES } from '../visibility.ts'
 import { accessRequests, apiKeys, destinations, guests, homes, invites, photos, subscriptions, suggestions, trips, users } from './db/schema.ts'
 import { bytesUsed, photoKey, VARIANTS } from './photos.ts'
-import { canAskForSpace, canManageTravellers, canOpenSpace, canRenameSpace, canRunSite, canWithdrawSpaceRequest, isSiteOwner, landingShown, openSpaces, sharesSite, siteOwners, spaceAt, spaceHolders, spacesDeletableBy, storageLimitOf } from './policy.ts'
+import { canAskForSpace, canManageTravellers, canOpenSpace, canRenameSpace, canRunSite, canWithdrawSpaceRequest, hasSpaceSettings, isSiteOwner, landingShown, openSpaces, sharesSite, siteOwners, spaceAt, spaceHolders, spacesDeletableBy, storageLimitOf } from './policy.ts'
 import { followsAll, followsEverything } from './subscriptions.ts'
 import { ValidationError } from './trips.ts'
 
@@ -212,6 +214,22 @@ export async function renameSpace(db: Db, user: Viewer, value: string) {
     const handle = await freeHandle(tx, value, user.id)
     return setSpace(tx, user.id, { handle, space: 'active' }, eq(users.space, 'active'))
   })
+}
+
+// Who sees my home and my Someday list. Only ever my own row, so one space's settings never reach another's
+export async function setSpaceVisibility(db: Db, user: Viewer, input: { homes: string, someday: string }) {
+  if (!hasSpaceSettings(user))
+    return undefined
+
+  const homes = input.homes as Visibility
+  const someday = input.someday as Visibility
+  if (!VISIBILITIES.includes(homes) || !VISIBILITIES.includes(someday))
+    throw new ValidationError('errors.invalidVisibility')
+
+  return (await db.update(users)
+    .set({ homesVisibility: homes, somedayVisibility: someday })
+    .where(eq(users.id, user.id))
+    .returning({ id: users.id }))[0]
 }
 
 // ── My own handle ──

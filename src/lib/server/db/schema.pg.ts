@@ -35,6 +35,12 @@ export const users = pgTable('users', {
   }),
   // Past what an integer holds once it's more than 2 GB
   storageLimit: bigint({ mode: 'number' }),
+  homesVisibility: text({
+    enum: VISIBILITIES,
+  }),
+  somedayVisibility: text({
+    enum: VISIBILITIES,
+  }),
 }, table => [
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
   uniqueIndex('users_handle_idx').on(table.handle),
