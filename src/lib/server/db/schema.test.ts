@@ -89,6 +89,8 @@ expectTypeOf<typeof pg.suggestions.$inferSelect>().toEqualTypeOf<typeof sqlite.s
 expectTypeOf<typeof pg.suggestions.$inferInsert>().toEqualTypeOf<typeof sqlite.suggestions.$inferInsert>()
 expectTypeOf<typeof pg.notifications.$inferSelect>().toEqualTypeOf<typeof sqlite.notifications.$inferSelect>()
 expectTypeOf<typeof pg.notifications.$inferInsert>().toEqualTypeOf<typeof sqlite.notifications.$inferInsert>()
+expectTypeOf<typeof pg.siteSettings.$inferSelect>().toEqualTypeOf<typeof sqlite.siteSettings.$inferSelect>()
+expectTypeOf<typeof pg.siteSettings.$inferInsert>().toEqualTypeOf<typeof sqlite.siteSettings.$inferInsert>()
 
 describe('the two schemas', () => {
   it('have the same tables', () => {

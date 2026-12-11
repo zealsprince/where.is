@@ -85,6 +85,7 @@ export async function removeGuest(db: Db, actor: Actor, id: number) {
       name: users.name,
       role: users.role,
       space: users.space,
+      signedUpAt: users.signedUpAt,
     })
       .from(users)
       .where(and(eq(users.id, id), guestOf(actor)))
@@ -106,8 +107,9 @@ export async function removeGuest(db: Db, actor: Actor, id: number) {
 
     const [elsewhere] = await tx.select({ id: guests.id }).from(guests).where(eq(guests.guestId, id)).limit(1)
     // Someone with a space of their own, open, closed or asked for, keeps their account whoever shows them out. Their
-    // trips name them as owner, and the account is theirs to sign in with, not mine to delete
-    if (elsewhere || user.role !== 'guest' || user.space) {
+    // trips name them as owner, and the account is theirs to sign in with, not mine to delete. So does someone who
+    // made their account themselves: it was never mine to begin with
+    if (elsewhere || user.role !== 'guest' || user.space || user.signedUpAt) {
       const mine = sql`(${subscriptions.tripId} in (select ${trips.id} from ${trips} where ${trips.ownerId} = ${actor.id}) or ${subscriptions.destinationId} in (select ${destinations.id} from ${destinations} where ${destinations.ownerId} = ${actor.id}) or ${followsAll(actor.id)})`
       await tx.delete(subscriptions).where(and(eq(subscriptions.userId, id), mine))
       return { id: user.id, email: user.email, name: user.name }

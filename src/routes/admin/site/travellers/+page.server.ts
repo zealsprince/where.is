@@ -2,9 +2,10 @@ import type { Actions, PageServerLoad } from './$types'
 import { error, fail } from '@sveltejs/kit'
 import { createT } from '#lib/i18n/index.ts'
 import { admin } from '#lib/server/auth/guard.ts'
+import { removeAccount } from '#lib/server/auth/signups.ts'
 import { db } from '#lib/server/db/index.ts'
 import { attempt } from '#lib/server/form.ts'
-import { canManageTravellers, defaultStorageLimit, spacesMode } from '#lib/server/policy.ts'
+import { canManageTravellers, canRemoveAccount, defaultStorageLimit, signUpsOpen, spacesMode } from '#lib/server/policy.ts'
 import { approveSpace, closeSpace, deleteSpace, denySpace, giveSpace, listTravellers, reopenSpace, setStorageLimit } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
 import { normalizeHandle } from '#lib/spaces.ts'
@@ -28,6 +29,22 @@ export const load: PageServerLoad = async ({ locals }) => {
     active: travellers.filter(row => row.space === 'active'),
     closed: travellers.filter(row => row.space === 'closed'),
     others,
+    signUps: await signUpsOpen(db),
+    // Accounts that made themselves, newest first. One with a space loses it on its card above before it can go
+    signedUp: [
+      ...travellers,
+      ...others,
+    ]
+      .filter(row => row.signedUpAt !== null)
+      .toSorted((a, b) => b.signedUpAt!.localeCompare(a.signedUpAt!))
+      .map(row => ({
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        handle: row.handle,
+        signedUpAt: row.signedUpAt!,
+        removable: canRemoveAccount(user, row),
+      })),
   }
 }
 
@@ -101,6 +118,22 @@ export const actions: Actions = {
       })
     }
     return { scope, saved: true }
+  },
+  // The account itself, for someone who signed themselves up. removeAccount asks the policy itself
+  removeAccount: async ({ request, locals }) => {
+    const user = site(locals)
+    const form = await request.formData()
+    const id = Number(form.get('id'))
+    const removed = Number.isInteger(id)
+      ? await removeAccount(db, user, id)
+      : undefined
+    if (!removed) {
+      return fail(404, {
+        scope: `account-${form.get('id')}`,
+        error: createT(locals.locale)('errors.travellerNotFound'),
+      })
+    }
+    return { scope: 'removed', removed: removed.email }
   },
   // Everything in their space, for good. deleteSpace asks the policy itself and wants the handle typed back
   deleteSpace: async ({ request, locals }) => {

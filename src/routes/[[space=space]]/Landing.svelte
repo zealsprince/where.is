@@ -217,6 +217,9 @@
         <h2 id="join-heading">{t('landing.join.heading')}</h2>
         {#if !signedIn}
           <p>{t('landing.join.signedOut')}</p>
+          {#if landing.signUps}
+            <p>{t('landing.join.signUps')}</p>
+          {/if}
           {#if landing.offered}
             <p class="muted">{offer}</p>
           {/if}

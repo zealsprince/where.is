@@ -7,7 +7,7 @@
   import { useI18n } from '#lib/i18n/context.ts'
   import { loginPath, safeNext } from '#lib/next.ts'
 
-  const { form }: PageProps = $props()
+  const { data, form }: PageProps = $props()
   const { t } = useI18n()
 
   // One page, two errands. Signing in takes an email. Asking to be let in has room for a note to me as well.
@@ -54,18 +54,28 @@
     </button>
 
     {#if form?.sent}
-      <p>{t('login.sent')}</p>
+      <p>{form.asked
+        ? t('login.asked')
+        : data.signUps
+          ? requesting
+            ? t('login.sentOpenRequest')
+            : t('login.sentOpen')
+          : t('login.sent')}</p>
     {:else}
       <p>{requesting
-        ? t('login.requestIntro')
-        : t('login.intro')}</p>
+        ? data.askingAs
+          ? t('login.requestSignedIn')
+          : t('login.requestIntro')
+        : data.signUps
+          ? t('login.introOpen')
+          : t('login.intro')}</p>
       {#if next && !requesting}
         <p class="returning">{t('login.returning')}</p>
       {/if}
       <form class="form" method="POST">
         <label>
           {t('login.email')}
-          <input type="email" name="email" required autocomplete="email" value={form?.email ?? ''} />
+          <input type="email" name="email" required autocomplete="email" value={data.askingAs ?? form?.email ?? ''} readonly={Boolean(data.askingAs)} />
         </label>
         {#if requesting}
           <label>
@@ -83,9 +93,11 @@
               ? t('login.requestSubmit')
               : t('login.submit')}
           </button>
-          <a class="other" href={resolve(loginPath(next, !requesting))}>{requesting
-            ? t('login.toSignIn')
-            : t('login.toRequest')}</a>
+          {#if !data.askingAs}
+            <a class="other" href={resolve(loginPath(next, !requesting))}>{requesting
+              ? t('login.toSignIn')
+              : t('login.toRequest')}</a>
+          {/if}
         </div>
       </form>
     {/if}

@@ -40,6 +40,15 @@ const { data }: PageProps = $props()
           },
         ]
       : [],
+    // The accounts it counts are listed on the travellers page. Holes are keyed by where they lead, so it names the list
+    {
+      href: resolve('/admin/site/travellers#signed-up'),
+      label: t('admin.site.settings.signUps'),
+      figure: data.signUps.open
+        ? t('admin.site.signUpsOpen')
+        : t('admin.site.signUpsClosed'),
+      line: t('admin.site.signedUp', { count: data.signUps.accounts }),
+    },
     {
       href: resolve('/admin/site/settings'),
       label: t('admin.site.photos'),

@@ -41,6 +41,7 @@ export const users = pgTable('users', {
   somedayVisibility: text({
     enum: VISIBILITIES,
   }),
+  signedUpAt: text(),
 }, table => [
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
   uniqueIndex('users_handle_idx').on(table.handle),
@@ -242,6 +243,7 @@ export const loginTokens = pgTable('login_tokens', {
   id: id(),
   tokenHash: text().notNull().unique(),
   email: text().notNull(),
+  signUp: boolean().notNull().default(false),
   expiresAt: text().notNull(),
   usedAt: text(),
   createdAt: text().notNull().default(now),
@@ -336,3 +338,8 @@ export const notifications = pgTable('notifications', {
   index('notifications_user_sent_idx').on(table.userId, table.sentAt),
   index('notifications_sent_next_idx').on(table.sentAt, table.nextAttemptAt),
 ])
+
+export const siteSettings = pgTable('site_settings', {
+  id: integer().primaryKey().default(1),
+  signUps: boolean().notNull().default(false),
+})

@@ -45,6 +45,8 @@ With spaces on, the owner's space stays at `/` until they pick a handle on `/adm
 SPACE_STORAGE_LIMIT=1GB
 ```
 
+Sign-ups are a switch on `/admin/site/settings`, off by default and only there while spaces are on. With them open, an email with no account gets a sign-in link too, and the account is made when the link is used.
+
 ### CLI
 
 `npm run where` drives the JSON API from a shell. It needs two variables: `WHERE_API_URL` is the site origin and `WHERE_API_KEY` is a key from `/admin/keys`. Locally they live in `.env.cli`.

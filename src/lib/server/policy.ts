@@ -3,11 +3,11 @@ import type { LatLng } from '../geo.ts'
 import type { SpacesMode } from '../spaces.ts'
 import type { Db } from './db/client.ts'
 import type { Destination, Leg, Photo, Trip, TripMember, User } from './db/schema.ts'
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { km } from '../geo.ts'
 import { normalizeHandle } from '../spaces.ts'
 import { HOMES_UNSET, narrower, SOMEDAY_UNSET } from '../visibility.ts'
-import { accessRequests, apiKeys, dayTripPins, dayTrips, destinations, guests, homes, invites, journalEntries, legs, photos, stops, suggestions, tripMembers, trips, users } from './db/schema.ts'
+import { accessRequests, apiKeys, dayTripPins, dayTrips, destinations, guests, homes, invites, journalEntries, legs, photos, siteSettings, stops, suggestions, tripMembers, trips, users } from './db/schema.ts'
 
 // Every decision about who may see or change what is made here. The rest of the code asks, it never checks a role
 // itself. Each rule comes twice: a yes or no for one row already loaded, and a condition for a query. The two have
@@ -185,6 +185,65 @@ export function isSpaceOwner(viewer: Viewer, ownerId: number) {
 // is the whole site
 export function hasSpaceSettings(user: Viewer): user is Actor {
   return canOwn(user)
+}
+
+// ── Signing up ──
+
+// The one row site_settings holds
+export const SITE_SETTINGS_ROW = 1
+
+// Whether an email with no account gets a sign-in link that makes one. My switch, and only while there are spaces:
+// with them off the site is mine and my guests' alone, whatever the row says
+export async function signUpsOpen(db: Querier) {
+  if (mode === 'off')
+    return false
+
+  const [row] = await db.select({ signUps: siteSettings.signUps }).from(siteSettings).where(eq(siteSettings.id, SITE_SETTINGS_ROW))
+  return row?.signUps ?? false
+}
+
+export function canSetSignUps(user: Viewer): user is Actor {
+  return canRunSite(user)
+}
+
+// An account someone made for themselves is mine to remove, and only once it keeps nothing. One with a space open or
+// taken away loses that through deleteSpace first, handle typed back and all. A space only asked for holds nothing
+export function canRemoveAccount(actor: Viewer, target: Pick<User, 'role' | 'space' | 'signedUpAt'>): actor is Actor {
+  return canManageTravellers(actor) && target.role === 'guest' && target.signedUpAt !== null && target.space !== 'active' && target.space !== 'closed'
+}
+
+export function accountsRemovableBy(actor: Viewer): SQL {
+  return canManageTravellers(actor)
+    ? and(spaceHolders(), isNotNull(users.signedUpAt), or(isNull(users.space), eq(users.space, 'requested')))!
+    : sql`1 = 0`
+}
+
+// Someone signed in asking a space's owner to let them in as a guest, the way the request form does for someone
+// signed out. Only while sign-ups are open, which is what leaves people signed in and nobody's guest. Never of their
+// own space, one they're already a guest of, or one that's shut
+export async function canAskToBeGuest(db: Querier, viewer: Viewer, ownerId: number): Promise<boolean> {
+  if (!viewer || viewer.standIn || viewer.id === ownerId || !await signUpsOpen(db))
+    return false
+
+  return await isKeeper(db, ownerId) && !await isGuestOf(db, viewer, ownerId)
+}
+
+// Who someone is to the site, as their passport says it. An account that signed itself up and is nobody's guest and
+// keeps no space is a reader. Everyone else who isn't me is a guest, as they always were
+export async function standingOf(db: Querier, user: Pick<User, 'id' | 'role' | 'handle' | 'space' | 'signedUpAt'>): Promise<'owner' | 'guest' | 'reader'> {
+  if (isSiteOwner(user))
+    return 'owner'
+
+  if (user.signedUpAt === null || isTraveller(user))
+    return 'guest'
+
+  const [hosted] = await db.select({ id: guests.id })
+    .from(guests)
+    .where(and(eq(guests.guestId, user.id), keptByKeeper(guests.ownerId)))
+    .limit(1)
+  return hosted
+    ? 'guest'
+    : 'reader'
 }
 
 // ── Owning ──

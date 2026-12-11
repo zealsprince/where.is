@@ -43,6 +43,7 @@ export let accessRequests = unopened<Tables['accessRequests']>('accessRequests')
 export let subscriptions = unopened<Tables['subscriptions']>('subscriptions')
 export let suggestions = unopened<Tables['suggestions']>('suggestions')
 export let notifications = unopened<Tables['notifications']>('notifications')
+export let siteSettings = unopened<Tables['siteSettings']>('siteSettings')
 
 // One process talks to one database, so a second dialect means two backends got opened by mistake
 export function useDialect(next: Dialect) {
@@ -74,6 +75,7 @@ export function useDialect(next: Dialect) {
     subscriptions,
     suggestions,
     notifications,
+    siteSettings,
   } = tables)
 }
 

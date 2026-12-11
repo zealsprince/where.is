@@ -267,6 +267,7 @@ export async function listTravellers(db: Querier, actor: Actor) {
     handle: users.handle,
     space: users.space,
     storageLimit: users.storageLimit,
+    signedUpAt: users.signedUpAt,
   }).from(users).where(spaceHolders()).orderBy(asc(users.email))
 
   // How full each space is, in one pass over the photos of everyone listed

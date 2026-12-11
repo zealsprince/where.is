@@ -2,38 +2,16 @@
   import type { LayoutProps } from './$types'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
+  import { adminTabs } from './tabs.ts'
 
   const { children, data }: LayoutProps = $props()
   const { t } = useI18n()
 
-  // Two halves once there are spaces: my own space, which every traveller has, and the site's, which is mine alone.
-  // With spaces off it's the one admin it always was, the outbox among my own tabs
+  // Two halves once there are spaces: my own space, which every traveller has, and the site's, which is mine alone
   const twoParts = $derived(data.site.travellers)
-
-  const mySpace = $derived([
-    { path: '/admin', label: 'admin.overview', shown: true },
-    { path: '/admin/trips', label: 'admin.trips.title', shown: true },
-    { path: '/admin/someday', label: 'admin.someday.title', shown: true },
-    { path: '/admin/homes', label: 'admin.homes.title', shown: true },
-    { path: '/admin/guests', label: 'admin.guests.title', shown: true },
-    { path: '/admin/invites', label: 'admin.invites.title', shown: true },
-    { path: '/admin/requests', label: 'admin.requests.title', shown: true },
-    { path: '/admin/site/outbox', label: 'admin.notifications.title', shown: data.site.outbox && !twoParts },
-    { path: '/admin/keys', label: 'admin.keys.title', shown: true },
-    { path: '/admin/space', label: 'admin.space.title', shown: data.settings },
-  ] as const)
-
-  const theSite = [
-    { path: '/admin/site', label: 'admin.site.overview', shown: true },
-    { path: '/admin/site/travellers', label: 'admin.travellers.title', shown: true },
-    { path: '/admin/site/outbox', label: 'admin.notifications.title', shown: true },
-    { path: '/admin/site/settings', label: 'admin.site.settings.title', shown: true },
-  ] as const
-
-  const sections = $derived(data.part === 'site'
-    ? theSite
-    : mySpace)
+  const groups = $derived(adminTabs(data))
 
   // An overview is only current on itself. Every other tab is current on its own pages too
   const current = (path: string) => {
@@ -85,14 +63,20 @@
             ? 'admin.site.title'
             : 'admin.mySpace')
         : t('admin.title')} bind:this={strip}>
-        {#each sections.filter(section => section.shown) as { path, label } (path)}
-          {@const waiting = count(path)}
-          <a href={resolve(path)} aria-current={current(path)}>
-            {t(label)}
-            {#if waiting}
-              <span class="count">{waiting}</span>
-            {/if}
-          </a>
+        {#each groups as group, index (group[0].path)}
+          {#if index}
+            <span class="seam" aria-hidden="true"></span>
+          {/if}
+          {#each group as { path, label, icon } (path)}
+            {@const waiting = count(path)}
+            <a href={resolve(path)} aria-current={current(path)}>
+              <ToolGlyph tool={icon} />
+              {t(label)}
+              {#if waiting}
+                <span class="count">{waiting}</span>
+              {/if}
+            </a>
+          {/each}
         {/each}
       </nav>
     </div>
@@ -143,6 +127,15 @@
       border-color: var(--line);
       background: var(--paper-light);
       color: var(--ink);
+    }
+
+    // Between two groups of tabs, a short dashed rule
+    .seam {
+      flex: none;
+      align-self: center;
+      height: 1rem;
+      margin: 0 0.3rem;
+      border-left: 1.5px dashed var(--line);
     }
   }
 
@@ -234,6 +227,14 @@
 
       [aria-current='page'] {
         border-color: var(--line);
+      }
+
+      .seam {
+        align-self: stretch;
+        height: 0;
+        margin: 0.45rem 1.25rem 0.45rem 0.75rem;
+        border-top: 1.5px dashed var(--line);
+        border-left: 0;
       }
     }
 

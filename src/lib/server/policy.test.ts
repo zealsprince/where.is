@@ -5,7 +5,8 @@ import type { Viewer } from './policy.ts'
 import { asc, eq } from 'drizzle-orm'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { narrower, VISIBILITIES } from '#lib/visibility.ts'
-import { destinations, homes, trips, users } from './db/schema.ts'
+import { consumeLoginToken, issueLoginToken } from './auth/login.ts'
+import { destinations, homes, siteSettings, trips, users } from './db/schema.ts'
 import { seed } from './db/seed.ts'
 import { testDb, testGuest, testOwner, testTraveller } from './db/testing.ts'
 import { canReadDestination, canReadTrip, canSeeHomesOf, destinationsReadableBy, homesReadableBy, setSpacesMode, spaceVisibilityOf, tripsReadableBy } from './policy.ts'
@@ -158,6 +159,7 @@ describe('a space\'s settings for its home and its Someday list', () => {
   let traveller: User
   let theirGuest: User
   let stranger: User
+  let signedUp: User
 
   const SETTINGS = [null, 'public', 'guests', 'private'] as const
 
@@ -172,6 +174,7 @@ describe('a space\'s settings for its home and its Someday list', () => {
     ],
     ['a guest of another space', theirGuest, 'public'],
     ['a signed-in stranger', stranger, 'public'],
+    ['signed up by themselves', signedUp, 'public'],
     ['signed out', null, 'public'],
   ]
 
@@ -184,6 +187,13 @@ describe('a space\'s settings for its home and its Someday list', () => {
     traveller = await testTraveller(db, 'traveller@example.com', 'traveller')
     theirGuest = await testGuest(db, traveller.id, 'their-guest@example.com')
     ;[stranger] = await db.insert(users).values({ email: 'stranger@example.com' }).returning()
+
+    // Made the way a sign-up link makes one, while sign-ups are open
+    setSpacesMode('invite')
+    await db.insert(siteSettings).values({ signUps: true })
+    signedUp = (await consumeLoginToken(db, await issueLoginToken(db, 'signed-up@example.com', true)))!
+    await db.delete(siteSettings)
+    expect(signedUp.signedUpAt).not.toBeNull()
 
     await db.insert(destinations).values(VISIBILITIES.map(visibility => ({ ownerId: owner.id, name: visibility, visibility })))
     await db.insert(homes).values({ ownerId: owner.id, name: 'Calgary', since: '2024-01-01' })

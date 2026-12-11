@@ -23,7 +23,7 @@ import { attempt, fields } from '#lib/server/form.ts'
 import { homeOn, listHomes, placedHome } from '#lib/server/homes.ts'
 import { feedCursor, landingFeed, landingMap, landingTravellers } from '#lib/server/landing.ts'
 import { drawableLeg, legsOf } from '#lib/server/legs.ts'
-import { canAskForSpace, canEditDestination, canOpenSpace, canSeeHomesOf, canWithdrawSpaceRequest, isGuestOf, isSiteOwner, isSpaceOwner, legsShownTo, photosReadableBy, spacesMode, spacesOffered, tripsReadableBy } from '#lib/server/policy.ts'
+import { canAskForSpace, canAskToBeGuest, canEditDestination, canOpenSpace, canSeeHomesOf, canWithdrawSpaceRequest, isGuestOf, isSiteOwner, isSpaceOwner, legsShownTo, photosReadableBy, signUpsOpen, spacesMode, spacesOffered, tripsReadableBy } from '#lib/server/policy.ts'
 import { clearPortrait, portraitStamp, setPortrait } from '#lib/server/portrait.ts'
 import { inSpace, movedSpaceParam, spaceOf, spaceParamFor, spaceShown } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
@@ -71,6 +71,7 @@ async function landing(user: Viewer, before: string | null) {
     // The way in to a space of one's own, as far as this reader could go with it
     mode: spacesMode(),
     offered: spacesOffered(),
+    signUps: await signUpsOpen(db),
     own: user && isSpaceOwner(user, user.id)
       ? (await spaceParamFor(db, user.id)) ?? null
       : null,
@@ -272,6 +273,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     // For display only, every action asks the policy again
     mine: isSpaceOwner(locals.user, owner.id),
     space: spaceShown(space),
+    // Someone signed in who isn't let in here yet, and could ask to be
+    knock: await canAskToBeGuest(db, locals.user, owner.id),
     // What this guest has put forward. I have the admin for that, and a visitor has to sign in first
     suggested: locals.user && (follow === 'reader' || follow === 'everything')
       ? await suggestionsBy(db, locals.user.id, owner.id)

@@ -6,7 +6,7 @@ import { signedIn } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { alias, destinations, stops, subscriptions, trips } from '#lib/server/db/schema.ts'
 import { leaveTrip, tripsOn } from '#lib/server/members.ts'
-import { destinationsReadableBy, hasSpacePage, isSiteOwner, isTraveller, tripsReadableBy } from '#lib/server/policy.ts'
+import { destinationsReadableBy, hasSpacePage, isSiteOwner, isTraveller, standingOf, tripsReadableBy } from '#lib/server/policy.ts'
 import { followableSpaces, spaceOf, spaceParamsFor } from '#lib/server/spaces.ts'
 import { followEverything, unfollow, unfollowDestination, unfollowEverything } from '#lib/server/subscriptions.ts'
 
@@ -68,7 +68,8 @@ export const load: PageServerLoad = async ({ locals }) => {
     profile: {
       email: user.email,
       name: user.name,
-      role: user.role,
+      // Owner, guest, or someone who signed up and is nobody's guest yet
+      role: await standingOf(db, user),
       // Postcards are for the people I write about my trips to, so the passport doesn't offer them to me
       owner: isSiteOwner(user),
       createdAt: user.createdAt,

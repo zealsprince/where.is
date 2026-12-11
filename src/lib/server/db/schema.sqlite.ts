@@ -41,6 +41,9 @@ export const users = sqliteTable('users', {
   somedayVisibility: text({
     enum: VISIBILITIES,
   }),
+  // When they made the account themselves while sign-ups were open. Null for one that came from an invite, a request I
+  // let through or OWNER_EMAIL
+  signedUpAt: text(),
 }, table => [
   // An index and not a column constraint. SQLite can only add that by rebuilding the table, and dropping users cascades into everything that points at it
   uniqueIndex('users_unsubscribe_token_idx').on(table.unsubscribeToken),
@@ -277,6 +280,9 @@ export const loginTokens = sqliteTable('login_tokens', {
   id: integer().primaryKey({ autoIncrement: true }),
   tokenHash: text().notNull().unique(),
   email: text().notNull(),
+  // A link sent to an address with no account, which makes the account when it's used. Never when it was asked for,
+  // so an address someone only typed in leaves nothing behind
+  signUp: integer({ mode: 'boolean' }).notNull().default(false),
   expiresAt: text().notNull(),
   usedAt: text(),
   createdAt: text().notNull().default(now),
@@ -382,6 +388,14 @@ export const notifications = sqliteTable('notifications', {
   index('notifications_user_sent_idx').on(table.userId, table.sentAt),
   index('notifications_sent_next_idx').on(table.sentAt, table.nextAttemptAt),
 ])
+
+// Settings for the whole site that I change from the admin rather than the environment. Only ever the one row, id 1,
+// and a missing row reads as every setting at its default
+export const siteSettings = sqliteTable('site_settings', {
+  id: integer().primaryKey().default(1),
+  // Anyone may make an account by signing in with their email. Only counts while spaces are on
+  signUps: integer({ mode: 'boolean' }).notNull().default(false),
+})
 
 export type Trip = typeof trips.$inferSelect
 export type NewTrip = typeof trips.$inferInsert

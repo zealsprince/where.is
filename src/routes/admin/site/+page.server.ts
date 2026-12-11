@@ -5,13 +5,13 @@ import { db } from '#lib/server/db/index.ts'
 import { trips } from '#lib/server/db/schema.ts'
 import { outboxTally } from '#lib/server/notifications.ts'
 import { storageRoom } from '#lib/server/photos.ts'
-import { spacesMode } from '#lib/server/policy.ts'
+import { signUpsOpen, spacesMode } from '#lib/server/policy.ts'
 import { listTravellers, spaceParamFor } from '#lib/server/spaces.ts'
 import { spaceParam } from '#lib/spaces.ts'
 
 export const load: PageServerLoad = async ({ locals }) => {
   const user = siteDesk(locals)
-  const { travellers } = await listTravellers(db, user)
+  const { travellers, others } = await listTravellers(db, user)
   const held = travellers.filter(row => row.space !== 'requested')
 
   // Every space there is, mine first, with how many trips it holds and how full it is
@@ -57,5 +57,12 @@ export const load: PageServerLoad = async ({ locals }) => {
     ],
     asking: travellers.length - held.length,
     outbox: await outboxTally(db, user),
+    signUps: {
+      open: await signUpsOpen(db),
+      accounts: [
+        ...travellers,
+        ...others,
+      ].filter(row => row.signedUpAt !== null).length,
+    },
   }
 }

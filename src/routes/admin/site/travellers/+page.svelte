@@ -20,6 +20,12 @@
     if (!confirm(t('admin.travellers.confirmClose', { handle })))
       event.preventDefault()
   }
+
+  const confirmRemove = (email: string) => (event: MouseEvent) => {
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard removing an account
+    if (!confirm(t('admin.travellers.confirmRemove', { email })))
+      event.preventDefault()
+  }
 </script>
 
 <svelte:head>
@@ -35,6 +41,10 @@
   {:else if form?.deleted}
     <p role="status">{t('admin.travellers.deleted', {
       handle: spaceParam(form.deleted),
+    })}</p>
+  {:else if form?.removed}
+    <p role="status">{t('admin.travellers.removed', {
+      email: form.removed,
     })}</p>
   {/if}
 
@@ -188,6 +198,38 @@
     </form>
   {:else}
     <p class="muted">{t('admin.travellers.nobodyElse')}</p>
+  {/if}
+
+  <!-- Accounts nobody let in, made by signing in while sign-ups were open -->
+  {#if data.signUps || data.signedUp.length}
+    <h2 id="signed-up">{t('admin.travellers.signedUp')}</h2>
+    <p class="muted">{t(data.signUps
+      ? 'admin.travellers.signUpsOpen'
+      : 'admin.travellers.signUpsClosed')} <a href={resolve('/admin/site/settings')}>{t('admin.site.settings.title')}</a></p>
+    {#if data.signedUp.length}
+      <ul class="ledger cards">
+        {#each data.signedUp as row (row.id)}
+          <li>
+            <p><strong>{who(row)}</strong></p>
+            <p class="muted">{t('admin.travellers.signedUpOn', {
+              date: i18n.formatDate(row.signedUpAt),
+            })}{#if row.handle}, {spaceParam(row.handle)}{/if}</p>
+            <div class="answer">
+              {#if row.removable}
+                <form method="POST" action="?/removeAccount">
+                  <input type="hidden" name="id" value={row.id} />
+                  <button type="submit" class="danger" onclick={confirmRemove(row.email)}>{t('admin.travellers.remove')}</button>
+                </form>
+              {:else}
+                <p class="muted">{t('admin.travellers.spaceFirst')}</p>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="muted">{t('admin.travellers.nobodySignedUp')}</p>
+    {/if}
   {/if}
 </main>
 

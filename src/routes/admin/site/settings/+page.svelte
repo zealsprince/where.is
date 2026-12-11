@@ -45,6 +45,26 @@
   </section>
 
   <section>
+    <h2>{t('admin.site.settings.signUps')}</h2>
+    <form method="POST" action="?/signUps" class="form">
+      <label>
+        {t('admin.site.settings.whoSignsUp')}
+        <select name="signUps">
+          <option value="closed" selected={!data.signUps}>{t('admin.site.settings.signUpsClosed')}</option>
+          <option value="open" selected={data.signUps}>{t('admin.site.settings.signUpsOpen')}</option>
+        </select>
+      </label>
+      <p class="muted">{t('admin.site.settings.signUpsHint')}</p>
+      {#if form?.scope === 'signUps' && 'error' in form}
+        <p role="alert">{form.error}</p>
+      {:else if form?.scope === 'signUps' && 'saved' in form}
+        <p role="status">{t('space.saved')}</p>
+      {/if}
+      <button type="submit">{t('admin.site.settings.save')}</button>
+    </form>
+  </section>
+
+  <section>
     <h2>{t('admin.site.settings.inForce')}</h2>
     <dl class="ledger-lines">
       <dt>{t('admin.site.settings.spaces')}</dt>

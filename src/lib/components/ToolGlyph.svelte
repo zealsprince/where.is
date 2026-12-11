@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Tool = 'edit' | 'up' | 'down' | 'route' | 'add' | 'straight' | 'remove' | 'plan'
+  export type Tool = 'edit' | 'up' | 'down' | 'route' | 'add' | 'straight' | 'remove' | 'plan' | 'overview' | 'sliders' | 'pin' | 'house' | 'people' | 'envelope' | 'bell' | 'key' | 'postcard' | 'compass' | 'cog'
 </script>
 
 <script lang="ts">
@@ -10,8 +10,8 @@
   const { tool }: Props = $props()
 </script>
 
-<!-- The marks on the small editing buttons, line art on a 16 unit square in the button's ink. The button carries the
-     words, so these are decoration -->
+<!-- The marks on the small editing buttons and the admin's tabs, line art on a 16 unit square in the button's ink. The
+     button or tab carries the words, so these are decoration -->
 <svg class="tool-glyph" viewBox="0 0 16 16" aria-hidden="true">
   {#if tool === 'edit'}
     <path d="M10.5 2.5 13.5 5.5 6 13H3v-3zM9 4l3 3" />
@@ -34,6 +34,42 @@
   {:else if tool === 'plan'}
     <rect x="2.5" y="3.5" width="11" height="10" rx="1" />
     <path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" />
+  {:else if tool === 'overview'}
+    <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="0.75" />
+    <rect x="9" y="2.5" width="4.5" height="4.5" rx="0.75" />
+    <rect x="2.5" y="9" width="4.5" height="4.5" rx="0.75" />
+    <rect x="9" y="9" width="4.5" height="4.5" rx="0.75" />
+  {:else if tool === 'sliders'}
+    <circle cx="10.5" cy="4.5" r="1.6" />
+    <circle cx="5.5" cy="11.5" r="1.6" />
+    <path d="M2.5 4.5h6.4M12.1 4.5h1.4M2.5 11.5h1.4M7.1 11.5h6.4" />
+  {:else if tool === 'pin'}
+    <path d="M8 14.5s4.5-4.2 4.5-7.8a4.5 4.5 0 0 0-9 0c0 3.6 4.5 7.8 4.5 7.8z" />
+    <circle cx="8" cy="6.7" r="1.6" />
+  {:else if tool === 'house'}
+    <path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h8V6.5M6.75 13V9.5h2.5V13" />
+  {:else if tool === 'people'}
+    <circle cx="6" cy="5.5" r="2.2" />
+    <path d="M2 13.5c0-2.4 1.8-4 4-4s4 1.6 4 4M10.8 3.4a2.2 2.2 0 0 1 0 4.2M12 9.8c1.2.5 2 1.7 2 3.7" />
+  {:else if tool === 'envelope'}
+    <rect x="1.5" y="3.5" width="13" height="9" rx="1" />
+    <path d="m2 4 6 4.8L14 4" />
+  {:else if tool === 'bell'}
+    <path d="M4 11.5v-4a4 4 0 0 1 8 0v4l1.2 1.5H2.8zM6.5 14.5h3" />
+  {:else if tool === 'key'}
+    <circle cx="5" cy="11" r="2.7" />
+    <path d="M7 9 13 3M11 5l1.8 1.8M9.4 6.6l1.3 1.3" />
+  {:else if tool === 'postcard'}
+    <rect x="1.5" y="3.5" width="13" height="9" rx="1" />
+    <rect x="10" y="5.5" width="2.5" height="3" />
+    <path d="M4 7h3.5M4 9.5h3.5" />
+  {:else if tool === 'compass'}
+    <circle cx="8" cy="8" r="6" />
+    <path d="M10.5 5.5 9 9l-3.5 1.5L7 7z" />
+  {:else if tool === 'cog'}
+    <circle cx="8" cy="8" r="1.8" />
+    <circle cx="8" cy="8" r="4.2" />
+    <path d="M8 3.8v-2M8 12.2v2M3.8 8h-2M12.2 8h2M5 5 3.6 3.6M11 11l1.4 1.4M5 11l-1.4 1.4M11 5l1.4-1.4" />
   {/if}
 </svg>
 

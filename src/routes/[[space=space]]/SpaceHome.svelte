@@ -540,6 +540,13 @@
               <a href={resolve(loginPath(home, true))}>{t('home.requestAccess')}</a>
             </p>
           </aside>
+        {:else if data.knock}
+          <aside class="tag invite">
+            <p>{say('home.knock', 'theirs.knock')}</p>
+            <p class="links">
+              <a href={resolve(loginPath(home, true))}>{t('home.requestAccess')}</a>
+            </p>
+          </aside>
         {/if}
 
         {#if where}
