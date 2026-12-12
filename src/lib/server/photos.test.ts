@@ -2,14 +2,15 @@ import type { MessageKey } from '#lib/i18n/index.ts'
 import type { Db } from './db/client.ts'
 import type { User } from './db/schema.ts'
 import { Buffer } from 'node:buffer'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { eq, isNull } from 'drizzle-orm'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { photos, trips } from './db/schema.ts'
 import { testDb, testGuest, testOwner } from './db/testing.ts'
-import { addPhoto, assignEntryPhotos, deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photoKey, photosForTrip, photoType, processImage, replacePhoto, updatePhoto } from './photos.ts'
+import { addPhoto, assignEntryPhotos, deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photoKey, photosForTrip, photoType, processImage, replacePhoto, updatePhoto, weighPhotos } from './photos.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { addJournalEntry, addStop, createTrip, deleteJournalEntry, ValidationError } from './trips.ts'
 
@@ -196,6 +197,32 @@ describe('photos', () => {
   async function add(input = {}) {
     return (await addPhoto(db, owner, storage(), tripId, { buffer: await png(300), type: 'image/png', name: 'a.png' }, input))!
   }
+
+  it('weighs photos from before sizes were kept, from the files where they lie', async () => {
+    const old = await add()
+    const kept = await add()
+    const gone = await add()
+    const onDisk = (id: number) => ['large', 'thumb'].reduce((total, variant) => total + statSync(join(root, 'photos', String(tripId), `${id}-${variant}.webp`)).size, 0)
+
+    // As the rows stood before the column: nothing on file. One of them has lost a copy since
+    await db.update(photos).set({ bytes: null }).where(eq(photos.id, old.id))
+    await db.update(photos).set({ bytes: null }).where(eq(photos.id, gone.id))
+    rmSync(join(root, 'photos', String(tripId), `${gone.id}-large.webp`))
+
+    // One weighed already keeps its number whatever storage says
+    await db.update(photos).set({ bytes: 7 }).where(eq(photos.id, kept.id))
+
+    expect(await weighPhotos(db, storage())).toEqual({ weighed: 1, missing: 1 })
+    expect(old.bytes).toBe(onDisk(old.id))
+    expect((await db.select().from(photos).where(eq(photos.id, old.id)))[0].bytes).toBe(old.bytes)
+    expect((await db.select().from(photos).where(eq(photos.id, kept.id)))[0].bytes).toBe(7)
+    expect(await db.select({ id: photos.id }).from(photos).where(isNull(photos.bytes))).toEqual([
+      { id: gone.id },
+    ])
+
+    // Nothing left that it can weigh, so a second pass changes nothing
+    expect(await weighPhotos(db, storage())).toEqual({ weighed: 0, missing: 1 })
+  })
 
   it('knows a photo only on its own trip', async () => {
     const photo = await add()

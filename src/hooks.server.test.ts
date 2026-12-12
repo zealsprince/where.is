@@ -16,6 +16,8 @@ vi.mock('$app/env/private', () => ({
   ORIGIN: 'https://where.example',
   RESEND_API_KEY: undefined,
   EMAIL_FROM: 'test@example.com',
+  PHOTOS_DIR: './data/test-photos',
+  S3_BUCKET: undefined,
 }))
 
 let owner: Awaited<ReturnType<typeof ensureOwner>>

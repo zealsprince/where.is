@@ -17,7 +17,9 @@ import { runMigrations } from '#lib/server/db/migrate.ts'
 import { seed } from '#lib/server/db/seed.ts'
 import { LOCALE_COOKIE } from '#lib/server/locale.ts'
 import { startTicker } from '#lib/server/notifications.ts'
+import { weighPhotos } from '#lib/server/photos.ts'
 import { canUseAdmin, DEFAULT_STORAGE_LIMIT, setSpacesMode, setStorageAllowance, takesLargeBodies } from '#lib/server/policy.ts'
+import { storage } from '#lib/server/storage/index.ts'
 import { THEME_COOKIE } from '#lib/theme.ts'
 
 // A bare startsWith('/api') would also catch a route like /apiary
@@ -49,6 +51,13 @@ export const init: ServerInit = async () => {
   await deleteExpiredSessions(db)
   if (!building && !process.env.VITEST && POSTCARDS)
     startTicker(db)
+
+  // Not awaited: the listing is a network call, and a boot shouldn't wait on storage or fail with it
+  if (!building && !process.env.VITEST) {
+    weighPhotos(db, storage)
+      .then(({ weighed, missing }) => (weighed || missing) && console.warn(`photos weighed: ${weighed}, with a copy missing: ${missing}`))
+      .catch(error => console.error('weighing photos failed', error))
+  }
 }
 
 export const handle: Handle = async ({ event, resolve }) => {

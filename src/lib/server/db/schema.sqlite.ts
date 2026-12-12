@@ -194,7 +194,7 @@ export const photos = sqliteTable('photos', {
   // Its large image is a JPEG carrying the photo's gain map, so a screen that can shows it in HDR. Otherwise WebP
   hdr: integer({ mode: 'boolean' }).notNull().default(false),
   // What its copies in storage weigh, large and thumb together, in bytes. Null for a photo from before that was
-  // counted, which counts as nothing against its space: those are all mine, and my space has no limit
+  // counted, until weighPhotos fills it in at boot. Null counts as nothing against its space
   bytes: integer(),
   // Who the photo is held back to, on top of what its trip allows. Null shows it to everyone who can see the trip
   visibility: text({

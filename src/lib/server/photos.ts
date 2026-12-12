@@ -6,7 +6,7 @@ import type { Photo } from './db/schema.ts'
 import type { Actor, Viewer } from './policy.ts'
 import type { Storage } from './storage/client.ts'
 import type { Field } from './trips.ts'
-import { and, asc, desc, eq, gt, inArray, lt, max, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNull, lt, max, sql } from 'drizzle-orm'
 import exifReader from 'exif-reader'
 import sharp from 'sharp'
 import { PHOTO_VISIBILITIES } from '#lib/visibility.ts'
@@ -239,8 +239,8 @@ async function photoValues(db: Pick<Db, 'select'>, tripId: number, input: PhotoI
   }
 }
 
-// The bytes a set of photos fill in storage. A photo from before sizes were kept counts as nothing. Postgres sums
-// into a bigint, which comes back as text
+// The bytes a set of photos fill in storage. A photo not weighed yet counts as nothing. Postgres sums into a
+// bigint, which comes back as text
 export function bytesUsed() {
   return sql<number>`coalesce(sum(${photos.bytes}), 0)`.mapWith(Number)
 }
@@ -248,6 +248,36 @@ export function bytesUsed() {
 // What a photo's copies in storage weigh, every variant together
 function storedBytes(image: Record<Variant, Buffer>) {
   return VARIANTS.reduce((total, variant) => total + image[variant].length, 0)
+}
+
+// Photos put up before sizes were kept have none on file and count as nothing. This weighs their copies where they
+// lie in storage and writes that down, so a space's count is what it really fills. A photo with a copy missing is
+// left as it was, and one already weighed is never touched, so it's safe to run at every boot
+export async function weighPhotos(db: Db, storage: Storage) {
+  const unweighed = await db.select({ id: photos.id, tripId: photos.tripId, hdr: photos.hdr })
+    .from(photos)
+    .where(isNull(photos.bytes))
+
+  if (!unweighed.length)
+    return { weighed: 0, missing: 0 }
+
+  const sizes = await storage.sizes('photos/')
+  let weighed = 0
+
+  for (const photo of unweighed) {
+    const copies = VARIANTS.map(variant => sizes.get(photoKey(photo, variant)))
+    if (copies.includes(undefined))
+      continue
+
+    await db.update(photos)
+      .set({
+        bytes: copies.reduce<number>((total, size) => total + size!, 0),
+      })
+      .where(and(eq(photos.id, photo.id), isNull(photos.bytes)))
+    weighed++
+  }
+
+  return { weighed, missing: unweighed.length - weighed }
 }
 
 // How many bytes a space fills and how many it may, null for no limit. Counted over the owner's trips, whoever put

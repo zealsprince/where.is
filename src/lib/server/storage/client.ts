@@ -1,9 +1,9 @@
 import type { Buffer } from 'node:buffer'
 import { createReadStream } from 'node:fs'
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, join, relative, sep } from 'node:path'
 import { Readable } from 'node:stream'
-import { DeleteObjectsCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { DeleteObjectsCommand, GetObjectCommand, paginateListObjectsV2, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
 export interface StoredFile {
@@ -16,6 +16,8 @@ export interface Storage {
   delete: (keys: string[]) => Promise<void>
   url: (key: string) => Promise<string> | string
   get: (key: string) => Promise<StoredFile | null>
+  /** What every file under a prefix weighs in bytes, by key */
+  sizes: (prefix: string) => Promise<Map<string, number>>
 }
 
 export interface S3Config {
@@ -57,6 +59,21 @@ export function createLocalStorage(root: string): Storage {
         body: Readable.toWeb(createReadStream(path)) as ReadableStream,
         contentType: 'image/webp',
       }
+    },
+    async sizes(prefix) {
+      const dir = join(root, prefix)
+      const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => [])
+      const found = new Map<string, number>()
+
+      for (const entry of entries) {
+        if (!entry.isFile())
+          continue
+
+        const path = join(entry.parentPath, entry.name)
+        found.set(relative(root, path).split(sep).join('/'), (await stat(path)).size)
+      }
+
+      return found
     },
   }
 }
@@ -109,6 +126,19 @@ export function createS3Storage(config: S3Config): Storage {
           return null
         throw error
       }
+    },
+    // A listing carries each object's size, a thousand to a call, so nothing is fetched to weigh it
+    async sizes(prefix) {
+      const found = new Map<string, number>()
+
+      for await (const page of paginateListObjectsV2({ client }, { Bucket, Prefix: prefix })) {
+        for (const object of page.Contents ?? []) {
+          if (object.Key && object.Size !== undefined)
+            found.set(object.Key, object.Size)
+        }
+      }
+
+      return found
     },
   }
 }
