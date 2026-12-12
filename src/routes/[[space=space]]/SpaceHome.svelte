@@ -24,7 +24,7 @@
   import TripStamp from '#lib/components/TripStamp.svelte'
   import { countryParams, matches, readFilter, tripParams } from '#lib/filters.ts'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { PHASES } from '#lib/itinerary.ts'
+  import { PHASES, today } from '#lib/itinerary.ts'
   import { tripLook } from '#lib/look.ts'
   import { stopNumbers } from '#lib/map/bounds.ts'
   import { MAP_CAP, tripStrengths, withHidden } from '#lib/map/emphasis.ts'
@@ -197,7 +197,9 @@
 
   // ── My passport ──
 
-  const stamps = $derived(countryTally(trips.map(trip => ({
+  // A trip stamps the passport once it has begun
+  const begun = $derived(trips.filter(trip => trip.startDate <= today()))
+  const stamps = $derived(countryTally(begun.map(trip => ({
     startDate: trip.startDate,
     countries: trip.stops.map(stop => stop.country),
   }))))
@@ -224,7 +226,7 @@
       : [],
     {
       label: t('passport.trips'),
-      value: String(trips.length),
+      value: String(begun.length),
     },
     {
       label: t('passport.countries'),
@@ -391,9 +393,9 @@
       {compact}
       holder={holder}
       fields={passportFields}
-      code={`${trips.length} trips ${countries} countries`}
+      code={`${begun.length} trips ${countries} countries`}
       countries={stamps}
-      tripCount={trips.length}
+      tripCount={begun.length}
       href={countryHref}
       stay
       photo={data.portrait && `${resolve('/portrait')}?v=${encodeURIComponent(data.portrait)}`}

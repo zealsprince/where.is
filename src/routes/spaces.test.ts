@@ -730,3 +730,73 @@ describe('following everything from /me', () => {
     ])
   })
 })
+
+describe('the stamps in the passport on /me', () => {
+  let keeper: User
+  let reader: User
+
+  beforeAll(async () => {
+    mode('invite')
+    reader = await signUp(a, 'stamps-reader@example.com')
+
+    const made = await signUp(a, 'stamps-keeper@example.com')
+    keeper = (await db.update(users).set({ handle: 'stamper', space: 'active' }).where(eq(users.id, made.id)).returning())[0]
+
+    const mine = await createTrip(db, a, { title: 'Stamped, mine', startDate: '2025-03-01', visibility: 'public' })
+    await addStop(db, a, mine.id, {
+      name: 'Porto',
+      country: 'Portugal',
+      lat: 41.15,
+      lng: -8.61,
+    })
+
+    const theirs = await createTrip(db, keeper, { title: 'Stamped, theirs', startDate: '2025-05-01', visibility: 'public' })
+    await addStop(db, keeper, theirs.id, {
+      name: 'Oslo',
+      country: 'Norway',
+      lat: 59.91,
+      lng: 10.75,
+    })
+
+    const ahead = await createTrip(db, keeper, { title: 'Stamped, ahead', startDate: '2999-01-01', visibility: 'public' })
+    await addStop(db, keeper, ahead.id, {
+      name: 'Bern',
+      country: 'Switzerland',
+      lat: 46.95,
+      lng: 7.45,
+    })
+  })
+
+  async function stamps(user: User) {
+    const { data } = await run(meLoad as Run, event(user))
+
+    return {
+      countries: data.stamps && data.stamps.map((stamp: { country: string }) => stamp.country),
+      trips: data.tripCount,
+    }
+  }
+
+  it('are a traveller\'s own countries where the site is shared, from trips that have begun', async () => {
+    mode('invite')
+
+    expect(await stamps(keeper)).toEqual({
+      countries: ['Norway'],
+      trips: 1,
+    })
+  })
+
+  it('leave someone who keeps no trips without a stamps page there', async () => {
+    mode('invite')
+
+    expect(await stamps(reader)).toEqual({ countries: null, trips: 0 })
+  })
+
+  it('are my trips as far as a reader may see them on a site that is mine alone', async () => {
+    mode('off')
+
+    const seen = await stamps(reader)
+    expect(seen.countries).toContain('Portugal')
+    expect(seen.countries).not.toContain('Norway')
+    expect(seen.countries).not.toContain('Switzerland')
+  })
+})

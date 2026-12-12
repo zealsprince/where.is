@@ -31,8 +31,8 @@
     code: string
     /** Struck across the corner of the photo */
     role?: string
-    /** One stamp a country, in the order I first went there */
-    countries: CountryVisit[]
+    /** One stamp a country, in the order I first went there. Null for a booklet with no stamps page */
+    countries: CountryVisit[] | null
     /** How many trips the stamps came from, for the tally */
     tripCount: number
     /** Where a country's stamp leads: the trips that went there */
@@ -92,7 +92,7 @@
   ])
 </script>
 
-<div class="passport {className}" class:compact>
+<div class="passport {className}" class:compact class:alone={!countries}>
   <div class="cover">
   <section class="leaf identity">
     <header>
@@ -157,6 +157,7 @@
     </p>
   </section>
 
+  {#if countries}
   <section class="leaf visas">
     <svelte:element this={`h${level + 1}`} class="stamps">{t('passport.stamps')}</svelte:element>
     {#if countries.length}
@@ -187,6 +188,7 @@
       <Empty size="page" glyph="compass" text={t('passport.noStamps')} />
     {/if}
   </section>
+  {/if}
   </div>
 </div>
 
@@ -195,6 +197,11 @@
   // container can't size itself by its own query, hence the wrapper around the cover
   .passport {
     container-type: inline-size;
+  }
+
+  // One leaf has no fold to sit beside, so the booklet is as wide as a single page
+  .passport.alone {
+    max-width: 32rem;
   }
 
   // The navy cover shows as a rim around the two open pages

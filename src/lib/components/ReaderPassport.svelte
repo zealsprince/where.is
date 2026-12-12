@@ -24,6 +24,13 @@
 
   const { profile } = $derived(data)
 
+  // A stamp leads to the trips that went there: the holder's own space where they keep one, mine otherwise
+  const stampsAt = $derived(resolve('/[[space=space]]', {
+    space: data.space?.handle
+      ? spaceParam(data.space.handle)
+      : undefined,
+  }))
+
   // The reader's own booklet: who they are to this site, and my trips as the stamps in it
   const fields = $derived([
     ...profile.name
@@ -76,7 +83,7 @@
     role={t(`passport.roles.${profile.role}`)}
     countries={data.stamps}
     tripCount={data.tripCount}
-    href={country => resolve(`?country=${encodeURIComponent(country)}`)}
+    href={country => `${stampsAt}?country=${encodeURIComponent(country)}`}
   />
 
   {#if data.tagged.length}

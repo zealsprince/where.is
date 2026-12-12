@@ -1,12 +1,13 @@
 import type { Actions, PageServerLoad } from './$types'
-import { and, asc, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, lte, or, sql } from 'drizzle-orm'
 import { groupBy } from '#lib/group.ts'
+import { today } from '#lib/itinerary.ts'
 import { countryTally } from '#lib/passport.ts'
 import { signedIn } from '#lib/server/auth/guard.ts'
 import { db } from '#lib/server/db/index.ts'
 import { alias, destinations, stops, subscriptions, trips } from '#lib/server/db/schema.ts'
 import { leaveTrip, tripsOn } from '#lib/server/members.ts'
-import { destinationsReadableBy, hasSpacePage, isSiteOwner, isTraveller, standingOf, tripsReadableBy } from '#lib/server/policy.ts'
+import { destinationsReadableBy, hasSpacePage, isSiteOwner, isTraveller, sharesSite, standingOf, tripsReadableBy } from '#lib/server/policy.ts'
 import { followableSpaces, spaceOf, spaceParamsFor } from '#lib/server/spaces.ts'
 import { followEverything, unfollow, unfollowDestination, unfollowEverything } from '#lib/server/subscriptions.ts'
 
@@ -46,10 +47,22 @@ export const load: PageServerLoad = async ({ locals }) => {
     // Spelled out because Postgres sorts nulls to the other end from SQLite
     .orderBy(sql`${desc(trips.startDate)} nulls last`, asc(destinations.name))
 
-  const visible = await db.select({ id: trips.id, startDate: trips.startDate })
-    .from(trips)
-    .where(tripsReadableBy(user))
-    .orderBy(desc(trips.startDate))
+  // Whose trips stamp this passport. On a site that's mine alone it's a reader's booklet of my trips, as far as
+  // they're let in on them. Where the site is shared a passport is its holder's own, and someone who keeps no trips
+  // has no stamps page at all. A trip stamps it once it has begun
+  const keeps = isSiteOwner(user) || isTraveller(user)
+  const stamped = sharesSite()
+    ? keeps
+      ? eq(trips.ownerId, user.id)
+      : null
+    : tripsReadableBy(user)
+
+  const visible = stamped
+    ? await db.select({ id: trips.id, startDate: trips.startDate })
+        .from(trips)
+        .where(and(stamped, lte(trips.startDate, today())))
+        .orderBy(desc(trips.startDate))
+    : []
   const rows = visible.length
     ? await db.select({ tripId: stops.tripId, country: stops.country })
         .from(stops)
@@ -74,8 +87,10 @@ export const load: PageServerLoad = async ({ locals }) => {
       owner: isSiteOwner(user),
       createdAt: user.createdAt,
     },
-    // The passport's stamps: a country for every place I've stopped on a trip this reader can see
-    stamps: countryTally(visited),
+    // The passport's stamps: a country for every place stopped at on those trips. None, where there's no stamps page
+    stamps: stamped
+      ? countryTally(visited)
+      : null,
     tripCount: visible.length,
     // A follow of everything is one space's: mine, or a traveller's
     everything: await followableSpaces(db, user),
