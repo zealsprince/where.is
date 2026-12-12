@@ -5,7 +5,7 @@ import { db } from '#lib/server/db/index.ts'
 import { journalEntries, photos, stops, trips, users } from '#lib/server/db/schema.ts'
 import { emptyDb, testGuest, testOwner, testTraveller } from '#lib/server/db/testing.ts'
 import { createHome } from '#lib/server/homes.ts'
-import { coarsen, FEATURED_LEAST, FEATURED_MOST, FEED_PAGE, landingMap, pickFeatured, PLACE_CAP } from '#lib/server/landing.ts'
+import { coarsen, FEATURED_LEAST, FEATURED_MOST, FEED_PAGE, FEED_PRINTS, landingMap, pickFeatured, PLACE_CAP } from '#lib/server/landing.ts'
 import { addLeg } from '#lib/server/legs.ts'
 import { setMember } from '#lib/server/members.ts'
 import { setSpacesMode } from '#lib/server/policy.ts'
@@ -104,7 +104,7 @@ function day(offset: number) {
 }
 
 interface LandingMap {
-  travellers: { id: number, ink: string, hollow: boolean, places: { lat: number, lng: number, count: number, trip: number }[], trips: { id: number, title: string }[] }[]
+  travellers: { id: number, ink: string, square: boolean, places: { lat: number, lng: number, count: number, trip: number, planned: boolean }[], trips: { id: number, title: string }[] }[]
   featured: { id: number, title: string, ownerId: number, stops: { lat: number, lng: number }[] }[]
   legs: { tripId: number, segment: string, from: { lat: number, lng: number }, to: { lat: number, lng: number } }[]
 }
@@ -601,9 +601,85 @@ describe('the map', () => {
     expect(await points(null)).not.toContain('10.5,10.5')
     expect(await points(andrew)).toContain('10.5,10.5')
 
-    // A trip yet to begin is nowhere anyone has been
-    expect(await points(andrew)).not.toContain('1.5,1.5')
     expect(await points(null)).toContain('30.5,30.5')
+  })
+
+  it('rings the places on trips yet to begin, for whoever may see those trips', async () => {
+    const away = await trip(andrew, 'Andrew private later', '2999-02-01', 'private', [
+      ['Secret later', 4.5, 4.5],
+    ])
+    const rings = async (viewer: User | null) => (await landingMap(db, viewer, DAY)).travellers.flatMap(person => person.places
+      .filter(place => place.planned)
+      .map(place => `${place.lat},${place.lng}`))
+
+    // Lee's public trip to come is a ring for everyone, my private one only for me
+    expect(await rings(null)).toEqual(expect.arrayContaining(['1.5,1.5', '2.5,2.5']))
+    expect(await rings(null)).not.toContain('4.5,4.5')
+    expect(await rings(andrew)).toContain('4.5,4.5')
+
+    // Nothing that has begun is a ring
+    const map = await landingMap(db, null, DAY)
+    const lees = map.travellers.find(person => person.id === lee.id)!
+    for (const place of lees.places)
+      expect(place.planned).toBe(lees.trips[place.trip].title === 'Lee future')
+
+    await deleteTrip(db, andrew, away)
+  })
+
+  it('shows somewhere been and planned again as been, and leads a ring to its trip', async () => {
+    const again = await trip(lee, 'Lee back again', '2999-03-01', 'public', [
+      ['Lee 0 a again', 50, 10],
+      ['Somewhere new', 3.5, 3.5],
+    ])
+
+    const map = await landingMap(db, null, DAY)
+    const lees = map.travellers.find(person => person.id === lee.id)!
+    const at = (lat: number, lng: number) => lees.places.filter(place => place.lat === lat && place.lng === lng)
+
+    expect(at(50, 10).every(place => !place.planned)).toBe(true)
+    expect(mappedPoints(map)).toContain('50,10')
+
+    const ring = at(3.5, 3.5)
+    expect(ring).toHaveLength(1)
+    expect(ring[0].planned).toBe(true)
+    expect(lees.trips[ring[0].trip]).toMatchObject({ id: again, title: 'Lee back again' })
+
+    await deleteTrip(db, lee, again)
+  })
+
+  it('never draws a trip yet to begin in full, nor lets its places past the cap or into a merge with places been', async () => {
+    // Two crowds over the same ground, one been to and one planned, each nudged off the other's grid
+    const grid = (tripId: number, nudge: number) => Array.from({ length: 400 }, (_, index) => ({
+      tripId,
+      position: index + 1,
+      name: `Place ${index}`,
+      lat: Math.floor(index / 20) * 0.32 + nudge,
+      lng: index % 20 * 0.32 + nudge,
+    }))
+    const been = await trip(lee, 'Lee crowd', '2025-06-01', 'public', [])
+    const later = await trip(lee, 'Lee crowd later', '2999-06-01', 'public', [])
+    await db.insert(stops).values(grid(been, 0))
+    await db.insert(stops).values(grid(later, 0.05))
+
+    const quiet = await Promise.all(days(30).map(async on => [
+      on,
+      (await pick(null, on)).some(shown => shown.id === been),
+    ] as const))
+    const on = quiet.find(([, drawn]) => !drawn)![0]
+    const map = await landingMap(db, null, on)
+    const lees = map.travellers.find(person => person.id === lee.id)!
+
+    expect(map.featured.map(shown => shown.id)).not.toContain(later)
+    expect(lees.places.length).toBeLessThanOrEqual(PLACE_CAP)
+    expect(lees.places.some(place => place.planned)).toBe(true)
+    expect(lees.places.some(place => !place.planned)).toBe(true)
+
+    // A merged dot stands for one kind only: a ring always points at a trip to come
+    for (const place of lees.places)
+      expect(place.planned).toBe(lees.trips[place.trip].title.endsWith('later') || lees.trips[place.trip].title === 'Lee future')
+
+    await deleteTrip(db, lee, been)
+    await deleteTrip(db, lee, later)
   })
 
   it('leaves a closed space off the map', async () => {
@@ -622,7 +698,7 @@ describe('the map', () => {
   it('gives each traveller a colour of their own, the same on every call', async () => {
     const inks = async (viewer: User | null, on: string) => Object.fromEntries((await landingMap(db, viewer, on)).travellers.map(person => [
       person.id,
-      [person.ink, person.hollow],
+      [person.ink, person.square],
     ]))
 
     const first = await inks(null, DAY)
@@ -739,6 +815,12 @@ describe('the map\'s helpers', () => {
     expect(places.reduce((sum, place) => sum + place.count, 0)).toBe(2000)
     for (const point of points)
       expect(places.some(({ place }) => Math.abs(place.lat - point.lat) < cell && Math.abs(place.lng - point.lng) < cell)).toBe(true)
+
+    // A planned place on the same spot as one been to stays a place of its own
+    expect(coarsen([
+      { lat: 1, lng: 1 },
+      { lat: 1, lng: 1, planned: true },
+    ]).places).toHaveLength(2)
 
     // A place gone back to counts once, and is kept as it was
     const again = coarsen([
@@ -863,7 +945,7 @@ describe('the feed', () => {
     const [later, day] = landing.feed.items.filter((item: { kind: string }) => item.kind === 'photos')
     expect([later.at, later.count]).toEqual(['2025-02-02', 1])
     expect([day.at, day.count]).toEqual(['2025-02-01', 3])
-    expect(day.photos.length).toBeLessThanOrEqual(3)
+    expect(day.photos.length).toBeLessThanOrEqual(FEED_PRINTS)
     expect(landing.feed.items[0].kind).toBe('photos')
 
     // Entry 4 is about the sixth of January, and its photo goes there with it, above it
@@ -872,6 +954,23 @@ describe('the feed', () => {
       ['photos', '2025-01-06'],
       ['entry', '2025-01-06'],
     ])
+  })
+
+  it('sends a few prints of a big batch and counts the rest', async () => {
+    const big = await db.insert(photos).values(Array.from({ length: FEED_PRINTS + 3 }, (_, index) => ({
+      tripId: trip,
+      position: 100 + index,
+      width: 4,
+      height: 3,
+      addedBy: a.id,
+      takenAt: '2025-03-01T10:00:00.000Z',
+    }))).returning()
+
+    const [first] = (await landingFor(null)).feed.items
+    expect([first.kind, first.count, first.photos.length]).toEqual(['photos', FEED_PRINTS + 3, FEED_PRINTS])
+
+    for (const photo of big)
+      await db.delete(photos).where(eq(photos.id, photo.id))
   })
 
   it('reads a cursor that isn\'t a day as the first page', async () => {

@@ -8,7 +8,7 @@
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
   import Person from '#lib/components/Person.svelte'
-  import Prints from '#lib/components/Prints.svelte'
+  import PrintStrip from '#lib/components/PrintStrip.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import Tally from '#lib/components/Tally.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
@@ -29,22 +29,26 @@
 
   // ── The map ──
 
-  // Each traveller's places as plain dots in their own colour, and the day's few trips as pins and routes over them
+  // Each traveller's places as plain dots in their own colour, rings where they're still to go, and the day's few
+  // trips as pins and routes over them
   const travellers = $derived(landing.map.travellers.map(person => ({
     ...person,
     color: inkColor(person.ink),
   })))
   const byOwner = $derived(new Map(travellers.map(person => [person.id, person])))
 
-  const places = $derived(travellers.flatMap(person => person.places.map(({ lat, lng, name, count, trip }): Place => ({
+  const places = $derived(travellers.flatMap(person => person.places.map(({ lat, lng, name, count, trip, planned }): Place => ({
     lat,
     lng,
     count,
     group: person.id,
     who: person.name,
     color: person.color,
-    hollow: person.hollow,
-    title: `${name}, ${person.trips[trip].title}`,
+    square: person.square,
+    planned,
+    title: planned
+      ? t('landing.map.plannedPlace', { name, trip: person.trips[trip].title })
+      : `${name}, ${person.trips[trip].title}`,
     target: { kind: 'main', tripId: person.trips[trip].id },
   }))))
 
@@ -134,7 +138,7 @@
             {#each travellers as person (person.id)}
               <li>
                 <a href={resolve('/[[space=space]]', { space: person.space })}>
-                  <span class="dot" class:hollow={person.hollow} style:--dot={person.color}></span>{person.name}
+                  <span class="dot" class:square={person.square} style:--dot={person.color}></span>{person.name}
                 </a>
               </li>
             {/each}
@@ -146,7 +150,7 @@
               <ul>
                 {#each featured as trip (trip.id)}
                   <li>
-                    <span class="dot" class:hollow={trip.traveller.hollow} style:--dot={trip.traveller.color}></span>
+                    <span class="dot" class:square={trip.traveller.square} style:--dot={trip.traveller.color}></span>
                     <a href={resolve('/[[space=space]]/trips/[slug]', { space: trip.traveller.space, slug: trip.slug })}>{trip.title}</a>
                     <span class="by">{t('landing.map.by', { name: trip.traveller.name })}</span>
                   </li>
@@ -191,21 +195,25 @@
                 </a>
               {:else if item.kind === 'entry'}
                 {@const href = resolve('/[[space=space]]/trips/[slug]', { space: item.space, slug: item.trip.slug })}
-                <h3><a href="{resolve('/[[space=space]]/trips/[slug]', { space: item.space, slug: item.trip.slug })}{item.entry.stopId === null
+                <h3><a href="{href}{item.entry.stopId === null
                   ? ''
                   : `#stop-${item.entry.stopId}`}">{item.entry.title ?? item.trip.title}</a></h3>
                 {#if item.entry.excerpt}
                   <p class="excerpt">{item.entry.excerpt}</p>
                 {/if}
-                <p class="muted from">{t('landing.feed.from')} <a {href}>{item.trip.title}</a></p>
+                {#if item.entry.title}
+                  <p class="muted from">{t('landing.feed.from')} <a {href}>{item.trip.title}</a></p>
+                {/if}
               {:else}
-                <div class="batch">
-                  <Prints photos={item.photos} total={item.count} seed={item.photos[0].id} trip={item.trip.slug} space={item.space} class="pile" />
-                  <p class="muted from">
-                    {t('landing.feed.from')} <a href={resolve('/[[space=space]]/trips/[slug]', { space: item.space, slug: item.trip.slug })}>{item.trip.title}</a>
-                    <span class="count">{t('landing.feed.photoCount', { count: item.count })}</span>
-                  </p>
-                </div>
+                {@const href = resolve('/[[space=space]]/trips/[slug]', { space: item.space, slug: item.trip.slug })}
+                {@const counted = item.count === 1
+                  ? t('landing.feed.photo')
+                  : t('landing.feed.photosCounted')}
+                <PrintStrip photos={item.photos} total={item.count} trip={item.trip.slug} space={item.space} label="{item.count} {counted}, {item.trip.title}" />
+                <p class="from said">
+                  <Tally glyph="camera" figure={item.count} caption={counted} />
+                  {t('landing.feed.fromTrip')} <a {href}>{item.trip.title}</a>
+                </p>
               {/if}
             </li>
           {/each}
@@ -530,10 +538,8 @@
     background: var(--dot);
     box-shadow: 0 0 0 1px var(--dot);
 
-    &.hollow {
-      border: 2.5px solid var(--dot);
-      background: var(--paper);
-      box-shadow: none;
+    &.square {
+      border-radius: 2px;
     }
   }
 
@@ -636,23 +642,13 @@
     font-size: 0.92rem;
   }
 
-  .batch {
+  // The photos lead, the count and their trip said under them
+  :global(.strip) + .said {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem 1.5rem;
-    align-items: center;
-
-    :global(.pile) {
-      --print-width: 9rem;
-
-      margin: 0.4rem 0.75rem 1rem 0.25rem;
-    }
-
-    .count {
-      display: block;
-      margin-top: 0.2rem;
-      font-family: var(--font-type);
-    }
+    gap: 0.35rem;
+    align-items: baseline;
+    margin-top: 0.5rem;
   }
 
   .empty {

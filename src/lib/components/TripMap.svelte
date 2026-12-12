@@ -269,12 +269,15 @@
     return {
       size: dotSize(cluster.count),
       color: first.color,
-      hollow: Boolean(first.hollow),
+      square: Boolean(first.square),
+      planned: Boolean(first.planned),
       text: cluster.count > 1
         ? String(cluster.count)
         : '',
       title: cluster.count > 1
-        ? t('map.places', { name: first.who, count: cluster.count })
+        ? t(first.planned
+            ? 'map.plannedPlaces'
+            : 'map.places', { name: first.who, count: cluster.count })
         : first.title,
     }
   }
@@ -283,7 +286,8 @@
     const look = dotLook(cluster)
     const element = document.createElement('div')
     element.className = 'place-dot'
-    element.classList.toggle('hollow', look.hollow)
+    element.classList.toggle('square', look.square)
+    element.classList.toggle('planned', look.planned)
     element.style.setProperty('--dot', look.color)
     element.style.setProperty('--size', `${look.size}px`)
     element.title = look.title
@@ -1034,7 +1038,7 @@
           {@const spot = at(dot.anchor)}
           <li>
             <span class="spot" class:clickable={Boolean(onselect)} style:left={spot.left} style:top={spot.top} title={dot.look.title} {@attach clickable(dot.cluster.members[0].target)}>
-              <span class="place-dot centred" class:hollow={dot.look.hollow} style:--dot={dot.look.color} style:--size="{dot.look.size}px">{dot.look.text}</span>
+              <span class="place-dot centred" class:square={dot.look.square} class:planned={dot.look.planned} style:--dot={dot.look.color} style:--size="{dot.look.size}px">{dot.look.text}</span>
             </span>
           </li>
         {/each}
@@ -1176,10 +1180,16 @@
     line-height: 1;
   }
 
-  .map :global(.place-dot.hollow) {
+  // Somewhere still to go: a ring in their colour, the paper showing through
+  .map :global(.place-dot.planned) {
     border: 3px solid var(--dot);
     background: var(--paper);
     color: var(--dot);
+  }
+
+  // A second traveller in the same colour gets a square
+  .map :global(.place-dot.square) {
+    border-radius: 3px;
   }
 
   // On the sketch the spot is the point itself, and the dot sits centred on it

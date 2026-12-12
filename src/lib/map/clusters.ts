@@ -1,8 +1,9 @@
 import type { PinTarget } from './pins.ts'
 import type { ScreenPoint } from './rope.ts'
 
-// A place someone has been, drawn as a plain dot in their colour. One traveller's dots that crowd together on screen
-// become one dot with a count, and the dots of different travellers never merge
+// A place someone has been, drawn as a plain dot in their colour, or one they're going to, drawn as a ring. One
+// traveller's dots that crowd together on screen become one dot with a count. The dots of different travellers never
+// merge, and neither do a traveller's been and planned dots
 export interface Place {
   lat: number
   lng: number
@@ -13,14 +14,17 @@ export interface Place {
   // The group's name, for the title of a merged dot
   who: string
   color: string
-  // Drawn as a ring, for a group that shares its colour with another
-  hollow?: boolean
+  // Drawn square, for a group that shares its colour with another
+  square?: boolean
+  // Somewhere on a trip that hasn't begun, drawn as a ring
+  planned?: boolean
   title: string
   target: PinTarget
 }
 
 export interface Cluster<T> {
   group: number
+  planned?: boolean
   members: T[]
   // The places it stands for, the members' own counts added up
   count: number
@@ -35,10 +39,15 @@ export const MERGE_RADIUS = 30
 // The room one dot takes when dots of different groups are laid side by side
 export const DOT_ROOM = 22
 
+interface Kinded { group: number, planned?: boolean }
+
+// Dots merge with their own kind only: one group's, and been or planned alike
+const sameKind = (a: Kinded, b: Kinded) => a.group === b.group && Boolean(a.planned) === Boolean(b.planned)
+
 // One group's places at a time, each joining the first cluster of its group within radius or starting its own. A grid
 // of radius-sized cells means each place only looks at the clusters in the cells around it
-export function clusterPlaces<T extends { group: number, count: number }>(places: readonly T[], at: (place: T) => ScreenPoint, radius = MERGE_RADIUS): Cluster<T>[] {
-  interface Growing { group: number, members: T[], count: number, seed: ScreenPoint, sumX: number, sumY: number }
+export function clusterPlaces<T extends Kinded & { count: number }>(places: readonly T[], at: (place: T) => ScreenPoint, radius = MERGE_RADIUS): Cluster<T>[] {
+  interface Growing { group: number, planned?: boolean, members: T[], count: number, seed: ScreenPoint, sumX: number, sumY: number }
   const clusters: Growing[] = []
   const cells = new Map<string, Growing[]>()
   const cellOf = (x: number, y: number) => `${Math.floor(x / radius)}:${Math.floor(y / radius)}`
@@ -51,7 +60,7 @@ export function clusterPlaces<T extends { group: number, count: number }>(places
     let near: Growing | undefined
     for (let dx = -1; dx <= 1 && !near; dx++) {
       for (let dy = -1; dy <= 1 && !near; dy++) {
-        near = cells.get(`${column + dx}:${row + dy}`)?.find(cluster => cluster.group === place.group
+        near = cells.get(`${column + dx}:${row + dy}`)?.find(cluster => sameKind(cluster, place)
           && Math.hypot(cluster.seed.x - point.x, cluster.seed.y - point.y) <= radius)
       }
     }
@@ -66,6 +75,7 @@ export function clusterPlaces<T extends { group: number, count: number }>(places
 
     const fresh = {
       group: place.group,
+      planned: place.planned,
       members: [place],
       count: place.count,
       seed: point,
@@ -80,8 +90,9 @@ export function clusterPlaces<T extends { group: number, count: number }>(places
     ])
   }
 
-  return clusters.map(({ group, members, count, seed, sumX, sumY }) => ({
+  return clusters.map(({ group, planned, members, count, seed, sumX, sumY }) => ({
     group,
+    planned,
     members,
     count,
     // A lone place sits exactly where it is
@@ -94,9 +105,9 @@ export function clusterPlaces<T extends { group: number, count: number }>(places
   }))
 }
 
-// How far to move each dot so dots of different groups that would sit on each other stand in a row instead, centred on
-// where they were. Dots of one group never need it, they'd have merged
-export function spread(dots: readonly { group: number, x: number, y: number }[], room = DOT_ROOM): ScreenPoint[] {
+// How far to move each dot so dots of different kinds that would sit on each other stand in a row instead, centred on
+// where they were. Dots of one kind never need it, they'd have merged
+export function spread(dots: readonly (Kinded & { x: number, y: number })[], room = DOT_ROOM): ScreenPoint[] {
   const parent = dots.map((_, index) => index)
   const root = (index: number): number => parent[index] === index
     ? index
@@ -104,7 +115,7 @@ export function spread(dots: readonly { group: number, x: number, y: number }[],
 
   for (let a = 0; a < dots.length; a++) {
     for (let b = a + 1; b < dots.length; b++) {
-      if (dots[a].group !== dots[b].group && Math.hypot(dots[a].x - dots[b].x, dots[a].y - dots[b].y) < room)
+      if (!sameKind(dots[a], dots[b]) && Math.hypot(dots[a].x - dots[b].x, dots[a].y - dots[b].y) < room)
         parent[root(b)] = root(a)
     }
   }
@@ -126,7 +137,7 @@ export function spread(dots: readonly { group: number, x: number, y: number }[],
       x: bunch.reduce((sum, index) => sum + dots[index].x, 0) / bunch.length,
       y: bunch.reduce((sum, index) => sum + dots[index].y, 0) / bunch.length,
     }
-    const row = bunch.toSorted((a, b) => dots[a].group - dots[b].group || dots[a].x - dots[b].x)
+    const row = bunch.toSorted((a, b) => dots[a].group - dots[b].group || Number(Boolean(dots[a].planned)) - Number(Boolean(dots[b].planned)) || dots[a].x - dots[b].x)
     for (const [at, index] of row.entries()) {
       offsets[index] = {
         x: middle.x + (at - (row.length - 1) / 2) * room - dots[index].x,

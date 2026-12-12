@@ -29,6 +29,34 @@ describe('clusterPlaces', () => {
 
     expect(clusters.map(cluster => cluster.group)).toEqual([1, 2])
   })
+
+  it('keeps one group\'s planned places apart from where it has been, and merges the planned among themselves', () => {
+    const clusters = clusterPlaces([
+      { group: 1, count: 1, x: 100, y: 100 },
+      {
+        group: 1,
+        count: 1,
+        x: 101,
+        y: 100,
+        planned: true,
+      },
+      {
+        group: 1,
+        count: 1,
+        x: 105,
+        y: 100,
+        planned: true,
+      },
+    ], at, 30)
+
+    expect(clusters.map(cluster => [
+      Boolean(cluster.planned),
+      cluster.count,
+    ])).toEqual([
+      [false, 1],
+      [true, 2],
+    ])
+  })
 })
 
 describe('spread', () => {
@@ -43,5 +71,19 @@ describe('spread', () => {
     expect(placed[1] - placed[0]).toBe(DOT_ROOM)
     expect((placed[0] + placed[1]) / 2).toBe(101)
     expect(offsets[2]).toEqual({ x: 0, y: 0 })
+  })
+
+  it('lays one group\'s been and planned dots side by side', () => {
+    const offsets = spread([
+      { group: 1, x: 100, y: 100 },
+      {
+        group: 1,
+        x: 100,
+        y: 100,
+        planned: true,
+      },
+    ])
+
+    expect(100 + offsets[1].x - (100 + offsets[0].x)).toBe(DOT_ROOM)
   })
 })

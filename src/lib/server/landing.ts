@@ -5,7 +5,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, lte, not, or, s
 import { groupBy } from '../group.ts'
 import { byPhase, tripPhase } from '../itinerary.ts'
 import { INK_NAMES } from '../look.ts'
-import { PILE, random } from '../photos.ts'
+import { random } from '../photos.ts'
 import { simplify } from '../simplify.ts'
 import { spaceName } from '../spaces.ts'
 import { journalEntries, photos, stops, trips, users } from './db/schema.ts'
@@ -25,6 +25,9 @@ type Querier = Pick<Db, 'select'>
 export const FEED_PAGE = 12
 
 const EXCERPT = 180
+
+// Prints on a batch's card. The rest are a click away, on the trip
+export const FEED_PRINTS = 5
 
 // The home map is zoomed out the same way, and a thousandth of a degree is about all it can show
 const MAP_DETAIL = 0.001
@@ -274,7 +277,7 @@ export async function landingFeed(db: Querier, viewer: Viewer, today: string, be
       at: batch[0].at,
       ...tripRef(batch[0].tripId),
       count: batch.length,
-      photos: batch.slice(0, PILE).map(photo => ({ id: photo.id, caption: photo.caption })),
+      photos: batch.slice(0, FEED_PRINTS).map(photo => ({ id: photo.id, caption: photo.caption })),
     })),
   ].sort((x, y) => y.at.localeCompare(x.at) || ORDER[x.kind] - ORDER[y.kind] || x.key.localeCompare(y.key))
 
@@ -394,12 +397,15 @@ export const FEATURED_MOST = 5
 
 // Places on one grid, the first of each cell standing for the rest. The grid starts at the map's own detail, so two
 // stops a street apart are one place, and doubles until there are no more than cap cells. The place kept is a real
-// stop, never a point worked out between them, so the map shows nothing a trip page doesn't
-export function coarsen<T extends { lat: number, lng: number }>(points: readonly T[], cap = PLACE_CAP) {
+// stop, never a point worked out between them, so the map shows nothing a trip page doesn't. Planned places share the
+// grid and the cap and never merge with places been to
+export function coarsen<T extends { lat: number, lng: number, planned?: boolean }>(points: readonly T[], cap = PLACE_CAP) {
   const merge = (from: readonly { place: T, count: number }[], cell: number) => {
     const cells = new Map<string, { place: T, count: number }>()
     for (const { place, count } of from) {
-      const key = `${Math.floor(place.lat / cell)}:${Math.floor(place.lng / cell)}`
+      const key = `${cellOf(place, cell)}:${place.planned
+        ? 'planned'
+        : ''}`
       const held = cells.get(key)
       if (held)
         held.count += count
@@ -425,6 +431,10 @@ export function coarsen<T extends { lat: number, lng: number }>(points: readonly
 }
 
 const DAY_MS = 86_400_000
+
+function cellOf(place: { lat: number, lng: number }, cell: number) {
+  return `${Math.floor(place.lat / cell)}:${Math.floor(place.lng / cell)}`
+}
 
 // The trips drawn in full on a day: a few, each one's chance coming from the day and its id alone, so it's the same
 // pick all day for everyone who can see the same trips. Taken a traveller at a time, so nobody fills every slot while
@@ -453,7 +463,7 @@ export function pickFeatured<T extends { id: number, ownerId: number }>(eligible
 }
 
 // Each traveller's colour on the map, from the trip inks in the order they joined. Past the seventh the inks come round
-// again, drawn hollow on that second round
+// again, drawn square on that second round. A ring means planned, so it can't be the mark for a second round
 async function travellerInks(db: Querier) {
   const keepers = await db.select({ id: users.id }).from(users).where(spaceKeepers()).orderBy(asc(users.id))
   const rank = new Map(keepers.map((keeper, index) => [keeper.id, index]))
@@ -462,13 +472,14 @@ async function travellerInks(db: Querier) {
     const at = rank.get(ownerId) ?? ownerId
     return {
       ink: INK_NAMES[at % INK_NAMES.length],
-      hollow: Math.floor(at / INK_NAMES.length) % 2 === 1,
+      square: Math.floor(at / INK_NAMES.length) % 2 === 1,
     }
   }
 }
 
 // Where everyone has been, as far as this reader may see: a dot for every place on each traveller's trips that have
-// begun, in that traveller's colour, and a few of those trips drawn in full for the day
+// begun, in that traveller's colour, a ring for every place on the ones still to come, and a few of the begun trips
+// drawn in full for the day
 export async function landingMap(db: Db, viewer: Viewer, day: string) {
   const listed = await db.select({
     id: trips.id,
@@ -476,9 +487,10 @@ export async function landingMap(db: Db, viewer: Viewer, day: string) {
     title: trips.title,
     ownerId: trips.ownerId,
     mode: trips.mode,
+    startDate: trips.startDate,
   })
     .from(trips)
-    .where(and(tripsReadableBy(viewer), lte(trips.startDate, day)))
+    .where(tripsReadableBy(viewer))
     .orderBy(desc(trips.startDate), asc(trips.id))
   const placed = listed.length
     ? await db.select({
@@ -499,7 +511,8 @@ export async function landingMap(db: Db, viewer: Viewer, day: string) {
   const placedBy = groupBy(placed, stop => stop.tripId)
   const stopsOf = (tripId: number) => (placedBy.get(tripId) ?? []).map(stop => ({ ...stop, lat: stop.lat!, lng: stop.lng! }))
 
-  const featured = pickFeatured(listed.filter(trip => stopsOf(trip.id).length >= 2), day)
+  const begun = listed.filter(trip => trip.startDate <= day)
+  const featured = pickFeatured(begun.filter(trip => stopsOf(trip.id).length >= 2), day)
   const drawn = new Set(featured.map(trip => trip.id))
 
   const inkOf = await travellerInks(db)
@@ -515,12 +528,17 @@ export async function landingMap(db: Db, viewer: Viewer, day: string) {
   ]
   const travellers = owners.map((ownerId) => {
     const theirs = rest.get(ownerId) ?? []
-    const { places } = coarsen(theirs.flatMap(trip => stopsOf(trip.id).map(stop => ({
+    const pointsOf = (trip: typeof listed[number]) => stopsOf(trip.id).map(stop => ({
       lat: stop.lat,
       lng: stop.lng,
       name: stop.name,
       trip,
-    }))))
+      planned: trip.startDate > day,
+    }))
+
+    // Somewhere they've been and are going back to is somewhere they've been, the drawn trips' stops included
+    const been = new Set(begun.filter(trip => trip.ownerId === ownerId).flatMap(trip => stopsOf(trip.id).map(stop => cellOf(stop, MAP_DETAIL))))
+    const { places } = coarsen(theirs.flatMap(pointsOf).filter(point => !point.planned || !been.has(cellOf(point, MAP_DETAIL))))
 
     const shown: { id: number, slug: string, title: string }[] = []
     const slot = new Map<number, number>()
@@ -542,6 +560,7 @@ export async function landingMap(db: Db, viewer: Viewer, day: string) {
         name: place.name,
         count,
         trip: indexOf(place.trip),
+        planned: place.planned,
       })),
       trips: shown,
     }
