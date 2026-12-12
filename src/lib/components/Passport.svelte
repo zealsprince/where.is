@@ -387,7 +387,8 @@
 
   dl {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    // Two short facts sit side by side while each has room for a date on one line. On a narrow phone they stack
+    grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
     gap: 0.8rem 1rem;
     margin: 0;
   }
