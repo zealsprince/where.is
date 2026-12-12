@@ -1,10 +1,11 @@
 import type { SQL, SQLWrapper } from 'drizzle-orm'
 import type { Db } from './db/client.ts'
 import type { Viewer } from './policy.ts'
-import { and, asc, count, desc, eq, gte, inArray, lt, lte, not, or, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, lte, not, or, sql } from 'drizzle-orm'
 import { groupBy } from '../group.ts'
 import { byPhase, tripPhase } from '../itinerary.ts'
-import { PILE } from '../photos.ts'
+import { INK_NAMES } from '../look.ts'
+import { PILE, random } from '../photos.ts'
 import { simplify } from '../simplify.ts'
 import { spaceName } from '../spaces.ts'
 import { journalEntries, photos, stops, trips, users } from './db/schema.ts'
@@ -382,23 +383,104 @@ export async function landingTravellers(db: Db, viewer: Viewer, day: string) {
   return travellers.sort((x, y) => y.trips - x.trips || x.name.localeCompare(y.name))
 }
 
-// Every trip this reader may see, in every space, with its stops for the map. Only the legs between stops: the ones
-// out from home and back say where someone lives, and the landing has no business with that
-export async function landingMap(db: Db, viewer: Viewer) {
-  const readable = tripsReadableBy(viewer)
+// ── The map ──
+
+// The most dots one traveller puts on the map. Anyone who has been to more has theirs merged on a coarser grid
+export const PLACE_CAP = 300
+
+// How many trips are drawn in full on any one day, when there are that many to pick from
+export const FEATURED_LEAST = 3
+export const FEATURED_MOST = 5
+
+// Places on one grid, the first of each cell standing for the rest. The grid starts at the map's own detail, so two
+// stops a street apart are one place, and doubles until there are no more than cap cells. The place kept is a real
+// stop, never a point worked out between them, so the map shows nothing a trip page doesn't
+export function coarsen<T extends { lat: number, lng: number }>(points: readonly T[], cap = PLACE_CAP) {
+  const merge = (from: readonly { place: T, count: number }[], cell: number) => {
+    const cells = new Map<string, { place: T, count: number }>()
+    for (const { place, count } of from) {
+      const key = `${Math.floor(place.lat / cell)}:${Math.floor(place.lng / cell)}`
+      const held = cells.get(key)
+      if (held)
+        held.count += count
+      else
+        cells.set(key, { place, count })
+    }
+    return [
+      ...cells.values(),
+    ]
+  }
+
+  // Each distinct place counts once, however often it was gone back to
+  const distinct = merge(points.map(place => ({ place, count: 1 })), MAP_DETAIL).map(({ place }) => ({ place, count: 1 }))
+
+  let cell = MAP_DETAIL
+  let places = distinct
+  while (places.length > cap) {
+    cell *= 2
+    places = merge(distinct, cell)
+  }
+
+  return { places, cell }
+}
+
+const DAY_MS = 86_400_000
+
+// The trips drawn in full on a day: a few, each one's chance coming from the day and its id alone, so it's the same
+// pick all day for everyone who can see the same trips. Taken a traveller at a time, so nobody fills every slot while
+// someone else has a trip to show
+export function pickFeatured<T extends { id: number, ownerId: number }>(eligible: readonly T[], day: string) {
+  const seed = Math.floor(Date.parse(day) / DAY_MS)
+  const wanted = FEATURED_LEAST + Math.floor(random(seed)() * (FEATURED_MOST - FEATURED_LEAST + 1))
+  const score = new Map(eligible.map(trip => [
+    trip.id,
+    random(Math.imul(seed, 2654435761) + trip.id)(),
+  ]))
+
+  const queues = [
+    ...groupBy(eligible.toSorted((x, y) => score.get(x.id)! - score.get(y.id)!), trip => trip.ownerId).values(),
+  ]
+  const picked: T[] = []
+  while (picked.length < wanted && queues.some(queue => queue.length)) {
+    for (const queue of queues) {
+      const next = queue.shift()
+      if (next && picked.length < wanted)
+        picked.push(next)
+    }
+  }
+
+  return picked
+}
+
+// Each traveller's colour on the map, from the trip inks in the order they joined. Past the seventh the inks come round
+// again, drawn hollow on that second round
+async function travellerInks(db: Querier) {
+  const keepers = await db.select({ id: users.id }).from(users).where(spaceKeepers()).orderBy(asc(users.id))
+  const rank = new Map(keepers.map((keeper, index) => [keeper.id, index]))
+
+  return (ownerId: number) => {
+    const at = rank.get(ownerId) ?? ownerId
+    return {
+      ink: INK_NAMES[at % INK_NAMES.length],
+      hollow: Math.floor(at / INK_NAMES.length) % 2 === 1,
+    }
+  }
+}
+
+// Where everyone has been, as far as this reader may see: a dot for every place on each traveller's trips that have
+// begun, in that traveller's colour, and a few of those trips drawn in full for the day
+export async function landingMap(db: Db, viewer: Viewer, day: string) {
   const listed = await db.select({
     id: trips.id,
     slug: trips.slug,
     title: trips.title,
     ownerId: trips.ownerId,
-    ink: trips.ink,
-    stamp: trips.stamp,
     mode: trips.mode,
   })
     .from(trips)
-    .where(readable)
-    .orderBy(desc(trips.startDate))
-  const pins = listed.length
+    .where(and(tripsReadableBy(viewer), lte(trips.startDate, day)))
+    .orderBy(desc(trips.startDate), asc(trips.id))
+  const placed = listed.length
     ? await db.select({
         id: stops.id,
         tripId: stops.tripId,
@@ -411,24 +493,73 @@ export async function landingMap(db: Db, viewer: Viewer) {
         stopover: stops.stopover,
       })
         .from(stops)
-        .where(inArray(stops.tripId, listed.map(trip => trip.id)))
+        .where(and(inArray(stops.tripId, listed.map(trip => trip.id)), isNotNull(stops.lat), isNotNull(stops.lng)))
         .orderBy(asc(stops.position))
     : []
-  const pinsByTrip = groupBy(pins, pin => pin.tripId)
-  const paramOf = await spaceParamsFor(db, listed.map(trip => trip.ownerId))
+  const placedBy = groupBy(placed, stop => stop.tripId)
+  const stopsOf = (tripId: number) => (placedBy.get(tripId) ?? []).map(stop => ({ ...stop, lat: stop.lat!, lng: stop.lng! }))
+
+  const featured = pickFeatured(listed.filter(trip => stopsOf(trip.id).length >= 2), day)
+  const drawn = new Set(featured.map(trip => trip.id))
+
+  const inkOf = await travellerInks(db)
+  const whose = await spacesOf(db, listed.map(trip => trip.ownerId))
+
+  // The dots are everyone's other trips, a traveller at a time. Each points back at its trip for a click
+  const rest = groupBy(listed.filter(trip => !drawn.has(trip.id)), trip => trip.ownerId)
+  const owners = [
+    ...new Set([
+      ...rest.keys(),
+      ...featured.map(trip => trip.ownerId),
+    ]),
+  ]
+  const travellers = owners.map((ownerId) => {
+    const theirs = rest.get(ownerId) ?? []
+    const { places } = coarsen(theirs.flatMap(trip => stopsOf(trip.id).map(stop => ({
+      lat: stop.lat,
+      lng: stop.lng,
+      name: stop.name,
+      trip,
+    }))))
+
+    const shown: { id: number, slug: string, title: string }[] = []
+    const slot = new Map<number, number>()
+    const indexOf = (trip: typeof listed[number]) => {
+      if (!slot.has(trip.id)) {
+        slot.set(trip.id, shown.length)
+        shown.push({ id: trip.id, slug: trip.slug, title: trip.title })
+      }
+      return slot.get(trip.id)!
+    }
+
+    return {
+      id: ownerId,
+      ...whose(ownerId),
+      ...inkOf(ownerId),
+      places: places.map(({ place, count }) => ({
+        lat: place.lat,
+        lng: place.lng,
+        name: place.name,
+        count,
+        trip: indexOf(place.trip),
+      })),
+      trips: shown,
+    }
+  }).filter(traveller => traveller.places.length || featured.some(trip => trip.ownerId === traveller.id))
 
   return {
-    trips: listed.map(trip => ({
+    travellers: travellers.sort((x, y) => x.id - y.id),
+    featured: featured.map(trip => ({
       id: trip.id,
       slug: trip.slug,
       title: trip.title,
-      ink: trip.ink,
-      stamp: trip.stamp,
       mode: trip.mode,
-      space: paramOf(trip.ownerId),
-      stops: pinsByTrip.get(trip.id) ?? [],
+      ownerId: trip.ownerId,
+      stops: stopsOf(trip.id),
     })),
-    legs: (await legsOf(db, listed.map(trip => trip.id)))
+    // Only the legs between stops: the ones out from home and back say where someone lives, and the landing has no
+    // business with that
+    legs: (await legsOf(db, featured.map(trip => trip.id)))
       .filter(leg => leg.segment === 'arrive')
       .map(leg => drawableLeg(leg.path
         ? {

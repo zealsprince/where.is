@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Pin } from '#lib/map/bounds.ts'
+  import type { Place } from '#lib/map/clusters.ts'
   import type { PinTarget } from '#lib/map/pins.ts'
   import type { PageData } from './$types'
   import { goto } from '$app/navigation'
@@ -13,7 +14,7 @@
   import TripMap from '#lib/components/TripMap.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { tripLook } from '#lib/look.ts'
+  import { inkColor, tripLook } from '#lib/look.ts'
   import { loginPath } from '#lib/next.ts'
 
   interface Props {
@@ -28,29 +29,53 @@
 
   // ── The map ──
 
-  // Every stop with coordinates across every space, each in its trip's ink. A pin leads into its trip
-  const mapped = $derived(landing.map.trips.map(trip => ({
-    ...trip,
-    look: tripLook(trip),
+  // Each traveller's places as plain dots in their own colour, and the day's few trips as pins and routes over them
+  const travellers = $derived(landing.map.travellers.map(person => ({
+    ...person,
+    color: inkColor(person.ink),
   })))
-  const pins = $derived(mapped.flatMap(trip => trip.stops.flatMap(({ id, name, lat, lng, position, arrivedBy, base, stopover }): Pin[] =>
-    lat !== null && lng !== null
-      ? [
-          {
-            id,
-            tripId: trip.id,
-            name,
-            lat,
-            lng,
-            position,
-            color: trip.look.color,
-            mode: arrivedBy ?? trip.mode ?? undefined,
-            base,
-            stopover,
-          },
-        ]
-      : [])))
-  const tripsById = $derived(new Map(mapped.map(trip => [trip.id, trip])))
+  const byOwner = $derived(new Map(travellers.map(person => [person.id, person])))
+
+  const places = $derived(travellers.flatMap(person => person.places.map(({ lat, lng, name, count, trip }): Place => ({
+    lat,
+    lng,
+    count,
+    group: person.id,
+    who: person.name,
+    color: person.color,
+    hollow: person.hollow,
+    title: `${name}, ${person.trips[trip].title}`,
+    target: { kind: 'main', tripId: person.trips[trip].id },
+  }))))
+
+  const featured = $derived(landing.map.featured.map(trip => ({
+    ...trip,
+    traveller: byOwner.get(trip.ownerId)!,
+  })))
+  const pins = $derived(featured.flatMap(trip => trip.stops.map(({ id, name, lat, lng, position, arrivedBy, base, stopover }): Pin => ({
+    id,
+    tripId: trip.id,
+    name,
+    lat,
+    lng,
+    position,
+    color: trip.traveller.color,
+    mode: arrivedBy ?? trip.mode ?? undefined,
+    base,
+    stopover,
+  }))))
+
+  // A pin or a dot leads into its trip, in its traveller's space
+  const tripsById = $derived(new Map([
+    ...featured.map(trip => [
+      trip.id,
+      { slug: trip.slug, space: trip.traveller.space },
+    ] as const),
+    ...travellers.flatMap(person => person.trips.map(trip => [
+      trip.id,
+      { slug: trip.slug, space: person.space },
+    ] as const)),
+  ]))
 
   function open(target: PinTarget) {
     const trip = target.tripId === undefined
@@ -98,10 +123,38 @@
   </header>
 
   <div class="sheet">
-    {#if pins.length}
+    {#if pins.length || places.length}
       <section class="atlas" aria-labelledby="atlas-heading">
         <h2 id="atlas-heading">{t('landing.map.heading')}</h2>
-        <TripMap class="atlas-map" stops={pins} legs={landing.map.legs} letPageScroll onselect={open} />
+        <p class="caption">{t('landing.map.caption')}</p>
+        <TripMap class="atlas-map" stops={pins} {places} legs={landing.map.legs} letPageScroll onselect={open} />
+
+        <div class="key">
+          <ul class="legend">
+            {#each travellers as person (person.id)}
+              <li>
+                <a href={resolve('/[[space=space]]', { space: person.space })}>
+                  <span class="dot" class:hollow={person.hollow} style:--dot={person.color}></span>{person.name}
+                </a>
+              </li>
+            {/each}
+          </ul>
+
+          {#if featured.length}
+            <div class="featured">
+              <h3>{t('landing.map.featured')}</h3>
+              <ul>
+                {#each featured as trip (trip.id)}
+                  <li>
+                    <span class="dot" class:hollow={trip.traveller.hollow} style:--dot={trip.traveller.color}></span>
+                    <a href={resolve('/[[space=space]]/trips/[slug]', { space: trip.traveller.space, slug: trip.slug })}>{trip.title}</a>
+                    <span class="by">{t('landing.map.by', { name: trip.traveller.name })}</span>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+        </div>
       </section>
     {/if}
 
@@ -395,6 +448,93 @@
   .atlas :global(.map.atlas-map) {
     aspect-ratio: auto;
     height: clamp(16rem, 42vh, 26rem);
+  }
+
+  .caption {
+    margin: -0.5rem 0 1rem;
+    color: var(--ink-soft);
+  }
+
+  // Whose colour is whose, and which trips are drawn in full
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 2.5rem;
+    justify-content: space-between;
+    margin-top: 0.9rem;
+    font-family: var(--font-type);
+    font-size: 0.92rem;
+
+    ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.25rem;
+    align-content: start;
+
+    a {
+      display: inline-flex;
+      gap: 0.45rem;
+      align-items: center;
+      color: inherit;
+      text-decoration: none;
+
+      &:hover {
+        color: var(--stamp);
+        text-decoration: underline;
+      }
+    }
+  }
+
+  .featured {
+    h3 {
+      margin: 0 0 0.35rem;
+      color: var(--sepia);
+      font-size: 0.85rem;
+      font-weight: normal;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    ul {
+      display: grid;
+      gap: 0.25rem;
+    }
+
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 0.45rem;
+      align-items: center;
+    }
+  }
+
+  .by {
+    color: var(--ink-soft);
+  }
+
+  // The same disc the map draws for each traveller's places
+  .dot {
+    flex: none;
+    width: 0.75rem;
+    height: 0.75rem;
+    box-sizing: border-box;
+    border: 1.5px solid var(--paper);
+    border-radius: 50%;
+    background: var(--dot);
+    box-shadow: 0 0 0 1px var(--dot);
+
+    &.hollow {
+      border: 2.5px solid var(--dot);
+      background: var(--paper);
+      box-shadow: none;
+    }
   }
 
   // ── Feed ──

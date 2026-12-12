@@ -29,7 +29,7 @@ export interface Print {
 }
 
 // Mulberry32. A seed always gives the same run, so a card keeps its pile from one visit to the next
-function random(seed: number) {
+export function random(seed: number) {
   let state = seed >>> 0
   return () => {
     state = (state + 0x6D2B79F5) >>> 0

@@ -66,8 +66,8 @@ async function landing(user: Viewer, before: string | null) {
     travellers: await landingTravellers(db, user, today(now)),
     // The map is for the top of the feed. Further back it would only be drawn again
     map: before === null
-      ? await landingMap(db, user)
-      : { trips: [], legs: [] },
+      ? await landingMap(db, user, today(now))
+      : { travellers: [], featured: [], legs: [] },
     // The way in to a space of one's own, as far as this reader could go with it
     mode: spacesMode(),
     offered: spacesOffered(),

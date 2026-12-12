@@ -107,7 +107,10 @@ export const de: Messages = {
       next: 'Als Nächstes: {trip}',
     },
     map: {
-      heading: 'Überall bisher',
+      heading: 'Wo alle schon waren',
+      caption: 'Ein Punkt für jeden Ort, in der Farbe von dem, der dort war. Ein paar Reisen sind ganz eingezeichnet, jeden Tag andere.',
+      featured: 'Heute ganz eingezeichnet',
+      by: 'von {name}',
     },
     join: {
       heading: 'Reinkommen',
@@ -280,6 +283,7 @@ export const de: Messages = {
     label: 'Karte der Stationen',
     home: 'Zuhause',
     dayTrip: 'Tagesausflug',
+    places: '{name}, Orte: {count}',
     gestureWindows: 'Halte Strg gedrückt und scroll, um die Karte zu zoomen',
     gestureMac: 'Halte ⌘ gedrückt und scroll, um die Karte zu zoomen',
     gestureMobile: 'Schieb die Karte mit zwei Fingern',

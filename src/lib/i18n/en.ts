@@ -107,7 +107,10 @@ export const en = {
       next: 'Next: {trip}',
     },
     map: {
-      heading: 'Everywhere so far',
+      heading: 'Where everyone has been',
+      caption: 'A dot for every place, in the colour of whoever went there. A few trips are drawn in full, a new few each day.',
+      featured: 'Drawn in full today',
+      by: 'by {name}',
     },
     join: {
       heading: 'Coming in',
@@ -280,6 +283,7 @@ export const en = {
     label: 'Map of the stops',
     home: 'Home',
     dayTrip: 'Day trip',
+    places: '{name}, places: {count}',
     gestureWindows: 'Use Ctrl + scroll to zoom the map',
     gestureMac: 'Use ⌘ + scroll to zoom the map',
     gestureMobile: 'Use two fingers to move the map',

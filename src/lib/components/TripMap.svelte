@@ -2,6 +2,7 @@
   import type { Marker as MapLibreMarker, MapMouseEvent, MapTouchEvent } from 'maplibre-gl'
   import type { Attachment } from 'svelte/attachments'
   import type { DayTripRoute, Marker, Pin, SomedayPin } from '#lib/map/bounds.ts'
+  import type { Cluster, Place } from '#lib/map/clusters.ts'
   import type { Strengths } from '#lib/map/emphasis.ts'
   import type { KeptMap } from '#lib/map/keep.ts'
   import type { ThreadOverlay } from '#lib/map/overlay.ts'
@@ -17,6 +18,7 @@
   import PushPin from '#lib/components/PushPin.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { boundsFor, groupByTrip, stopNumbers } from '#lib/map/bounds.ts'
+  import { clusterPlaces, dotSize, spread } from '#lib/map/clusters.ts'
   import { FADED, SMALL_BELOW, strengthOf, tripStrengths } from '#lib/map/emphasis.ts'
   import { keepMap, takeMap } from '#lib/map/keep.ts'
   import { bendIndex, GRAB, nearestSegment } from '#lib/map/legedit.ts'
@@ -39,6 +41,8 @@
     /** How I actually travelled, where a straight line won't do. Out and back legs only ever come to signed-in readers */
     legs?: TripLeg[]
     someday?: SomedayPin[]
+    /** Plain dots for places, grouped by whose they are. Close dots of one group merge into one with a count */
+    places?: Place[]
     interactive?: boolean
     letPageScroll?: boolean
     reserveBottom?: number
@@ -77,7 +81,7 @@
     color?: string
   }
 
-  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onstretch, ontrace, onpoint }: Props = $props()
+  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], places = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onstretch, ontrace, onpoint }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
 
@@ -155,7 +159,8 @@
   // as it stands, so a leg dragged and routed again doesn't throw the view back to the whole trip
   const drawn = $derived(JSON.stringify(pins))
   const threaded = $derived(JSON.stringify(threads))
-  const live = $derived(Boolean(PUBLIC_PROTOMAPS_KEY) && pins.length > 0)
+  const dotted = $derived(JSON.stringify(places))
+  const live = $derived(Boolean(PUBLIC_PROTOMAPS_KEY) && (pins.length > 0 || places.length > 0))
 
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -242,6 +247,9 @@
     const homeLeg = (leg: TripLeg) => leg.tripId === homeTrip && overGround(leg.mode ?? home?.mode)
     return [
       ...inFocus(trip),
+      ...trip === null
+        ? places
+        : [],
       ...legs
         .filter(leg => (trip === null || leg.tripId === trip) && (leg.segment === 'arrive' || homeLeg(leg)))
         .flatMap(leg => [
@@ -255,14 +263,45 @@
     ]
   }
 
+  // A dot as it's drawn: its size, whose colour, and a count once it stands for more than one place
+  function dotLook(cluster: Cluster<Place>) {
+    const first = cluster.members[0]
+    return {
+      size: dotSize(cluster.count),
+      color: first.color,
+      hollow: Boolean(first.hollow),
+      text: cluster.count > 1
+        ? String(cluster.count)
+        : '',
+      title: cluster.count > 1
+        ? t('map.places', { name: first.who, count: cluster.count })
+        : first.title,
+    }
+  }
+
+  function dotElement(cluster: Cluster<Place>) {
+    const look = dotLook(cluster)
+    const element = document.createElement('div')
+    element.className = 'place-dot'
+    element.classList.toggle('hollow', look.hollow)
+    element.style.setProperty('--dot', look.color)
+    element.style.setProperty('--size', `${look.size}px`)
+    element.title = look.title
+    element.textContent = look.text
+    element.setAttribute('aria-hidden', 'true')
+    return element
+  }
+
   // Runs only in the browser, so the server never loads MapLibre
   $effect(() => {
     const key = PUBLIC_PROTOMAPS_KEY
     const element = container
     void drawn
+    void dotted
     const points = untrack(() => pins)
+    const spots = untrack(() => places)
     const strings = untrack(() => threads)
-    if (!key || !element || !points.length)
+    if (!key || !element || (!points.length && !spots.length))
       return
 
     const lang = labelLocale ?? i18n.locale
@@ -275,8 +314,10 @@
     let overlay: ThreadOverlay | undefined
     let unwatch: (() => void) | undefined
     let unhook: (() => void) | undefined
+    let undot: (() => void) | undefined
     const mounted: ReturnType<typeof mount>[] = []
     const placed: MapLibreMarker[] = []
+    const dots: MapLibreMarker[] = []
     let cancelled = false
 
     void (async () => {
@@ -310,7 +351,7 @@
 
         if (single) {
           held.map.jumpTo({
-            center: [points[0].lng, points[0].lat],
+            center: [cover[0].lng, cover[0].lat],
             zoom: 9,
           })
         }
@@ -332,7 +373,7 @@
           attributionControl: { compact: true },
           ...(single
             ? {
-                center: [points[0].lng, points[0].lat],
+                center: [cover[0].lng, cover[0].lat],
                 zoom: 9,
               }
             : {
@@ -448,6 +489,58 @@
 
         return marker
       })
+
+      // A merged dot opens out when the map can still zoom in on it, and leads to its latest trip once it can't
+      const pickCluster = (cluster: Cluster<Place>) => {
+        const first = cluster.members[0]
+        const camera = cluster.members.length > 1
+          ? instance.cameraForBounds(boundsFor(cluster.members)!, {
+              padding: fitPadding(0, 0),
+              maxZoom: 14,
+            })
+          : undefined
+        if (camera?.zoom !== undefined && camera.zoom > instance.getZoom() + 0.5) {
+          instance.easeTo({ ...camera, animate: !reducedMotion() })
+          return
+        }
+
+        onselect?.(first.target)
+      }
+
+      // The dots merge by how close they are on screen, so they're laid again at every new zoom. They go in under the
+      // pins, which stand over them where they share a place
+      const layDots = () => {
+        for (const marker of dots)
+          marker.remove()
+        dots.length = 0
+
+        const clusters = clusterPlaces(spots, place => instance.project([place.lng, place.lat]))
+        const shifts = spread(clusters)
+        for (const [index, cluster] of clusters.entries()) {
+          const element = dotElement(cluster)
+          if (onselect) {
+            element.classList.add('clickable')
+            element.addEventListener('click', () => pickCluster(cluster))
+          }
+
+          const at = cluster.members.length === 1
+            ? cluster.members[0]
+            : instance.unproject([cluster.x, cluster.y])
+          dots.push(new maplibre.Marker({
+            element,
+            offset: [shifts[index].x, shifts[index].y],
+          })
+            .setLngLat([at.lng, at.lat])
+            .addTo(instance))
+          elements[0]?.before(element)
+        }
+      }
+
+      if (spots.length) {
+        layDots()
+        instance.on('zoomend', layDots)
+        undot = () => instance.off('zoomend', layDots)
+      }
 
       stage = {
         // Close enough to see the streets around it, and no further out than the map already is
@@ -677,8 +770,12 @@
       stage = undefined
       unwatch?.()
       unhook?.()
+      undot?.()
       overlay?.destroy()
-      for (const marker of placed)
+      for (const marker of [
+        ...placed,
+        ...dots,
+      ])
         marker.remove()
       for (const component of mounted)
         void unmount(component)
@@ -797,12 +894,30 @@
     left: PADDING.left + reserveLeft,
   })
   // Like the live map, the sketch frames the trip in focus and lets the rest fall where they may, off the paper if need be
-  const inFrame = $derived(inFocus(focus).length
-    ? inFocus(focus)
+  const everything = $derived(places.length
+    ? [
+        ...pins,
+        ...places,
+      ]
     : pins)
+  const inFrame = $derived(focus !== null && inFocus(focus).length
+    ? inFocus(focus)
+    : everything)
   const project = $derived(sketchProjection(inFrame, box.width, box.height, padding))
   const anchors = $derived(pins.map(pin => project(pin)))
   const heads = $derived(pins.map((pin, index) => headRect(pin.kind, anchors[index], pin.tilt)))
+
+  // The sketch never zooms, so its dots merge once for the paper as it is
+  const sketchDots = $derived.by(() => {
+    const clusters = clusterPlaces(places, place => project(place))
+    const shifts = spread(clusters)
+    return clusters.map((cluster, index) => ({
+      key: `${cluster.group}-${places.indexOf(cluster.members[0])}`,
+      cluster,
+      look: dotLook(cluster),
+      anchor: { x: cluster.x + shifts[index].x, y: cluster.y + shifts[index].y },
+    }))
+  })
 
   const RANKS: Record<PinKind, number> = {
     main: 0,
@@ -831,12 +946,23 @@
       width: 44,
       height: 44,
     }
+    const dotRects = sketchDots.map(({ anchor, look }) => ({
+      x: anchor.x - look.size / 2,
+      y: anchor.y - look.size / 2,
+      width: look.size,
+      height: look.size,
+    }))
     const rects = placeLabels(order.map(({ pin, index }) => ({
       anchor: anchors[index],
       head: heads[index],
       width: labelWidths[index] || pin.label.length * 10 + 12,
       height: labelHeights[index] || 26,
-    })), box, [...heads, compass, panel])
+    })), box, [
+      ...heads,
+      ...dotRects,
+      compass,
+      panel,
+    ])
     order.forEach(({ index }, at) => placed[index] = rects[at])
     return placed
   })
@@ -904,6 +1030,14 @@
     <div class="paper" bind:this={sketch} bind:clientWidth={width} bind:clientHeight={height}>
       <!-- The itinerary below the map carries the same stops for assistive tech -->
       <ul class="board" aria-hidden="true">
+        {#each sketchDots as dot (dot.key)}
+          {@const spot = at(dot.anchor)}
+          <li>
+            <span class="spot" class:clickable={Boolean(onselect)} style:left={spot.left} style:top={spot.top} title={dot.look.title} {@attach clickable(dot.cluster.members[0].target)}>
+              <span class="place-dot centred" class:hollow={dot.look.hollow} style:--dot={dot.look.color} style:--size="{dot.look.size}px">{dot.look.text}</span>
+            </span>
+          </li>
+        {/each}
         {#each pins as pin, index (pin.key)}
           {@const spot = at(anchors[index])}
           {@const label = labels[index]}
@@ -1025,6 +1159,45 @@
   }
 
   // The ends and bends of the leg I'm dragging about: paper discs ringed in the trip's ink, the ends the bigger
+  // A place someone has been: a disc in their colour, ringed in paper so dots that touch stay apart
+  .map :global(.place-dot) {
+    display: grid;
+    place-items: center;
+    width: var(--size);
+    height: var(--size);
+    box-sizing: border-box;
+    border: 2px solid var(--paper);
+    border-radius: 50%;
+    background: var(--dot);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+    color: var(--paper);
+    font-family: var(--font-type);
+    font-size: 0.7rem;
+    line-height: 1;
+  }
+
+  .map :global(.place-dot.hollow) {
+    border: 3px solid var(--dot);
+    background: var(--paper);
+    color: var(--dot);
+  }
+
+  // On the sketch the spot is the point itself, and the dot sits centred on it
+  .place-dot.centred {
+    translate: -50% -50%;
+  }
+
+  .map :global(.place-dot.clickable),
+  .clickable .place-dot {
+    cursor: pointer;
+    transition: scale 120ms ease-out;
+  }
+
+  .map :global(.place-dot.clickable:hover),
+  .clickable:hover .place-dot {
+    scale: 1.15;
+  }
+
   .map :global(.leg-handle) {
     width: 0.85rem;
     height: 0.85rem;
