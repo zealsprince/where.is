@@ -2,13 +2,16 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import { formatBytes } from '#lib/bytes.ts'
-  import Meter from '#lib/components/Meter.svelte'
+  import HandleTag from '#lib/components/HandleTag.svelte'
+  import Person from '#lib/components/Person.svelte'
   import Pigeonholes from '#lib/components/Pigeonholes.svelte'
+  import Room from '#lib/components/Room.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
+  import Tally from '#lib/components/Tally.svelte'
   import ViewAs from '#lib/components/ViewAs.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
-const { data }: PageProps = $props()
+  const { data }: PageProps = $props()
   const i18n = useI18n()
   const { t } = i18n
 
@@ -20,8 +23,9 @@ const { data }: PageProps = $props()
       href: resolve('/admin/site/travellers'),
       label: t('admin.travellers.title'),
       figure: active,
+      count: data.asking || undefined,
       line: data.asking
-        ? t('admin.home.spacesAsked', { count: data.asking })
+        ? t('admin.home.spacesAsked')
         : t('admin.home.travellers'),
       urgent: data.asking > 0,
     },
@@ -31,8 +35,9 @@ const { data }: PageProps = $props()
             href: resolve('/admin/site/outbox'),
             label: t('admin.notifications.title'),
             figure: data.outbox.waiting,
+            count: data.outbox.gaveUp || undefined,
             line: data.outbox.gaveUp
-              ? t('admin.home.gaveUp', { count: data.outbox.gaveUp })
+              ? t('admin.home.gaveUp')
               : data.outbox.waiting
                 ? t('admin.home.queued')
                 : t('admin.home.outboxEmpty'),
@@ -44,16 +49,23 @@ const { data }: PageProps = $props()
     {
       href: resolve('/admin/site/travellers#signed-up'),
       label: t('admin.site.settings.signUps'),
-      figure: data.signUps.open
-        ? t('admin.site.signUpsOpen')
-        : t('admin.site.signUpsClosed'),
-      line: t('admin.site.signedUp', { count: data.signUps.accounts }),
+      figure: data.signUps.accounts,
+      line: t('admin.site.signedUp'),
+      mark: data.signUps.open
+        ? {
+            text: t('admin.site.signUpsOpen'),
+            tone: 'ink' as const,
+          }
+        : {
+            text: t('admin.site.signUpsClosed'),
+            tone: 'sepia' as const,
+          },
     },
     {
       href: resolve('/admin/site/settings'),
       label: t('admin.site.photos'),
       figure: formatBytes(stored, i18n.locale),
-      line: t('admin.site.across', { count: data.spaces.length }),
+      line: t('admin.site.across'),
     },
   ])
 </script>
@@ -80,33 +92,29 @@ const { data }: PageProps = $props()
     <ul class="ledger cards">
       {#each data.spaces as space (space.id)}
         <li class:closed={space.state === 'closed'}>
-          <p class="who">
-            {#if space.state === 'closed'}
-              <strong>{space.address}</strong>
-            {:else}
-              <a href={resolve('/[[space=space]]', { space: space.address ?? undefined })}><strong>{space.address ?? '/'}</strong></a>
-            {/if}
+          <div class="card-body">
+            <div class="card-head">
+              {#if space.state === 'closed'}
+                <HandleTag handle={space.address ?? ''} struck />
+              {:else}
+                <HandleTag handle={space.address ?? '/'} href={resolve('/[[space=space]]', { space: space.address ?? undefined })} />
+              {/if}
+              {#if space.state === 'site'}
+                <Stamp size="small" tone="ink" tilt={4}>{t('admin.site.yours')}</Stamp>
+              {:else if space.state === 'closed'}
+                <Stamp size="small" tone="sepia" tilt={-4}>{t('admin.travellers.closed')}</Stamp>
+              {/if}
+            </div>
             {#if space.name}
-              <span class="muted">{space.name}</span>
+              <Person name={space.name} />
             {/if}
-          </p>
-          {#if space.state === 'site'}
-            <Stamp size="small" tone="ink" tilt={4} class="mark">{t('admin.site.yours')}</Stamp>
-          {:else if space.state === 'closed'}
-            <Stamp size="small" tone="sepia" tilt={-4} class="mark">{t('admin.travellers.closed')}</Stamp>
-          {/if}
-          <p class="muted">{t('admin.site.trips', { count: space.trips })}</p>
-          <p class="muted">{space.storage.limit === null
-            ? t('admin.travellers.storageUnlimited', {
-                used: formatBytes(space.storage.used, i18n.locale),
-              })
-            : t('admin.travellers.storage', {
-                used: formatBytes(space.storage.used, i18n.locale),
-                limit: formatBytes(space.storage.limit, i18n.locale),
-              })}</p>
-          {#if space.storage.limit}
-            <Meter value={space.storage.used / space.storage.limit} />
-          {/if}
+            <div class="card-figures">
+              <Tally glyph="route" figure={space.trips} caption={t('admin.site.trips')} stacked />
+              <div class="grow">
+                <Room used={space.storage.used} limit={space.storage.limit} stacked />
+              </div>
+            </div>
+          </div>
         </li>
       {/each}
     </ul>
@@ -131,26 +139,8 @@ const { data }: PageProps = $props()
   }
 
   .cards {
-    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-
-    li {
-      position: relative;
-    }
-
-    p {
-      margin: 0 0 0.35rem;
-    }
-
-    :global(.mark) {
-      position: absolute;
-      top: 0.6rem;
-      right: 0.8rem;
-    }
-  }
-
-  .who {
-    display: grid;
-    padding-right: 5rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+    align-items: start;
   }
 
   .closed {

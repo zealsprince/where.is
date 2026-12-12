@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import Flag from '#lib/components/Flag.svelte'
+  import Postdate from '#lib/components/Postdate.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
@@ -74,13 +75,17 @@
         {#each data.homes as home (home.id)}
           {@const scope = `home-${home.id}`}
           <li style:--tools={2}>
-            <strong>{home.name}</strong>{#if home.country}, {home.country}<Flag country={home.country} />{/if}
-            {#if home.id === data.currentId}
-              <Stamp size="small" tone="ink" tilt={-2}>{t('admin.homes.current')}</Stamp>
-            {/if}
-            <br /><time datetime={home.since}>{t('admin.homes.sinceDate', {
-              date: formatDate(home.since),
-            })}</time>
+            <div class="card-body">
+              <div class="card-head">
+                <span><strong>{home.name}</strong>{#if home.country}, {home.country}<Flag country={home.country} />{/if}</span>
+                {#if home.id === data.currentId}
+                  <Stamp size="small" tone="ink" tilt={-2}>{t('admin.homes.current')}</Stamp>
+                {/if}
+              </div>
+              <p><Postdate text={t('admin.homes.sinceDate', {
+                date: formatDate(home.since),
+              })} datetime={home.since} /></p>
+            </div>
             {@render status(scope)}
             <form method="POST" action="?/delete" class="card-tool" onsubmit={event => confirmed(event, t('admin.homes.confirmDelete', { name: home.name }))}>
               <input type="hidden" name="id" value={home.id} />

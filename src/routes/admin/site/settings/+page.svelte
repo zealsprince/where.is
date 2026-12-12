@@ -2,12 +2,27 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import { formatBytes } from '#lib/bytes.ts'
+  import Pigeonholes from '#lib/components/Pigeonholes.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { spaceParam } from '#lib/spaces.ts'
 
   const { data, form }: PageProps = $props()
   const i18n = useI18n()
   const { t } = i18n
+
+  // What the site runs with, as plates that say what's set and link nowhere
+  const inForce = $derived([
+    {
+      label: t('admin.site.settings.spaces'),
+      figure: t(`admin.site.settings.modeNames.${data.mode}`),
+      line: t(`admin.travellers.modes.${data.mode}`),
+    },
+    {
+      label: t('admin.site.settings.room'),
+      figure: formatBytes(data.storageLimit, i18n.locale),
+      line: t('admin.site.settings.roomLine'),
+    },
+  ])
 </script>
 
 <svelte:head>
@@ -66,13 +81,8 @@
 
   <section>
     <h2>{t('admin.site.settings.inForce')}</h2>
-    <dl class="ledger-lines">
-      <dt>{t('admin.site.settings.spaces')}</dt>
-      <dd>{t(`admin.travellers.modes.${data.mode}`)}</dd>
-      <dt>{t('admin.site.settings.room')}</dt>
-      <dd>{formatBytes(data.storageLimit, i18n.locale)}</dd>
-    </dl>
-    <p class="muted">{t('admin.site.settings.fromEnv')}</p>
+    <Pigeonholes holes={inForce} />
+    <p class="muted from-env">{t('admin.site.settings.fromEnv')}</p>
   </section>
 </main>
 
@@ -81,24 +91,7 @@
     margin-bottom: 2.5rem;
   }
 
-  // Two columns ruled like a ledger: what it is, and what it's set to
-  .ledger-lines {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 0;
-    margin: 0 0 0.75rem;
-
-    dt,
-    dd {
-      margin: 0;
-      padding: 0.45rem 0;
-      border-bottom: 1px dashed var(--line);
-    }
-
-    dt {
-      padding-right: 1.5rem;
-      color: var(--sepia);
-      font-family: var(--font-type);
-    }
+  .from-env {
+    margin-top: 1rem;
   }
 </style>

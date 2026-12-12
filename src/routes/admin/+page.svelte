@@ -1,14 +1,13 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
-  import { formatBytes } from '#lib/bytes.ts'
   import Pigeonholes from '#lib/components/Pigeonholes.svelte'
+  import Room from '#lib/components/Room.svelte'
   import ViewAs from '#lib/components/ViewAs.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data }: PageProps = $props()
-  const i18n = useI18n()
-  const { t } = i18n
+  const { t } = useI18n()
 
   const holes = $derived([
     {
@@ -25,9 +24,10 @@
       href: resolve('/admin/someday'),
       label: t('admin.someday.title'),
       figure: data.someday.total,
+      count: data.pendingSuggestions || data.someday.planned,
       line: data.pendingSuggestions
-        ? t('admin.home.suggested', { count: data.pendingSuggestions })
-        : t('admin.home.planned', { count: data.someday.planned }),
+        ? t('admin.home.suggested')
+        : t('admin.home.planned'),
       urgent: data.pendingSuggestions > 0,
     },
     {
@@ -57,8 +57,9 @@
             href: resolve('/admin/site/outbox'),
             label: t('admin.notifications.title'),
             figure: data.notifications.waiting,
+            count: data.notifications.gaveUp || undefined,
             line: data.notifications.gaveUp
-              ? t('admin.home.gaveUp', { count: data.notifications.gaveUp })
+              ? t('admin.home.gaveUp')
               : data.notifications.waiting
                 ? t('admin.home.queued')
                 : t('admin.home.outboxEmpty'),
@@ -93,10 +94,9 @@
   </header>
 
   {#if data.storage}
-    <p class="muted room">{t('admin.storage.used', {
-      used: formatBytes(data.storage.used, i18n.locale),
-      limit: formatBytes(data.storage.limit, i18n.locale),
-    })}</p>
+    <div class="room">
+      <Room used={data.storage.used} limit={data.storage.limit} />
+    </div>
   {/if}
 
   <!-- With spaces on, looking as someone else is the site's and sits in its half -->
@@ -152,8 +152,8 @@
   }
 
   .room {
-    margin: -0.75rem 0 1.5rem;
-    font-family: var(--font-type);
+    max-width: 24rem;
+    margin: -0.5rem 0 1.5rem;
   }
 
   .export {

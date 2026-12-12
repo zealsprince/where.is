@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import HandleTag from '#lib/components/HandleTag.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { spaceParam } from '#lib/spaces.ts'
 
@@ -22,9 +23,9 @@
   <h1>{t('space.title')}</h1>
 
   {#if data.traveller && data.handle}
-    <p>{t('space.yours')} <a href={resolve('/[[space=space]]', {
+    <p class="yours">{t('space.yours')} <HandleTag handle="/{spaceParam(data.handle)}" href={resolve('/[[space=space]]', {
       space: spaceParam(data.handle),
-    })}>/{spaceParam(data.handle)}</a></p>
+    })} /></p>
   {:else if data.waiting && data.handle}
     <p>{t('space.waiting', {
       handle: spaceParam(data.handle),
@@ -74,6 +75,13 @@
 </main>
 
 <style lang="scss">
+  .yours {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+    align-items: center;
+  }
+
   .hint {
     margin: 0;
     color: var(--ink-soft);

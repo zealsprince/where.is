@@ -1,14 +1,13 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
-  import { formatBytes } from '#lib/bytes.ts'
-  import Meter from '#lib/components/Meter.svelte'
+  import HandleTag from '#lib/components/HandleTag.svelte'
+  import Room from '#lib/components/Room.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { VISIBILITIES } from '#lib/visibility.ts'
 
   const { data, form }: PageProps = $props()
-  const i18n = useI18n()
-  const { t } = i18n
+  const { t } = useI18n()
 
   const home = $derived(resolve('/[[space=space]]', { space: data.address ?? undefined }))
 
@@ -39,11 +38,14 @@
 
   <section>
     <h2>{t('admin.space.address')}</h2>
-    <p><a href={home}>{data.address
-      ? `/${data.address}`
-      : t('admin.space.atRoot')}</a></p>
+    <p class="address">
+      <HandleTag handle="/{data.address ?? ''}" href={home} />
+    </p>
+    {#if !data.address}
+      <p class="card-note">{t('admin.space.atRoot')}</p>
+    {/if}
     {#if data.site}
-      <p class="muted">{t('admin.space.siteAddress')} <a href={resolve('/admin/site/settings')}>{t('admin.site.settings.title')}</a></p>
+      <p class="card-note">{t('admin.space.siteAddress')} <a href={resolve('/admin/site/settings')}>{t('admin.site.settings.title')}</a></p>
     {/if}
   </section>
 
@@ -63,17 +65,7 @@
 
   <section>
     <h2>{t('admin.space.photos')}</h2>
-    <p class="figure">{data.room.limit === null
-      ? t('admin.space.usedUnlimited', {
-          used: formatBytes(data.room.used, i18n.locale),
-        })
-      : t('admin.storage.used', {
-          used: formatBytes(data.room.used, i18n.locale),
-          limit: formatBytes(data.room.limit, i18n.locale),
-        })}</p>
-    {#if data.room.limit}
-      <Meter value={data.room.used / data.room.limit} />
-    {/if}
+    <Room used={data.room.used} limit={data.room.limit} large />
   </section>
 
   {#if data.traveller && data.handle}
@@ -119,8 +111,9 @@
     margin-bottom: 2rem;
   }
 
-  .figure {
-    font-family: var(--font-type);
+  .address {
+    margin: 0 0 0.75rem;
+    font-size: 1.15rem;
   }
 
   .delete {

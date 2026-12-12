@@ -1,23 +1,11 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import Postdate from '#lib/components/Postdate.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate } = useI18n()
-
-  function status(key: PageProps['data']['keys'][number]) {
-    if (key.revokedAt) {
-      return t('admin.keys.revoked', {
-        date: formatDate(key.revokedAt),
-      })
-    }
-    return key.lastUsedAt
-      ? t('admin.keys.lastUsed', {
-          date: formatDate(key.lastUsedAt),
-        })
-      : t('admin.keys.neverUsed')
-  }
 
   function confirmed(event: SubmitEvent, question: string) {
     // eslint-disable-next-line no-alert -- a native prompt is enough to guard it
@@ -53,10 +41,26 @@
   {#if data.keys.length}
     <ul class="ledger">
       {#each data.keys as key (key.id)}
-        <li>
-          <strong>{key.name}</strong>, {t('admin.keys.created', {
-            date: formatDate(key.createdAt),
-          })}. {status(key)}
+        <li class:revoked={Boolean(key.revokedAt)}>
+          <div class="card-body">
+            <span class="name"><ToolGlyph tool="key" /><strong>{key.name}</strong></span>
+            <p class="dates">
+              <Postdate text={t('admin.keys.created', {
+                date: formatDate(key.createdAt),
+              })} datetime={key.createdAt} />
+              {#if key.revokedAt}
+                <Postdate tone="stamp" text={t('admin.keys.revoked', {
+                  date: formatDate(key.revokedAt),
+                })} datetime={key.revokedAt} />
+              {:else if key.lastUsedAt}
+                <Postdate tone="ink" text={t('admin.keys.lastUsed', {
+                  date: formatDate(key.lastUsedAt),
+                })} datetime={key.lastUsedAt} />
+              {:else}
+                <Postdate text={t('admin.keys.neverUsed')} />
+              {/if}
+            </p>
+          </div>
           {#if !key.revokedAt}
             <form method="POST" action="?/revoke" class="card-tool" onsubmit={event => confirmed(event, t('admin.keys.confirmRevoke', { name: key.name }))}>
               <input type="hidden" name="id" value={key.id} />
@@ -72,3 +76,27 @@
     <p>{t('admin.keys.empty')}</p>
   {/if}
 </main>
+
+<style lang="scss">
+  .name {
+    display: inline-flex;
+    gap: 0.5rem;
+    align-items: center;
+    overflow-wrap: anywhere;
+
+    :global(.tool-glyph) {
+      flex: none;
+      color: var(--sepia);
+    }
+  }
+
+  .dates {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+  }
+
+  .revoked .card-body {
+    opacity: 0.75;
+  }
+</style>

@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import Person from '#lib/components/Person.svelte'
+  import Postdate from '#lib/components/Postdate.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data, form }: PageProps = $props()
@@ -39,24 +41,26 @@
     <ul class="ledger knocks">
       {#each data.pending as request (request.id)}
         <li>
-          <p class="who">
-            <strong>{request.email}</strong>
-            <time class="muted" datetime={request.createdAt}>{t('admin.requests.asked', {
-              when: formatRelative(request.createdAt, data.now),
-            })}</time>
-          </p>
-          {#if request.message}
-            <blockquote>{request.message}</blockquote>
-          {/if}
-          <div class="answer">
-            <form method="POST" action="?/approve">
-              <input type="hidden" name="id" value={request.id} />
-              <button type="submit" class="yes">{t('admin.requests.approve')}</button>
-            </form>
-            <form method="POST" action="?/deny">
-              <input type="hidden" name="id" value={request.id} />
-              <button type="submit">{t('admin.requests.deny')}</button>
-            </form>
+          <div class="card-body">
+            <div class="card-head">
+              <Person email={request.email} />
+              <Postdate tone="ink" text={t('admin.requests.asked', {
+                when: formatRelative(request.createdAt, data.now),
+              })} datetime={request.createdAt} />
+            </div>
+            {#if request.message}
+              <blockquote>{request.message}</blockquote>
+            {/if}
+            <div class="card-actions">
+              <form method="POST" action="?/approve">
+                <input type="hidden" name="id" value={request.id} />
+                <button type="submit" class="yes">{t('admin.requests.approve')}</button>
+              </form>
+              <form method="POST" action="?/deny">
+                <input type="hidden" name="id" value={request.id} />
+                <button type="submit">{t('admin.requests.deny')}</button>
+              </form>
+            </div>
           </div>
         </li>
       {/each}
@@ -67,18 +71,18 @@
 
   {#each answered as group (group.key)}
     <details>
-      <summary>{t('admin.requests.count', { status: group.title, count: group.requests.length })}</summary>
+      <summary>{group.title} <span class="count-chip">{group.requests.length}</span></summary>
       <ul class="past plain-list">
         {#each group.requests as request (request.id)}
           <li>
             <span class="what">
               <strong>{request.email}</strong>
-              <span class="muted">{formatDate(request.decidedAt ?? request.createdAt)}</span>
+              <Postdate text={formatDate(request.decidedAt ?? request.createdAt)} datetime={request.decidedAt ?? request.createdAt} />
               {#if request.message}
                 <span class="said">{request.message}</span>
               {/if}
             </span>
-            <span class="answer">
+            <span class="card-actions">
               <!-- A no can still turn into a yes -->
               {#if request.status === 'denied'}
                 <form method="POST" action="?/approve">
@@ -104,67 +108,16 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
     align-items: start;
     margin-bottom: 2rem;
-
-    p {
-      margin: 0;
-    }
-  }
-
-  .who {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.15rem 0.75rem;
-    align-items: baseline;
-    justify-content: space-between;
-
-    strong {
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-
-    time {
-      font-size: 0.9rem;
-    }
   }
 
   // Their own words, set apart from mine
   blockquote {
-    margin: 0.6rem 0 0;
+    margin: 0;
     padding: 0.1rem 0 0.1rem 0.8rem;
     border-left: 2px dashed var(--line);
     color: var(--ink-soft);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-  }
-
-  .answer {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-
-    form {
-      margin: 0;
-    }
-
-    button {
-      padding: 0.3rem 0.75rem;
-      font-size: 0.85rem;
-    }
-  }
-
-  .knocks .answer {
-    margin-top: 0.8rem;
-  }
-
-  // The answer I'm most likely to give is the one that's inked in
-  .yes {
-    background: var(--ink);
-    color: var(--paper-light);
-
-    &:hover:not(:disabled) {
-      border-color: var(--stamp);
-      background: var(--stamp);
-    }
   }
 
   details {
@@ -193,7 +146,8 @@
     display: flex;
     flex: 1;
     flex-wrap: wrap;
-    gap: 0.1rem 0.75rem;
+    gap: 0.3rem 0.75rem;
+    align-items: center;
     min-width: 12rem;
 
     strong {

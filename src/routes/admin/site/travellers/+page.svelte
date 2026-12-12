@@ -2,6 +2,11 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import { exactBytes, formatBytes } from '#lib/bytes.ts'
+  import HandleTag from '#lib/components/HandleTag.svelte'
+  import Person from '#lib/components/Person.svelte'
+  import Postdate from '#lib/components/Postdate.svelte'
+  import Room from '#lib/components/Room.svelte'
+  import Stamp from '#lib/components/Stamp.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { spaceParam } from '#lib/spaces.ts'
@@ -47,18 +52,6 @@
       email: form.removed,
     })}</p>
   {/if}
-
-  <!-- How full a space is, under its name -->
-  {#snippet usage(row: { storage: { used: number, limit: number | null } })}
-    <p class="muted">{row.storage.limit === null
-      ? t('admin.travellers.storageUnlimited', {
-          used: formatBytes(row.storage.used, i18n.locale),
-        })
-      : t('admin.travellers.storage', {
-          used: formatBytes(row.storage.used, i18n.locale),
-          limit: formatBytes(row.storage.limit, i18n.locale),
-        })}</p>
-  {/snippet}
 
   <!-- A card's two tools, one open at a time. Deleting can't be undone, so it sits folded away behind its own glyph and
        wants the handle typed back -->
@@ -106,17 +99,23 @@
       <ul class="ledger cards">
         {#each data.asking as row (row.id)}
           <li>
-            <p><strong>{row.handle && spaceParam(row.handle)}</strong></p>
-            <p class="muted">{who(row)}</p>
-            <div class="answer">
-              <form method="POST" action="?/approve">
-                <input type="hidden" name="id" value={row.id} />
-                <button type="submit" class="yes">{t('admin.travellers.approve')}</button>
-              </form>
-              <form method="POST" action="?/deny">
-                <input type="hidden" name="id" value={row.id} />
-                <button type="submit">{t('admin.travellers.deny')}</button>
-              </form>
+            <div class="card-body">
+              {#if row.handle}
+                <div class="card-head">
+                  <HandleTag handle={spaceParam(row.handle)} />
+                </div>
+              {/if}
+              <Person name={row.name} email={row.email} />
+              <div class="card-actions">
+                <form method="POST" action="?/approve">
+                  <input type="hidden" name="id" value={row.id} />
+                  <button type="submit" class="yes">{t('admin.travellers.approve')}</button>
+                </form>
+                <form method="POST" action="?/deny">
+                  <input type="hidden" name="id" value={row.id} />
+                  <button type="submit">{t('admin.travellers.deny')}</button>
+                </form>
+              </div>
             </div>
           </li>
         {/each}
@@ -132,14 +131,22 @@
       {#each data.active as row (row.id)}
         {@const handle = spaceParam(row.handle ?? '')}
         <li style:--tools={2}>
-          <p><a href={resolve('/[[space=space]]', { space: handle })}><strong>{handle}</strong></a></p>
-          <p class="muted">{who(row)}</p>
-          {@render usage(row)}
-          <div class="answer">
-            <form method="POST" action="?/close">
-              <input type="hidden" name="id" value={row.id} />
-              <button type="submit" onclick={confirmClose(handle)}>{t('admin.travellers.close')}</button>
-            </form>
+          <div class="card-body">
+            <div class="card-head">
+              <HandleTag {handle} href={resolve('/[[space=space]]', { space: handle })} />
+            </div>
+            <Person name={row.name} email={row.email} />
+            <div class="card-figures">
+              <div class="grow">
+                <Room used={row.storage.used} limit={row.storage.limit} />
+              </div>
+            </div>
+            <div class="card-actions">
+              <form method="POST" action="?/close">
+                <input type="hidden" name="id" value={row.id} />
+                <button type="submit" onclick={confirmClose(handle)}>{t('admin.travellers.close')}</button>
+              </form>
+            </div>
           </div>
           {@render tools(row)}
         </li>
@@ -153,15 +160,26 @@
     <h2>{t('admin.travellers.closed')}</h2>
     <ul class="ledger cards">
       {#each data.closed as row (row.id)}
-        <li style:--tools={2}>
-          <p><strong>{row.handle && spaceParam(row.handle)}</strong></p>
-          <p class="muted">{who(row)}</p>
-          {@render usage(row)}
-          <div class="answer">
-            <form method="POST" action="?/reopen">
-              <input type="hidden" name="id" value={row.id} />
-              <button type="submit">{t('admin.travellers.reopen')}</button>
-            </form>
+        <li style:--tools={2} class="closed">
+          <div class="card-body">
+            <div class="card-head">
+              {#if row.handle}
+                <HandleTag handle={spaceParam(row.handle)} struck />
+              {/if}
+              <Stamp size="small" tone="sepia" tilt={-4}>{t('admin.travellers.closed')}</Stamp>
+            </div>
+            <Person name={row.name} email={row.email} />
+            <div class="card-figures">
+              <div class="grow">
+                <Room used={row.storage.used} limit={row.storage.limit} />
+              </div>
+            </div>
+            <div class="card-actions">
+              <form method="POST" action="?/reopen">
+                <input type="hidden" name="id" value={row.id} />
+                <button type="submit">{t('admin.travellers.reopen')}</button>
+              </form>
+            </div>
           </div>
           {@render tools(row)}
         </li>
@@ -210,18 +228,27 @@
       <ul class="ledger cards">
         {#each data.signedUp as row (row.id)}
           <li>
-            <p><strong>{who(row)}</strong></p>
-            <p class="muted">{t('admin.travellers.signedUpOn', {
-              date: i18n.formatDate(row.signedUpAt),
-            })}{#if row.handle}, {spaceParam(row.handle)}{/if}</p>
-            <div class="answer">
+            <div class="card-body">
+              <div class="card-head">
+                <Person name={row.name} email={row.email} />
+                <Postdate text={t('admin.travellers.signedUpOn', {
+                  date: i18n.formatDate(row.signedUpAt),
+                })} datetime={row.signedUpAt} />
+              </div>
+              {#if row.handle}
+                <div>
+                  <HandleTag handle={spaceParam(row.handle)} />
+                </div>
+              {/if}
               {#if row.removable}
-                <form method="POST" action="?/removeAccount">
-                  <input type="hidden" name="id" value={row.id} />
-                  <button type="submit" class="danger" onclick={confirmRemove(row.email)}>{t('admin.travellers.remove')}</button>
-                </form>
+                <div class="card-actions">
+                  <form method="POST" action="?/removeAccount">
+                    <input type="hidden" name="id" value={row.id} />
+                    <button type="submit" class="danger" onclick={confirmRemove(row.email)}>{t('admin.travellers.remove')}</button>
+                  </form>
+                </div>
               {:else}
-                <p class="muted">{t('admin.travellers.spaceFirst')}</p>
+                <p class="card-note">{t('admin.travellers.spaceFirst')}</p>
               {/if}
             </div>
           </li>
@@ -238,11 +265,6 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
     align-items: start;
     margin-bottom: 2rem;
-
-    p {
-      margin: 0;
-      overflow-wrap: anywhere;
-    }
   }
 
   // The tools sit in the corner the way a card tool does, so the text keeps clear of them the same way
@@ -250,29 +272,7 @@
     padding-right: calc(1rem + var(--tools, 1) * 2rem);
   }
 
-  .answer {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: 0.8rem;
-
-    form {
-      margin: 0;
-    }
-
-    button {
-      padding: 0.3rem 0.75rem;
-      font-size: 0.85rem;
-    }
-  }
-
-  .yes {
-    background: var(--ink);
-    color: var(--paper-light);
-
-    &:hover:not(:disabled) {
-      border-color: var(--stamp);
-      background: var(--stamp);
-    }
+  .closed .card-body {
+    opacity: 0.8;
   }
 </style>

@@ -493,6 +493,137 @@ form.inline {
   }
 }
 
+// The parts of an index card, top to bottom: what it is with its stamp, the figures, the facts, then what I can do.
+// Each is optional, and the gaps between them are the card's
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+
+  > :first-child {
+    min-width: 0;
+  }
+}
+
+.card-body {
+  display: grid;
+  gap: 0.7rem;
+
+  > * {
+    margin: 0;
+  }
+}
+
+// Counts side by side with a dashed rule above, each a figure with its caption under it
+.card-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.75rem;
+  align-items: start;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--line);
+
+  // The storage meter takes the room the counts leave
+  > .grow {
+    flex: 1 1 9rem;
+  }
+}
+
+// Two columns ruled like a ledger: what it is, and what it's set to. The left column is as wide as its longest word,
+// so a label never breaks, and the value wraps on its own side of the rule
+.ledger-lines {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  margin: 0;
+
+  dt,
+  dd {
+    margin: 0;
+    padding: 0.3rem 0;
+    border-bottom: 1px dashed var(--line);
+  }
+
+  dt {
+    padding-right: 1rem;
+    color: var(--sepia);
+    font-family: var(--font-type);
+    font-size: 0.78rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  dd {
+    font-size: 0.95rem;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+
+  > :nth-last-child(-n + 2) {
+    border-bottom: 0;
+  }
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+
+  form {
+    margin: 0;
+  }
+
+  button {
+    padding: 0.3rem 0.75rem;
+    font-size: 0.85rem;
+  }
+}
+
+// The answer I'm most likely to give is the one that's inked in
+button.yes {
+  background: var(--ink);
+  color: var(--paper-light);
+
+  &:hover:not(:disabled) {
+    border-color: var(--stamp);
+    background: var(--stamp);
+  }
+}
+
+// A sentence of mine about the card, under its facts. Balanced, so a last word never hangs on a line of its own
+.card-note {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  text-wrap: balance;
+}
+
+// A count beside the words it counts, in place of "Approved: 3". Red when it's waiting on me
+.count-chip {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 0.3rem;
+  border: 1.5px solid var(--ink);
+  border-radius: 0.7rem;
+  color: var(--ink);
+  font-family: var(--font-type);
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  line-height: 1;
+  vertical-align: 0.05em;
+
+  &.urgent {
+    border-color: var(--stamp);
+    background: var(--stamp);
+    color: var(--paper-light);
+  }
+}
+
 // Matches the numbered map pins in lists of stops
 .pin-number {
   display: inline-grid;

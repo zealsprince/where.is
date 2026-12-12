@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import Postdate from '#lib/components/Postdate.svelte'
+  import Tally from '#lib/components/Tally.svelte'
   import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { MODES } from '#lib/look.ts'
@@ -83,15 +85,19 @@
   {/if}
 
   {#if data.trips.length}
-    <ul class="ledger">
+    <ul class="ledger trips">
       {#each data.trips as trip (trip.id)}
         <li>
-          <a href={resolve('/admin/trips/[id]', {
-            id: String(trip.id),
-          })}>{trip.title}</a>,
-          {formatDateRange(trip.startDate, trip.endDate)},
-          {t('admin.trips.stopCount', { count: trip.stopCount })}
-          <VisibilityStamp visibility={trip.visibility} />
+          <div class="about">
+            <div class="card-head">
+              <a class="title" href={resolve('/admin/trips/[id]', {
+                id: String(trip.id),
+              })}>{trip.title}</a>
+              <VisibilityStamp visibility={trip.visibility} />
+            </div>
+            <Postdate text={formatDateRange(trip.startDate, trip.endDate)} />
+          </div>
+          <Tally glyph="pin" figure={trip.stopCount} caption={t('admin.trips.stops')} stacked />
         </li>
       {/each}
     </ul>
@@ -130,5 +136,25 @@
   .actions {
     display: flex;
     gap: 0.75rem;
+  }
+
+  // What the trip is and when on the left, how many stops it has standing on the right
+  .trips > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 1rem;
+    align-items: center;
+  }
+
+  .about {
+    display: grid;
+    gap: 0.4rem;
+    justify-items: start;
+  }
+
+  .title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 </style>

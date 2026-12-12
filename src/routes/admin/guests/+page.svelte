@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import Person from '#lib/components/Person.svelte'
+  import Postdate from '#lib/components/Postdate.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
@@ -30,33 +32,41 @@
         {@const scope = `guest-${guest.id}`}
         {@const who = guest.name ?? guest.email}
         <li style:--tools={2}>
-          <strong>{who}</strong>{#if guest.name}, {guest.email}{/if}
-          <br />{t('admin.guests.joined', {
-            date: formatDate(guest.createdAt),
-          })}, {guest.lastLoginAt
-            ? t('admin.guests.lastSignIn', {
-                date: formatDate(guest.lastLoginAt),
-              })
-            : t('admin.guests.neverSignedIn')}
-          {#if guest.inviteNote}
-            <br />{t('admin.guests.invitedAs', { note: guest.inviteNote })}
-          {/if}
-
-          <br />
-          {#if guest.followsEverything}
-            {t('admin.guests.followsEverything')}
-          {:else if guest.trips.length}
-            {t('admin.guests.followsTrips', {
-              trips: guest.trips.join(', '),
-            })}
-          {:else}
-            {t('admin.guests.followsNothing')}
-          {/if}
-          {#if guest.places.length}
-            <br />{t('admin.guests.waitingOn', {
-              places: guest.places.join(', '),
-            })}
-          {/if}
+          <div class="card-body">
+            <Person name={guest.name} email={guest.email} />
+            <p class="dates">
+              <Postdate text={t('admin.guests.joined', {
+                date: formatDate(guest.createdAt),
+              })} datetime={guest.createdAt} />
+              {#if guest.lastLoginAt}
+                <Postdate tone="ink" text={t('admin.guests.lastSignIn', {
+                  date: formatDate(guest.lastLoginAt),
+                })} datetime={guest.lastLoginAt} />
+              {:else}
+                <Postdate text={t('admin.guests.neverSignedIn')} />
+              {/if}
+            </p>
+            <dl class="ledger-lines">
+              <dt>{t('admin.guests.follows')}</dt>
+              <dd>
+                {#if guest.followsEverything}
+                  {t('admin.guests.followsEverything')}
+                {:else if guest.trips.length}
+                  {guest.trips.join(', ')}
+                {:else}
+                  <span class="muted">{t('admin.guests.followsNothing')}</span>
+                {/if}
+              </dd>
+              {#if guest.places.length}
+                <dt>{t('admin.guests.waitingOn')}</dt>
+                <dd>{guest.places.join(', ')}</dd>
+              {/if}
+              {#if guest.inviteNote}
+                <dt>{t('admin.guests.invitedAs')}</dt>
+                <dd>{guest.inviteNote}</dd>
+              {/if}
+            </dl>
+          </div>
 
           {#if form?.scope === scope}
             {#if form.error}
@@ -97,6 +107,12 @@
   .guests {
     display: grid;
     gap: 0.75rem;
+  }
+
+  .dates {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
   }
 
   .rename {

@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { onMount } from 'svelte'
+  import Person from '#lib/components/Person.svelte'
+  import Postdate from '#lib/components/Postdate.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
@@ -124,20 +126,24 @@
       <ul class="ledger">
         {#each open as invite (invite.id)}
           <li>
-            <p class="who">
-              <strong>{who(invite)}</strong>
-              <Stamp size="small" tone={invite.email
-                ? 'stamp'
-                : 'ink'} tilt={-2}>{invite.email
-                  ? t('admin.invites.byEmail')
-                  : t('admin.invites.byLink')}</Stamp>
-            </p>
-            {#if invite.note && invite.email}
-              <p>{invite.email}</p>
-            {/if}
-            <p class="muted">{status(invite)}, {t('admin.invites.created', {
-              date: formatDate(invite.createdAt),
-            })}</p>
+            <div class="card-body">
+              <div class="card-head">
+                <Person name={who(invite)} email={invite.note && invite.email} glyph={invite.note
+                  ? undefined
+                  : 'envelope'} />
+                <Stamp size="small" tone={invite.email
+                  ? 'stamp'
+                  : 'ink'} tilt={-2}>{invite.email
+                    ? t('admin.invites.byEmail')
+                    : t('admin.invites.byLink')}</Stamp>
+              </div>
+              <p class="dates">
+                <Postdate tone="ink" text={status(invite)} datetime={invite.expiresAt ?? undefined} />
+                <Postdate text={t('admin.invites.created', {
+                  date: formatDate(invite.createdAt),
+                })} datetime={invite.createdAt} />
+              </p>
+            </div>
             <form method="POST" action="?/revoke" class="card-tool" onsubmit={event => confirmed(event, t('admin.invites.confirmRevoke', {
               who: who(invite),
             }))}>
@@ -161,7 +167,7 @@
 
     {#if past.length}
       <details>
-        <summary>{t('admin.invites.past', { count: past.length })}</summary>
+        <summary>{t('admin.invites.past')} <span class="count-chip">{past.length}</span></summary>
         <ul class="past plain-list">
           {#each past as invite (invite.id)}
             <li>
@@ -204,17 +210,10 @@
     }
   }
 
-  .who {
+  .dates {
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem 0.75rem;
-    align-items: center;
-    justify-content: space-between;
-
-    strong {
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
   }
 
   // The ones that are done with, a line each

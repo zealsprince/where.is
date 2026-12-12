@@ -2,6 +2,8 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import Flag from '#lib/components/Flag.svelte'
+  import Person from '#lib/components/Person.svelte'
+  import Postdate from '#lib/components/Postdate.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
@@ -134,15 +136,16 @@
             {@const scope = `suggestion-${suggestion.id}`}
             {@const values = failed(scope)}
             <li>
-              <strong>{suggestion.place}</strong>
-              {#if suggestion.together}
-                <Stamp size="small" tilt={-2}>{t('admin.someday.together')}</Stamp>
-              {/if}
-              <br />
-              <span class="muted">{t('admin.someday.suggestedBy', {
-                who: suggestion.name ?? suggestion.email,
-                date: formatDate(suggestion.createdAt),
-              })}</span>
+              <div class="card-head">
+                <strong class="place">{suggestion.place}</strong>
+                {#if suggestion.together}
+                  <Stamp size="small" tilt={-2}>{t('admin.someday.together')}</Stamp>
+                {/if}
+              </div>
+              <div class="card-head by">
+                <Person name={suggestion.name} email={suggestion.email} />
+                <Postdate text={formatDate(suggestion.createdAt)} datetime={suggestion.createdAt} />
+              </div>
               {@render status(scope)}
 
               <!-- What they typed is a start. The place it becomes is mine to name -->
@@ -216,16 +219,17 @@
             {#if narrower(destination.visibility, data.ceiling) !== destination.visibility}
               <p class="held">{t('admin.someday.heldBack', {
                 own: t(`admin.trips.visibility.${destination.visibility}`),
-              })} <a href={resolve('/admin/space')}>{t('admin.space.title')}</a></p>
+              })} <a href={resolve('/admin/space')}>{t('admin.someday.heldBackBy')}</a></p>
             {/if}
-            <p class="plan-state">
+            <p class="plan-state" class:planned={destination.tripId !== null}>
+              <ToolGlyph tool="plan" />
               {#if destination.tripId !== null}
-                {t('admin.someday.planned')}
-                <a href={resolve('/admin/trips/[id]', {
-                  id: String(destination.tripId),
-                })}>{destination.tripTitle}</a>
+                <span>{t('admin.someday.planned')}
+                  <a href={resolve('/admin/trips/[id]', {
+                    id: String(destination.tripId),
+                  })}>{destination.tripTitle}</a></span>
               {:else}
-                {t('admin.someday.notPlanned')}
+                <span>{t('admin.someday.notPlanned')}</span>
               {/if}
             </p>
             {#if destination.note}
@@ -317,10 +321,39 @@
     align-items: center;
   }
 
-  .plan-state,
+  .head {
+    margin-bottom: 0.35rem;
+  }
+
+  // Why the stamp says less than the place was set to, in the margin under it
   .held {
-    color: var(--ink-soft);
-    font-size: 0.9rem;
+    margin-bottom: 0.3rem;
+    color: var(--sepia);
+    font-size: 0.85rem;
+    font-style: italic;
+    text-wrap: balance;
+  }
+
+  .plan-state {
+    display: flex;
+    gap: 0.45rem;
+    align-items: baseline;
+    color: var(--sepia);
+    font-family: var(--font-type);
+    font-size: 0.85rem;
+
+    :global(.tool-glyph) {
+      flex: none;
+      align-self: center;
+    }
+
+    span {
+      text-wrap: balance;
+    }
+
+    &.planned {
+      color: var(--ink);
+    }
   }
 
   .destinations .note {
@@ -331,6 +364,14 @@
 
   .suggested {
     margin-bottom: 1rem;
+
+    .place {
+      font-size: 1.1rem;
+    }
+
+    .by {
+      margin-top: 0.6rem;
+    }
 
     .ledger {
       grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));

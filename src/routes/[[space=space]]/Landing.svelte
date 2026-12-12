@@ -6,8 +6,10 @@
   import { asset, resolve } from '$app/paths'
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
+  import Person from '#lib/components/Person.svelte'
   import Prints from '#lib/components/Prints.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
+  import Tally from '#lib/components/Tally.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
@@ -184,11 +186,12 @@
           {#each landing.travellers as person (person.id)}
             {@const where = person.whereabouts}
             <li>
-              <a class="name" href={resolve('/[[space=space]]', { space: person.space })}>{person.name}</a>
-              {#if person.handle && person.name !== `@${person.handle}`}
-                <span class="handle muted">@{person.handle}</span>
-              {/if}
-              <span class="count muted">{t('landing.travellers.trips', { count: person.trips })}</span>
+              <a class="name" href={resolve('/[[space=space]]', { space: person.space })}>
+                <Person name={person.name}>
+                  {#if person.handle && person.name !== `@${person.handle}`}@{person.handle}{/if}
+                </Person>
+              </a>
+              <Tally class="trips" glyph="route" figure={person.trips} caption={t('landing.travellers.trips')} stacked />
               {#if where?.state === 'trip'}
                 <span class="where now">
                   {#if where.place}
@@ -551,28 +554,35 @@
   .people {
     gap: 0.6rem;
 
+    // Who on the left with where they are under them, their trips standing on the right
     li {
       display: grid;
-      gap: 0.15rem;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.45rem 0.75rem;
+      align-items: center;
       padding: 0.7rem 0.9rem;
     }
   }
 
   .name {
-    font-family: var(--font-type);
-    font-size: 1.1rem;
+    min-width: 0;
+    color: inherit;
     text-decoration: none;
-  }
 
-  .handle,
-  .count {
-    font-size: 0.88rem;
+    &:hover :global(strong) {
+      color: var(--stamp);
+      text-decoration: underline;
+      text-decoration-color: var(--stamp);
+    }
   }
 
   .where {
-    display: inline-flex;
+    display: flex;
+    grid-column: 1 / -1;
     gap: 0.35rem;
     align-items: center;
+    padding-top: 0.4rem;
+    border-top: 1px dashed var(--line);
     color: var(--sepia);
     font-size: 0.92rem;
 

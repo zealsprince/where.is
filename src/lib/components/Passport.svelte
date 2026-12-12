@@ -6,6 +6,7 @@
   import Flag from '#lib/components/Flag.svelte'
   import Mark from '#lib/components/postal/Mark.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { inkColor } from '#lib/look.ts'
   import { failureText, toast } from '#lib/toast.svelte.ts'
@@ -169,8 +170,10 @@
               ? 'false'
               : undefined}>
               <Stamp variant="postage" color={inkColor(visit.ink)} tilt={tilts[index % tilts.length]}><Flag country={visit.country} variant="stamp" />{visit.country}</Stamp>
+              <!-- The route mark stands for trips here as on the admin's cards. The words are there for whoever can't see it -->
               <span class="visit">
-                <span>{t('passport.visits', { count: visit.trips })}</span>
+                <span class="visually-hidden">{t('passport.visits', { count: visit.trips })}</span>
+                <span class="count" aria-hidden="true"><ToolGlyph tool="route" />{visit.trips}</span>
                 <span>{t('passport.since', {
                   year: visit.first.slice(0, 4),
                 })}</span>
@@ -304,10 +307,11 @@
     align-items: start;
 
     // Struck across the corner of the photo, the way a border officer would
+    // Its right edge is held at the photo's, so a long role never runs into the fields beside it
     :global(.role) {
       position: absolute;
       top: 6.6rem;
-      left: 3.2rem;
+      right: calc(100% - 6.9rem);
     }
   }
 
@@ -450,12 +454,23 @@
   }
 
   .visit {
-    display: grid;
-    justify-items: center;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: center;
     font-family: var(--font-type);
     font-size: 0.68rem;
     line-height: 1.3;
     color: var(--ink-soft);
+    white-space: nowrap;
+
+    .count {
+      display: inline-flex;
+      gap: 0.2rem;
+      align-items: center;
+      color: var(--ink);
+      font-size: 0.85rem;
+    }
   }
 
   // However many trips there are, the booklet keeps its height and the stamp page scrolls
