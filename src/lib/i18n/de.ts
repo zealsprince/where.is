@@ -286,7 +286,7 @@ export const de: Messages = {
     label: 'Karte der Stationen',
     home: 'Zuhause',
     dayTrip: 'Tagesausflug',
-    places: '{name}, Orte: {count}',
+    places: '{name}, {count} Orte',
     plannedPlaces: '{name}, {count} Orte geplant',
     gestureWindows: 'Halte Strg gedrückt und scroll, um die Karte zu zoomen',
     gestureMac: 'Halte ⌘ gedrückt und scroll, um die Karte zu zoomen',

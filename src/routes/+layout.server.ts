@@ -5,10 +5,13 @@ import { canManageTravellers, canUseAdmin, isSiteOwner, sharesSite } from '#lib/
 export const load: LayoutServerLoad = ({ locals, cookies }) => {
   const { user, locale, viewingAs, theme } = locals
 
-  // The letter opens by itself for someone who hasn't read it yet. Never for me, I wrote it
+  // The letter opens by itself for someone who hasn't read it yet. Never for me, I wrote it. A browser that closed
+  // it signed out doesn't get it again after signing in. A preview is my own browser, so its cookie says nothing
+  // about the guest I'm looking as
+  const closedHere = Boolean(cookies.get(LETTER_COOKIE))
   const unread = user
-    ? !isSiteOwner(user) && !user.letterReadAt
-    : !cookies.get(LETTER_COOKIE)
+    ? !isSiteOwner(user) && !user.letterReadAt && (Boolean(viewingAs) || !closedHere)
+    : !closedHere
 
   return {
     locale,

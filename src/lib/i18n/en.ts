@@ -286,7 +286,7 @@ export const en = {
     label: 'Map of the stops',
     home: 'Home',
     dayTrip: 'Day trip',
-    places: '{name}, places: {count}',
+    places: '{name}, {count} places',
     plannedPlaces: '{name}, {count} places planned',
     gestureWindows: 'Use Ctrl + scroll to zoom the map',
     gestureMac: 'Use ⌘ + scroll to zoom the map',
