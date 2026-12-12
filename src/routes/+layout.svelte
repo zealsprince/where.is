@@ -235,6 +235,8 @@
 </dialog>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .filters {
     position: absolute;
   }
@@ -248,9 +250,9 @@
     justify-content: center;
     padding: 0.4rem 1rem;
     background: var(--stamp);
+
+    @include type.label;
     color: var(--paper-light);
-    font-family: var(--font-type);
-    font-size: 0.9rem;
 
     p {
       margin: 0;
@@ -260,7 +262,8 @@
       padding: 0.2rem 0.7rem;
       border-color: var(--paper-light);
       color: var(--paper-light);
-      font-size: 0.85rem;
+
+      @include type.control-small;
 
       &:hover:not(:disabled) {
         background: var(--paper-light);
@@ -332,10 +335,9 @@
     background: var(--paper-light);
     box-shadow: 0 1px 0 color-mix(in srgb, var(--shade) 10%, transparent);
     color: var(--ink);
-    font-family: var(--font-type);
-    font-size: 0.8rem;
-    letter-spacing: 0.03em;
-    line-height: 1;
+
+    @include type.chip;
+
     text-decoration: none;
     white-space: nowrap;
 
@@ -383,7 +385,8 @@
       padding: 0 0.5rem;
       border: 0;
       border-radius: 0;
-      font-size: 0.75rem;
+
+      @include type.chip;
 
       & + button {
         border-left: 1px solid var(--line);
@@ -469,6 +472,7 @@
     justify-self: end;
     padding: 0.25rem 0.7rem;
     background: var(--paper-light);
-    font-size: 0.8rem;
+
+    @include type.control-small;
   }
 </style>

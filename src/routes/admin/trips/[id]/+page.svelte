@@ -4,6 +4,7 @@
   import type { PageProps } from './$types'
   import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
+  import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import Choice from '#lib/components/form/Choice.svelte'
   import ModeChoice from '#lib/components/form/ModeChoice.svelte'
@@ -511,7 +512,7 @@
 
   <section id="members">
     <h2>{t('admin.trips.members.title')}</h2>
-    <p class="aside">{t('admin.trips.members.hint')}</p>
+    <p class="aside said">{t('admin.trips.members.hint')}</p>
 
     {#snippet kindChoice(selected: string)}
       <Choice name="kind" legend={t('admin.trips.members.kind')} options={MEMBER_KINDS.map(kind => ({
@@ -555,7 +556,7 @@
         {/each}
       </ul>
     {:else}
-      <p>{t('admin.trips.members.none')}</p>
+      <Empty glyph="people" text={t('admin.trips.members.none')} />
     {/if}
 
     {#if data.taggable.length}
@@ -579,7 +580,7 @@
       </form>
       {@render status('newMember')}
     {:else if data.members.length}
-      <p class="aside">{t('admin.trips.members.noGuests')}</p>
+      <p class="aside said">{t('admin.trips.members.noGuests')}</p>
     {/if}
   </section>
 
@@ -640,7 +641,9 @@
     </ol>
 
     {#if !data.stops.length}
-      <p>{t('admin.trips.noStops')}</p>
+      <Empty glyph="pin" text={t('admin.trips.noStops')}>
+        <a href={tripPage}>{t('admin.trips.addStopsThere')}</a>
+      </Empty>
     {/if}
     {#if placed.loose.length}
       <p class="aside">{t('trip.alongTheWay')}: {t('admin.trips.entryCount', { count: placed.loose.length })}</p>
@@ -718,16 +721,18 @@
         {/each}
       </ol>
     {:else}
-      <p>{t('admin.trips.noPhotos')}</p>
+      <Empty glyph="camera" text={t('admin.trips.noPhotos')} />
     {/if}
   </section>
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .back {
     margin: 0.5rem 0 1.25rem;
-    font-family: var(--font-type);
-    font-size: 0.95rem;
+
+    @include type.control;
   }
 
   // The trip at a glance, with its stamp beside it. The stamp follows the ink and shape pickers before I save
@@ -755,9 +760,8 @@
     gap: 0.2rem 0.9rem;
     align-items: center;
     margin: 0 0 0.35rem;
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.82rem;
+
+    @include type.label;
   }
 
   .slug {
@@ -786,9 +790,9 @@
     padding: 0.4rem 0.9rem;
     border: 1.5px solid var(--ink);
     border-radius: var(--radius);
-    font-family: var(--font-type);
-    font-size: 0.9rem;
-    letter-spacing: 0.04em;
+
+    @include type.control;
+
     text-decoration: none;
 
     &:hover {
@@ -817,9 +821,13 @@
 
   .aside {
     margin: 0 0 0.75rem;
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.85rem;
+
+    @include type.label;
+  }
+
+  // An aside that's a sentence and not a count reads as one
+  .aside.said {
+    @include type.hint;
   }
 
   // ── The outline ──
@@ -889,7 +897,8 @@
 
     h3 {
       margin: 0;
-      font-size: 1.15rem;
+
+      @include type.subheading;
     }
   }
 
@@ -898,8 +907,7 @@
   }
 
   .quiet {
-    color: var(--ink-soft);
-    font-style: italic;
+    @include type.hint;
   }
 
   // ── Rows ──
@@ -921,7 +929,8 @@
     flex: 1 1 14rem;
     min-width: 0;
     margin: 0;
-    font-size: 0.95rem;
+
+    @include type.body-small;
 
     :global(.mode-glyph) {
       margin-right: 0.3rem;
@@ -1000,9 +1009,9 @@
     border-radius: 4px;
     background: none;
     color: var(--ink-soft);
-    font-family: var(--font-type);
-    font-size: 0.75rem;
-    letter-spacing: 0;
+
+    @include type.chip;
+
     white-space: nowrap;
 
     // Inked like an open glyph button. A pale fill here vanished under the pointer, where the text turns to paper
@@ -1026,9 +1035,9 @@
     legend {
       margin-bottom: 0.25rem;
       padding: 0;
+
+      @include type.label;
       color: var(--ink-soft);
-      font-family: var(--font-type);
-      font-size: 0.8rem;
     }
   }
 
@@ -1049,8 +1058,8 @@
       padding: 0.2rem 0.75rem;
       border: 1.5px dashed var(--line);
       border-radius: var(--radius);
-      color: var(--ink-soft);
-      font-size: 0.88rem;
+
+      @include type.hint;
     }
 
     .dot {

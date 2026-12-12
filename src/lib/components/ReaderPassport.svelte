@@ -3,6 +3,7 @@
   import type { PageData } from '../../routes/me/$types'
   import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
+  import Empty from '#lib/components/Empty.svelte'
   import Passport from '#lib/components/Passport.svelte'
   import Postcard from '#lib/components/Postcard.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
@@ -144,7 +145,7 @@
           {/each}
         </ul>
       {:else}
-        <p>{t('follow.none')}</p>
+        <Empty glyph="postcard" text={t('follow.none')} />
       {/if}
 
       <h3>{t('passport.someday')}</h3>
@@ -161,13 +162,15 @@
           {/each}
         </ul>
       {:else}
-        <p>{t('passport.noSomeday')}</p>
+        <Empty glyph="pin" text={t('passport.noSomeday')} />
       {/if}
     </Postcard>
   {/if}
 </div>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .reader :global(.booklet) {
     margin: 1.5rem 0 2.5rem;
   }
@@ -189,9 +192,9 @@
     padding: 0;
     border: 0;
     color: var(--ink);
-    font-family: var(--font-body);
-    font-size: 1rem;
-    letter-spacing: 0;
+
+    @include type.body;
+
     text-align: left;
 
     &:hover:not(:disabled) {
@@ -236,7 +239,8 @@
 
     button {
       padding: 0.25rem 0.7rem;
-      font-size: 0.85rem;
+
+      @include type.control-small;
     }
   }
 

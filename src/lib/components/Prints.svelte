@@ -50,6 +50,8 @@
 </div>
 
 <style lang="scss">
+  @use 'styles/type';
+
   // The prints share one spot and scatter() pushes each off it, so the pile is as tall as one print and the ones
   // underneath show a corner
   .prints {
@@ -86,8 +88,8 @@
     position: absolute;
     right: 0.4rem;
     bottom: 0.15rem;
-    font-family: var(--font-type);
-    font-size: 0.75rem;
+
+    @include type.label;
     color: var(--ink-soft);
   }
 </style>

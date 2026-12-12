@@ -18,6 +18,8 @@
 </ol>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .toasts {
     position: fixed;
     bottom: 1.25rem;
@@ -42,8 +44,9 @@
     background: var(--paper-light);
     box-shadow: var(--shadow);
     color: var(--ink);
-    font-family: var(--font-type);
-    font-size: 0.9rem;
+
+    @include type.control-small;
+
     pointer-events: auto;
     animation: arrive 180ms ease-out;
   }

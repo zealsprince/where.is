@@ -1,0 +1,134 @@
+// The site's type, one mixin per role. Two faces: the typewriter for whatever is labelled, stamped or pressed, and
+// Lora for whatever is read. A component says which role its text plays and gets the family, size, tracking and,
+// where the role has one, its colour. Anything set apart on purpose (the passport, the letter, stamps, the map) keeps
+// its own type and says so where it does it
+//
+// In a component: <style lang="scss"> @use '#lib/styles/type'; ... @include type.label; </style>
+
+// ── Headings, in the typewriter ──
+
+// The one h1 on a page
+@mixin title {
+  font-family: var(--font-type);
+  font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.4rem);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+
+// A section of a page, an h2
+@mixin heading {
+  font-family: var(--font-type);
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+
+// The name on a card, a stop, a trip in a list, an h3
+@mixin subheading {
+  font-family: var(--font-type);
+  font-size: 1.15rem;
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+}
+
+// ── Reading text, in Lora ──
+
+@mixin body {
+  font-family: var(--font-body);
+  font-size: 1.0625rem;
+  font-style: normal;
+  line-height: 1.6;
+  letter-spacing: normal;
+}
+
+// The text on a card or a row of a list, a step down from the page's
+@mixin body-small {
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-style: normal;
+  line-height: 1.5;
+  letter-spacing: normal;
+}
+
+// The paragraph that opens a page or a trip
+@mixin lede {
+  font-family: var(--font-body);
+  font-size: 1.1rem;
+  font-style: normal;
+  line-height: 1.55;
+  letter-spacing: normal;
+  color: var(--ink-soft);
+}
+
+// Whatever is said beside the thing that matters: the line under a field, a sentence about a card, a remark in the
+// margin, what an empty list would hold. Smaller and softer than the text it serves, and upright like it, so it's the
+// same voice saying less
+@mixin hint {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-style: normal;
+  line-height: 1.45;
+  letter-spacing: normal;
+  color: var(--ink-soft);
+}
+
+// ── Small type ──
+
+// What a thing is called: a field's caption, a figure's caption, a byline, the facts under a title
+@mixin label {
+  font-family: var(--font-type);
+  font-size: 0.82rem;
+  font-style: normal;
+  line-height: 1.3;
+  letter-spacing: 0.03em;
+  color: var(--sepia);
+}
+
+// The same, set in capitals and spaced out like a rubber-stamped heading: a date on a postmark, a term in a ledger,
+// the word over a figure
+@mixin eyebrow {
+  font-family: var(--font-type);
+  font-size: 0.75rem;
+  font-style: normal;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sepia);
+}
+
+// Words that do something when pressed: a button, a tab, a link that opens or folds something
+@mixin control {
+  font-family: var(--font-type);
+  font-size: 0.95rem;
+  font-style: normal;
+  letter-spacing: 0.04em;
+}
+
+// The same inside a card or a tight row
+@mixin control-small {
+  font-family: var(--font-type);
+  font-size: 0.85rem;
+  font-style: normal;
+  letter-spacing: 0.03em;
+}
+
+// A small rounded tag with a word or a count in it
+@mixin chip {
+  font-family: var(--font-type);
+  font-size: 0.8rem;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: 0.03em;
+}
+
+// A number that is the point, like a count over its caption. Sized by whatever holds it
+@mixin figure($size: 1.5rem) {
+  font-family: var(--font-type);
+  font-size: $size;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: 0;
+}

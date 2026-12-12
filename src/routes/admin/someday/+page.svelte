@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import DateRange from '#lib/components/form/DateRange.svelte'
   import Either from '#lib/components/form/Either.svelte'
@@ -296,12 +297,14 @@
         {/each}
       </ul>
     {:else}
-      <p>{t('admin.someday.empty')}</p>
+      <Empty glyph="pin" text={t('admin.someday.empty')}>{t('admin.someday.emptyAdd')}</Empty>
     {/if}
   </section>
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   // ── The list ──
 
   .destinations {
@@ -334,9 +337,10 @@
   // Why the stamp says less than the place was set to, in the margin under it
   .held {
     margin-bottom: 0.3rem;
+
+    @include type.hint;
     color: var(--sepia);
-    font-size: 0.85rem;
-    font-style: italic;
+
     text-wrap: balance;
   }
 
@@ -344,9 +348,8 @@
     display: flex;
     gap: 0.45rem;
     align-items: baseline;
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.85rem;
+
+    @include type.label;
 
     :global(.tool-glyph) {
       flex: none;
@@ -364,15 +367,16 @@
 
   .destinations .note {
     margin-top: 0.2rem;
+
+    @include type.hint;
     color: var(--sepia);
-    font-style: italic;
   }
 
   .suggested {
     margin-bottom: 1rem;
 
     .place {
-      font-size: 1.1rem;
+      @include type.subheading;
     }
 
     .by {

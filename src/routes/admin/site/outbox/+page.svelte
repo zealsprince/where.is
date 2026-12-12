@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import Empty from '#lib/components/Empty.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
 
   const { data, form }: PageProps = $props()
@@ -60,11 +61,13 @@
       </table>
     </div>
   {:else}
-    <p>{t('admin.notifications.empty')}</p>
+    <Empty size="page" glyph="postcard" text={t('admin.notifications.empty')} />
   {/if}
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .table {
     margin-top: 1.5rem;
     overflow-x: auto;
@@ -73,7 +76,8 @@
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.9rem;
+
+    @include type.body-small;
   }
 
   th,
@@ -85,9 +89,8 @@
   }
 
   th {
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-weight: 400;
+    @include type.label;
+
     white-space: nowrap;
   }
 

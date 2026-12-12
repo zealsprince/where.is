@@ -2,6 +2,7 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import { exactBytes, formatBytes } from '#lib/bytes.ts'
+  import Empty from '#lib/components/Empty.svelte'
   import HandleTag from '#lib/components/HandleTag.svelte'
   import Person from '#lib/components/Person.svelte'
   import Postdate from '#lib/components/Postdate.svelte'
@@ -125,7 +126,7 @@
         {/each}
       </ul>
     {:else}
-      <p class="muted">{t('admin.travellers.nobodyAsking')}</p>
+      <Empty glyph="bell" text={t('admin.travellers.nobodyAsking')} />
     {/if}
   {/if}
 
@@ -157,7 +158,11 @@
       {/each}
     </ul>
   {:else}
-    <p class="muted">{t('admin.travellers.none')}</p>
+    {#if data.others.length}
+      <Empty glyph="compass" text={t('admin.travellers.none')}>{t('admin.travellers.giveBelow')}</Empty>
+    {:else}
+      <Empty glyph="compass" text={t('admin.travellers.none')} />
+    {/if}
   {/if}
 
   {#if data.closed.length}
@@ -223,7 +228,7 @@
       {/if}
     </form>
   {:else}
-    <p class="muted">{t('admin.travellers.nobodyElse')}</p>
+    <Empty glyph="people" text={t('admin.travellers.nobodyElse')} />
   {/if}
 
   <!-- Accounts nobody let in, made by signing in while sign-ups were open -->
@@ -263,7 +268,7 @@
         {/each}
       </ul>
     {:else}
-      <p class="muted">{t('admin.travellers.nobodySignedUp')}</p>
+      <Empty glyph="people" text={t('admin.travellers.nobodySignedUp')} />
     {/if}
   {/if}
 </main>

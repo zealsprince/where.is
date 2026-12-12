@@ -13,19 +13,21 @@
 </form>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .view-as {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem 0.6rem;
     align-items: center;
     margin: 0 0 1.5rem;
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.9rem;
+
+    @include type.label;
 
     button {
       padding: 0.3rem 0.75rem;
-      font-size: 0.85rem;
+
+      @include type.control-small;
     }
   }
 </style>

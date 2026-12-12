@@ -150,6 +150,8 @@
 </div>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .visibility-menu {
     position: relative;
     width: 100%;
@@ -206,8 +208,9 @@
       border-radius: calc(var(--radius) * 0.6);
       background: none;
       color: var(--ink-soft);
-      font-family: var(--font-type);
-      font-size: 0.85rem;
+
+      @include type.control-small;
+
       text-align: start;
       white-space: nowrap;
       cursor: pointer;

@@ -11,6 +11,7 @@
   import { page } from '$app/state'
   import { onMount, tick, untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
+  import Empty from '#lib/components/Empty.svelte'
   import FilterBar from '#lib/components/FilterBar.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
@@ -479,7 +480,7 @@
               {/each}
             </ol>
           {:else}
-            <p>{t('trip.noStops')}</p>
+            <Empty glyph="pin" text={t('trip.noStops')} />
           {/if}
 
           {#if trip.shots.photos.length}
@@ -788,9 +789,18 @@
             <h2>{t('home.heading')}</h2>
             <FilterBar {trips} {filter} modeLabel={say('home.filters.mode', 'theirs.mode')} />
           </div>
-          <p>{trips.length
-            ? t('home.filters.none')
-            : t('home.empty')}</p>
+          <!-- Whoever keeps the space is pointed at where a trip is started. A reader is only told there's none to see -->
+          {#if trips.length}
+            <Empty glyph="compass" text={t('home.filters.none')}>
+              <a href={home}>{t('home.filters.clear')}</a>
+            </Empty>
+          {:else if owner}
+            <Empty size="page" glyph="route" text={t('home.emptyMine')}>
+              <a href={resolve('/admin/trips')}>{t('admin.trips.new')}</a>
+            </Empty>
+          {:else}
+            <Empty size="page" glyph="route" text={say('home.empty', 'theirs.empty')} />
+          {/if}
         {/each}
         {#if !groups.some(group => group.phase === 'past')}
           {@render somedayList()}
@@ -816,6 +826,8 @@
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   // ── The map and the sidebar ──
 
   // Narrow screens stack them: the map on top, the sidebar as the page under it
@@ -1013,7 +1025,8 @@
       justify-self: end;
       padding: 0.25rem 0.7rem;
       background: var(--paper-light);
-      font-size: 0.8rem;
+
+      @include type.control-small;
     }
   }
 
@@ -1028,7 +1041,9 @@
     border: 0;
     background: none;
     color: var(--ink-soft);
-    font-size: 0.8rem;
+
+    @include type.control-small;
+
     text-decoration: underline dashed color-mix(in srgb, currentColor 45%, transparent);
     text-underline-offset: 0.25em;
 
@@ -1143,7 +1158,8 @@
 
   h2 {
     margin: 1.75rem 0 0.75rem;
-    font-size: 1.3rem;
+
+    @include type.heading;
   }
 
   // A luggage tag at the top of the list: an invitation for a reader who isn't signed in, a question for one who is
@@ -1166,17 +1182,14 @@
     rotate: 0.5deg;
 
     .label {
-      color: var(--sepia);
-      font-family: var(--font-type);
-      font-size: 0.8rem;
-      letter-spacing: 0.06em;
+      @include type.label;
     }
 
     .name {
       margin: 0.1rem 0 0.35rem;
-      font-family: var(--font-type);
-      font-size: 1.5rem;
-      line-height: 1.2;
+
+      @include type.heading;
+
       overflow-wrap: anywhere;
     }
   }
@@ -1187,11 +1200,7 @@
     padding-bottom: 0.75rem;
 
     .label {
-      color: var(--sepia);
-      font-family: var(--font-type);
-      font-size: 0.8rem;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
+      @include type.eyebrow;
     }
 
     form {
@@ -1201,8 +1210,8 @@
     label[for] {
       display: block;
       margin: 0.1rem 0 0.5rem;
-      font-family: var(--font-type);
-      font-size: 1.25rem;
+
+      @include type.subheading;
       line-height: 1.2;
     }
 
@@ -1210,7 +1219,8 @@
     .joined button {
       background: var(--ink);
       color: var(--paper-light);
-      font-size: 0.9rem;
+
+      @include type.control;
 
       &:hover:not(:disabled) {
         border-color: var(--stamp);
@@ -1224,12 +1234,14 @@
       align-items: center;
       margin-top: 0.5rem;
       color: var(--ink-soft);
-      font-size: 0.95rem;
+
+      @include type.body-small;
     }
 
     [role] {
       margin-top: 0.5rem;
-      font-size: 0.95rem;
+
+      @include type.body-small;
     }
 
     .yours {
@@ -1282,7 +1294,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem 1rem;
-    font-family: var(--font-type);
+
+    @include type.control;
   }
 
   // ── Where I am ──
@@ -1297,11 +1310,8 @@
 
     .label {
       margin: 0;
-      color: var(--sepia);
-      font-family: var(--font-type);
-      font-size: 0.85rem;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
+
+      @include type.eyebrow;
     }
 
     .place {
@@ -1363,9 +1373,9 @@
     border-radius: 0;
     background: none;
     color: var(--ink);
-    font-family: var(--font-body);
-    font-size: 1rem;
-    letter-spacing: 0;
+
+    @include type.body;
+
     text-align: left;
     text-decoration: none;
 
@@ -1397,7 +1407,9 @@
 
     .when {
       color: var(--sepia);
-      font-size: 0.9rem;
+
+      @include type.body-small;
+
       white-space: nowrap;
     }
 
@@ -1449,7 +1461,8 @@
       gap: 0.5rem;
       align-items: center;
       margin: 0;
-      font-size: 1.2rem;
+
+      @include type.subheading;
     }
 
     .summary {
@@ -1457,8 +1470,10 @@
       margin: 0;
       overflow: hidden;
       color: var(--ink-soft);
-      font-size: 0.95rem;
+
+      @include type.body-small;
       line-height: 1.45;
+
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
       line-clamp: 2;
@@ -1531,9 +1546,9 @@
     border-radius: var(--radius);
     background: var(--stamp);
     color: var(--paper-light);
-    font-family: var(--font-type);
-    font-size: 1.05rem;
-    letter-spacing: 0.04em;
+
+    @include type.control;
+
     text-decoration: none;
 
     &::after {
@@ -1557,7 +1572,8 @@
   .detail {
     h2 {
       margin: 0 0 0.4rem;
-      font-size: 1.7rem;
+
+      @include type.heading;
     }
 
     .summary {
@@ -1650,7 +1666,8 @@
 
     h3 {
       margin: 0;
-      font-size: 1.1rem;
+
+      @include type.subheading;
 
       // Each place leads to its own part of the trip page
       a {
@@ -1675,11 +1692,8 @@
 
     h3 {
       margin: 0 0 0.6rem;
-      font-family: var(--font-type);
-      font-size: 0.8rem;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--sepia);
+
+      @include type.eyebrow;
     }
 
     ul {
@@ -1692,7 +1706,7 @@
     }
 
     a {
-      font-size: 1.05rem;
+      @include type.body;
     }
 
     .pin {
@@ -1705,22 +1719,19 @@
     }
 
     .shared {
-      color: var(--ink-soft);
-      font-size: 0.9rem;
+      @include type.hint;
     }
   }
 
   .here {
+    @include type.eyebrow;
     color: var(--stamp);
-    font-family: var(--font-type);
-    font-size: 0.8rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
 
   .when {
     color: var(--sepia);
-    font-size: 0.95rem;
+
+    @include type.body-small;
   }
 
   // ── Someday ──
@@ -1753,11 +1764,9 @@
       border: 1px dashed color-mix(in srgb, var(--sepia) 60%, transparent);
       border-radius: var(--radius);
       background: var(--paper-light);
-      color: var(--sepia);
-      font-family: var(--font-type);
-      font-size: 0.78rem;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
+
+      @include type.eyebrow;
+
       white-space: nowrap;
       rotate: -1deg;
 
@@ -1785,8 +1794,9 @@
     border-radius: var(--radius);
     background: none;
     color: var(--ink-soft);
-    font-family: var(--font-type);
-    font-size: 0.9rem;
+
+    @include type.control-small;
+
     cursor: pointer;
 
     &:hover,
@@ -1812,7 +1822,8 @@
 
     h3 {
       margin: 0;
-      font-size: 1.15rem;
+
+      @include type.subheading;
     }
 
     p {
@@ -1821,13 +1832,14 @@
 
     .action {
       padding-top: 0.6rem;
-      font-family: var(--font-type);
-      font-size: 0.9rem;
+
+      @include type.control;
     }
 
     button {
       padding: 0.3rem 0.75rem;
-      font-size: 0.85rem;
+
+      @include type.control-small;
     }
 
     [aria-pressed='true'] {
@@ -1846,14 +1858,10 @@
   }
 
   .country {
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.8rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    @include type.eyebrow;
   }
 
   .about {
-    font-size: 0.95rem;
+    @include type.body-small;
   }
 </style>

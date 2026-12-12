@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import More from '#lib/components/form/More.svelte'
   import Where from '#lib/components/form/Where.svelte'
@@ -111,7 +112,7 @@
         {/each}
       </ul>
     {:else}
-      <p>{t('admin.homes.empty')}</p>
+      <Empty glyph="house" text={t('admin.homes.empty')}>{t('admin.homes.emptyAdd')}</Empty>
     {/if}
   </section>
 

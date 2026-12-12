@@ -5,6 +5,7 @@
   import type { PageData } from './$types'
   import { goto } from '$app/navigation'
   import { asset, resolve } from '$app/paths'
+  import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
   import Person from '#lib/components/Person.svelte'
@@ -222,12 +223,16 @@
         <p class="muted">{t('landing.feed.end')}</p>
       {:else}
         <!-- An empty site still says what it is and what will turn up here -->
-        <div class="empty torn">
+        {#snippet siteStamp()}
           <Stamp tone="sepia" size="small" tilt={-5}>where.is</Stamp>
-          <p>{signedIn
-            ? t('landing.feed.empty')
-            : t('landing.feed.emptySignedOut')}</p>
-        </div>
+        {/snippet}
+        {#if signedIn}
+          <Empty size="page" mark={siteStamp} text={t('landing.feed.empty')} />
+        {:else}
+          <Empty size="page" mark={siteStamp} text={t('landing.feed.emptySignedOut')}>
+            <a href={resolve(loginPath('/'))}>{t('landing.join.signIn')}</a>
+          </Empty>
+        {/if}
       {/if}
 
       <nav class="pages" aria-label={t('landing.feed.heading')}>
@@ -307,6 +312,8 @@
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .landing {
     max-width: 78rem;
     margin: 0 auto;
@@ -371,9 +378,8 @@
 
   .lede {
     margin: 0 0 1.4rem;
-    color: var(--ink-soft);
-    font-size: 1.05rem;
-    line-height: 1.55;
+
+    @include type.lede;
   }
 
   .ways {
@@ -387,9 +393,9 @@
     border: 1.5px solid var(--ink);
     border-radius: var(--radius);
     background: color-mix(in srgb, var(--paper) 70%, transparent);
-    font-family: var(--font-type);
-    font-size: 0.95rem;
-    letter-spacing: 0.04em;
+
+    @include type.control;
+
     text-decoration: none;
 
     &:hover {
@@ -470,8 +476,9 @@
     gap: 0.75rem 2.5rem;
     justify-content: space-between;
     margin-top: 0.9rem;
-    font-family: var(--font-type);
-    font-size: 0.92rem;
+
+    @include type.label;
+    color: inherit;
 
     ul {
       margin: 0;
@@ -503,11 +510,8 @@
   .featured {
     h3 {
       margin: 0 0 0.35rem;
-      color: var(--sepia);
-      font-size: 0.85rem;
-      font-weight: normal;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
+
+      @include type.eyebrow;
     }
 
     ul {
@@ -559,14 +563,13 @@
     gap: 0.25rem 0.75rem;
     align-items: baseline;
     margin: 0 0 0.6rem;
-    font-family: var(--font-type);
-    font-size: 0.85rem;
+
+    @include type.label;
+    color: inherit;
   }
 
   .kind {
-    color: var(--sepia);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    @include type.eyebrow;
   }
 
   .whose {
@@ -603,9 +606,7 @@
   }
 
   .title {
-    font-family: var(--font-type);
-    font-size: 1.25rem;
-    font-weight: normal;
+    @include type.subheading;
   }
 
   .when {
@@ -639,7 +640,8 @@
 
   .from {
     margin: 0;
-    font-size: 0.92rem;
+
+    @include type.body-small;
   }
 
   // The photos lead, the count and their trip said under them
@@ -649,19 +651,6 @@
     gap: 0.35rem;
     align-items: baseline;
     margin-top: 0.5rem;
-  }
-
-  .empty {
-    display: grid;
-    gap: 0.75rem;
-    justify-items: start;
-    padding: 1.5rem 1.25rem;
-
-    p {
-      margin: 0;
-      max-width: 34rem;
-      color: var(--ink-soft);
-    }
   }
 
   .pages {
@@ -720,7 +709,8 @@
     padding-top: 0.4rem;
     border-top: 1px dashed var(--line);
     color: var(--sepia);
-    font-size: 0.92rem;
+
+    @include type.body-small;
 
     // Away right now, marked with the gold of the pin that says where I am
     &.now::before {

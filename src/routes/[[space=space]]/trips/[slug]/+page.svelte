@@ -10,6 +10,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { untrack } from 'svelte'
+  import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import DateRange from '#lib/components/form/DateRange.svelte'
   import ModeChoice from '#lib/components/form/ModeChoice.svelte'
@@ -934,8 +935,10 @@
           {/each}
         </ol>
       </div>
+    {:else if !data.entries.length && data.contributes}
+      <Empty glyph="pin" text={t('trip.noStops')}>{t('trip.noStopsAdd')}</Empty>
     {:else if !data.entries.length}
-      <p>{t('trip.noStops')}</p>
+      <Empty glyph="pin" text={t('trip.noStops')} />
     {/if}
 
     {#if placed.loose.length}
@@ -983,6 +986,8 @@
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   // A sheet of country stamps, side by side even where the address column stacks the rest
   .flags {
     display: flex;
@@ -1005,16 +1010,13 @@
   }
 
   .summary {
-    color: var(--ink-soft);
-    font-size: 1.1rem;
+    @include type.lede;
   }
 
   // Who else was there, and on an entry whose it is when it isn't mine
   .with,
   .by {
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.85rem;
+    @include type.label;
   }
 
   .by {
@@ -1023,8 +1025,8 @@
 
   .follow {
     margin: 1.25rem 0 0;
-    font-family: var(--font-type);
-    font-size: 0.95rem;
+
+    @include type.control;
   }
 
   // The map and the gallery run nearly the window's width and everything else keeps the page's measure. The dialog is
@@ -1117,7 +1119,8 @@
     border-radius: 0 0 var(--radius) var(--radius);
     background: var(--paper-light);
     color: var(--ink-soft);
-    font-size: 0.8rem;
+
+    @include type.control-small;
   }
 
   // The canvas with the strings goes in first and the pins stand on top of it
@@ -1247,8 +1250,8 @@
 
     h3 {
       margin: 0 0 0.75rem;
-      color: var(--sepia);
-      font-size: 1rem;
+
+      @include type.eyebrow;
     }
   }
 
@@ -1267,9 +1270,7 @@
   }
 
   .hint {
-    color: var(--ink-soft);
-    font-family: var(--font-type);
-    font-size: 0.8rem;
+    @include type.hint;
   }
 
   @media (width < 40rem) {
@@ -1315,7 +1316,8 @@
     gap: 0.5rem;
     align-items: baseline;
     color: var(--ink-soft);
-    font-size: 0.88rem;
+
+    @include type.control-small;
     line-height: 1.35;
 
     input {
@@ -1338,8 +1340,8 @@
 
   .uploaded {
     margin-inline-start: 0.5rem;
-    color: var(--ink-soft);
-    font-size: 0.8rem;
+
+    @include type.hint;
   }
 
   .edit-toggle {
@@ -1348,8 +1350,9 @@
     border-radius: 4px;
     background: none;
     color: var(--ink-soft);
-    font-family: var(--font-type);
-    font-size: 0.75rem;
+
+    @include type.control-small;
+
     cursor: pointer;
   }
 
@@ -1371,8 +1374,8 @@
     border: 1px dashed var(--line);
 
     legend {
-      font-family: var(--font-type);
-      font-size: 0.8rem;
+      @include type.label;
+      color: var(--ink-soft);
     }
 
     label {
@@ -1409,17 +1412,12 @@
   }
 
   .base-note {
-    color: var(--ink-soft);
-    font-family: var(--font-type);
-    font-size: 0.8rem;
+    @include type.hint;
   }
 
   .here {
+    @include type.eyebrow;
     color: var(--stamp);
-    font-family: var(--font-type);
-    font-size: 0.85rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
 
   .day-trip {
@@ -1427,15 +1425,10 @@
     padding-left: 0.75rem;
     border-left: 2px dotted var(--sepia);
 
+    // A step under the stop's own name
     h4 {
       margin: 0 0 0.15rem;
-      font-family: var(--font-type);
       font-size: 1rem;
-      font-weight: 400;
-    }
-
-    .when {
-      font-family: var(--font-body);
     }
   }
 
@@ -1445,7 +1438,8 @@
     gap: 0.2rem 0.6rem;
     margin: 0;
     color: var(--sepia);
-    font-size: 0.95rem;
+
+    @include type.body-small;
 
     li {
       display: flex;
@@ -1456,7 +1450,8 @@
 
   .when {
     color: var(--sepia);
-    font-size: 0.95rem;
+
+    @include type.body-small;
   }
 
   .entries {

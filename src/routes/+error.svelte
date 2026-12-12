@@ -31,11 +31,13 @@
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .status {
     margin: 0;
     color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: clamp(3rem, 2rem + 5vw, 5rem);
+
+    @include type.figure(clamp(3rem, 2rem + 5vw, 5rem));
     line-height: 1;
   }
 

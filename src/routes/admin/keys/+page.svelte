@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import Empty from '#lib/components/Empty.svelte'
   import Postdate from '#lib/components/Postdate.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
@@ -77,11 +78,13 @@
       {/each}
     </ul>
   {:else}
-    <p>{t('admin.keys.empty')}</p>
+    <Empty glyph="key" text={t('admin.keys.empty')}>{t('admin.keys.emptyAdd')}</Empty>
   {/if}
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   // The key just made, laid on top of the page until I leave it
   .fresh {
     display: grid;
@@ -94,8 +97,7 @@
     }
 
     input {
-      font-family: var(--font-type);
-      font-size: 0.85rem;
+      @include type.control-small;
     }
   }
 

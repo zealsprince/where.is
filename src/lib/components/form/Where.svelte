@@ -36,6 +36,8 @@
 </fieldset>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .where {
     min-width: 0;
     margin: 0;
@@ -58,11 +60,8 @@
     border-right: 0;
     border-bottom: 1.5px solid var(--ink-soft);
     background: color-mix(in srgb, var(--paper-deep) 55%, transparent);
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.75rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+
+    @include type.eyebrow;
   }
 
   .slip > label:first-child {

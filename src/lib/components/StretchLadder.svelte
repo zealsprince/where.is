@@ -198,11 +198,15 @@
 </div>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .ladder {
     display: grid;
     gap: 0.75rem;
     margin: 0.75rem 0 0;
-    font-size: 0.95rem;
+
+    @include type.body-small;
+
     // Below the map, which stays pinned at the top while I edit
     scroll-margin-top: calc(var(--header-height, 3.8rem) + clamp(20rem, 60svh, 44rem) + 4.5rem);
   }
@@ -215,9 +219,9 @@
 
     span {
       margin-inline-end: 0.25rem;
+
+      @include type.label;
       color: var(--ink-soft);
-      font-family: var(--font-type);
-      font-size: 0.75rem;
     }
 
     :global(.mode-glyph) {
@@ -251,9 +255,10 @@
       padding: 0.3rem 0.8rem;
       border: 1.5px solid var(--ink);
       border-radius: var(--radius);
-      font-family: var(--font-type);
-      font-size: 0.85rem;
-      letter-spacing: 0.04em;
+
+      @include type.label;
+      color: var(--ink-soft);
+
       cursor: pointer;
 
       &:hover:not(.disabled) {
@@ -282,7 +287,8 @@
 
     button {
       padding: 0.3rem 0.8rem;
-      font-size: 0.85rem;
+
+      @include type.control-small;
     }
   }
 
@@ -368,14 +374,13 @@
       background-position: calc(100% - 0.65rem) 52%, calc(100% - 0.35rem) 52%;
       border-style: dashed;
       border-width: 1px;
-      font-family: var(--font-type);
-      font-size: 0.75rem;
+
+      @include type.chip;
     }
   }
 
   .detail {
-    color: var(--ink-soft);
-    font-size: 0.85rem;
+    @include type.hint;
   }
 
   .tools {
@@ -413,8 +418,9 @@
     label {
       display: grid;
       gap: 0.2rem;
-      font-family: var(--font-type);
-      font-size: 0.75rem;
+
+      @include type.label;
+      color: var(--ink-soft);
     }
 
     .grow {
@@ -430,11 +436,8 @@
   .hint,
   .error {
     margin: 0;
-    font-size: 0.85rem;
-  }
 
-  .hint {
-    color: var(--ink-soft);
+    @include type.hint;
   }
 
   .error {

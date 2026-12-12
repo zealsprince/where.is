@@ -139,13 +139,15 @@
 {/if}
 
 <style lang="scss">
+  @use 'styles/type';
+
   .filters {
     display: flex;
     flex: none;
     gap: 0.3rem;
     align-items: center;
-    font-family: var(--font-type);
-    font-size: 0.8rem;
+
+    @include type.chip;
   }
 
   // A flag carries a gap on its left for when it follows a country's name. Here it stands first, or alone in the chip

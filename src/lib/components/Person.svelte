@@ -41,6 +41,8 @@
 </span>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .person {
     display: flex;
     gap: 0.65rem;
@@ -79,8 +81,6 @@
   }
 
   .email {
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.82rem;
+    @include type.label;
   }
 </style>

@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import { resolve } from '$app/paths'
+  import Empty from '#lib/components/Empty.svelte'
   import Person from '#lib/components/Person.svelte'
   import Postdate from '#lib/components/Postdate.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
@@ -99,7 +101,9 @@
       {/each}
     </ul>
   {:else}
-    <p>{t('admin.guests.empty')}</p>
+    <Empty size="page" glyph="people" text={t('admin.guests.empty')}>
+      <a href={resolve('/admin/invites')}>{t('admin.guests.invite')}</a>
+    </Empty>
   {/if}
 </main>
 

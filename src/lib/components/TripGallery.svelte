@@ -175,6 +175,8 @@
 </section>
 
 <style lang="scss">
+  @use 'styles/type';
+
   // The same strip either side as the map's
   .gallery {
     margin-inline: clamp(0rem, 4vw - 1rem, 2rem);
@@ -230,10 +232,8 @@
 
   figcaption {
     padding: 0.35rem 0.1rem 0.45rem;
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.8rem;
-    line-height: 1.3;
+
+    @include type.label;
   }
 
   figure:not(:has(figcaption)) {
@@ -256,12 +256,10 @@
     left: 0;
     max-width: calc(100% + 1rem);
     overflow: hidden;
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.72rem;
-    letter-spacing: 0.06em;
+
+    @include type.eyebrow;
+
     text-overflow: ellipsis;
-    text-transform: uppercase;
     white-space: nowrap;
   }
 
@@ -303,8 +301,9 @@
     border-radius: var(--radius);
     background: none;
     color: var(--ink-soft);
-    font-family: var(--font-type);
-    font-size: 0.95rem;
+
+    @include type.control;
+
     cursor: pointer;
 
     &:hover,

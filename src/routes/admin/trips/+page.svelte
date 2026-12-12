@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import Empty from '#lib/components/Empty.svelte'
   import DateRange from '#lib/components/form/DateRange.svelte'
   import ModeChoice from '#lib/components/form/ModeChoice.svelte'
   import VisibilityChoice from '#lib/components/form/VisibilityChoice.svelte'
@@ -27,7 +28,8 @@
 <main class="page">
   <header class="head">
     <h1>{t('admin.trips.title')}</h1>
-    {#if !creating}
+    <!-- With no trips yet, the empty list below holds the button instead -->
+    {#if !creating && data.trips.length}
       <button type="button" onclick={() => creating = true}>{t('admin.trips.new')}</button>
     {/if}
   </header>
@@ -88,11 +90,17 @@
       {/each}
     </ul>
   {:else}
-    <p>{t('admin.trips.empty')}</p>
+    <Empty size="page" glyph="route" text={t('admin.trips.empty')}>
+      {#if !creating}
+        <button type="button" onclick={() => creating = true}>{t('admin.trips.new')}</button>
+      {/if}
+    </Empty>
   {/if}
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .head {
     display: flex;
     flex-wrap: wrap;
@@ -124,7 +132,8 @@
   }
 
   .title {
-    font-weight: 600;
+    @include type.subheading;
+
     overflow-wrap: anywhere;
     text-wrap: balance;
   }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { PageProps } from './$types'
+  import Empty from '#lib/components/Empty.svelte'
   import Person from '#lib/components/Person.svelte'
   import Postdate from '#lib/components/Postdate.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
@@ -66,7 +67,7 @@
       {/each}
     </ul>
   {:else}
-    <p class="muted">{t('admin.requests.nobody')}</p>
+    <Empty glyph="bell" text={t('admin.requests.nobody')} />
   {/if}
 
   {#each answered as group (group.key)}
@@ -103,6 +104,8 @@
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   // A card per knock, as many across as fit
   .knocks {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
@@ -138,7 +141,8 @@
       justify-content: space-between;
       padding-bottom: 0.5rem;
       border-bottom: 1.5px dashed var(--line);
-      font-size: 0.95rem;
+
+      @include type.body-small;
     }
   }
 

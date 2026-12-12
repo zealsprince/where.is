@@ -47,6 +47,8 @@
 </a>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .strip {
     display: grid;
     grid-template-columns: repeat(var(--count), minmax(0, var(--print-width, 9rem)));
@@ -91,7 +93,7 @@
     place-items: center;
     background: color-mix(in srgb, var(--paper-light) 62%, transparent);
     color: var(--ink);
-    font-family: var(--font-type);
-    font-size: 1.35rem;
+
+    @include type.figure(1.35rem);
   }
 </style>

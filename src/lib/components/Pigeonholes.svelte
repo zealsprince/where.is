@@ -53,6 +53,8 @@
 </ul>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .holes {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
@@ -96,18 +98,14 @@
     background-image: linear-gradient(color-mix(in srgb, var(--paper-light) 70%, transparent), color-mix(in srgb, var(--paper-light) 70%, transparent)), var(--grain-kraft);
     background-size: auto, 512px;
     background-blend-mode: normal, var(--grain-blend);
-    color: var(--sepia);
-    font-family: var(--font-type);
-    font-size: 0.82rem;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+
+    @include type.eyebrow;
   }
 
   // Scaled to the hole, so a word like Closed fits the narrowest one the grid makes
   .figure {
-    font-family: var(--font-type);
-    font-size: clamp(1.8rem, 20cqi, 2.6rem);
-    line-height: 1.1;
+    @include type.figure(clamp(1.8rem, 20cqi, 2.6rem));
+
     overflow-wrap: anywhere;
   }
 
@@ -115,9 +113,10 @@
   // than leaving a word on its own
   .line {
     align-self: end;
-    color: var(--ink-soft);
-    font-size: 0.92rem;
+
+    @include type.hint;
     line-height: 1.35;
+
     text-wrap: balance;
   }
 

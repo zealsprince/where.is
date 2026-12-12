@@ -3,6 +3,7 @@
   import type { ResolvedPathname } from '$app/types'
   import type { CountryVisit } from '#lib/passport.ts'
   import { enhance } from '$app/forms'
+  import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import Mark from '#lib/components/postal/Mark.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
@@ -183,7 +184,7 @@
         {/each}
       </ul>
     {:else}
-      <p>{t('passport.noStamps')}</p>
+      <Empty size="page" glyph="compass" text={t('passport.noStamps')} />
     {/if}
   </section>
   </div>

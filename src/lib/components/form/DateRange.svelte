@@ -34,6 +34,8 @@
 </fieldset>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .range {
     container: range / inline-size;
     min-width: 0;
@@ -56,10 +58,8 @@
 
   // The word over each half, small enough to read as part of the legend
   label {
+    @include type.label;
     color: var(--ink-soft);
-    font-family: var(--font-type);
-    font-size: 0.75rem;
-    letter-spacing: 0.03em;
   }
 
   // Butted together into one slip, with the arrow sitting on the shared rule

@@ -110,13 +110,16 @@
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   section {
     margin-bottom: 2rem;
   }
 
   .address {
     margin: 0 0 0.75rem;
-    font-size: 1.15rem;
+
+    @include type.subheading;
   }
 
   .shown {

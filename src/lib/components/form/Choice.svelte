@@ -44,6 +44,8 @@
 </fieldset>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .choice {
     min-width: 0;
     margin: 0;
@@ -81,10 +83,10 @@
     border: 1.5px dashed var(--line);
     border-radius: var(--radius);
     color: var(--ink-soft);
-    font-family: var(--font-type);
-    font-size: 0.88rem;
-    letter-spacing: 0.02em;
+
+    @include type.control-small;
     line-height: 1.2;
+
     transition: rotate 140ms ease-out, background-color 120ms ease-out;
 
     :global(.mode-glyph) {

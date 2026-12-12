@@ -115,6 +115,8 @@
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   header {
     display: flex;
     flex-wrap: wrap;
@@ -140,9 +142,9 @@
     padding: 0.5rem 1rem;
     border: 1.5px solid var(--ink);
     border-radius: var(--radius);
-    font-family: var(--font-type);
-    font-size: 0.95rem;
-    letter-spacing: 0.04em;
+
+    @include type.control;
+
     text-decoration: none;
 
     &:hover {

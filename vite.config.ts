@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import adapter from '@sveltejs/adapter-node'
 import { sveltekit } from '@sveltejs/kit/vite'
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte'
@@ -19,6 +20,16 @@ export default defineConfig({
       adapter: adapter(),
     }),
   ],
+  css: {
+    preprocessorOptions: {
+      scss: {
+        // So any component can reach the shared partials as 'styles/type', whatever folder it sits in
+        loadPaths: [
+          fileURLToPath(new URL('./src/lib', import.meta.url)),
+        ],
+      },
+    },
+  },
   test: {
     expect: { requireAssertions: true },
     projects: [

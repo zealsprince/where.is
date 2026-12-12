@@ -25,6 +25,8 @@
 </span>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .tally {
     display: inline-flex;
     gap: 0.35rem;
@@ -39,14 +41,11 @@
   }
 
   .figure {
-    font-family: var(--font-type);
-    font-size: 1.15rem;
-    line-height: 1.1;
+    @include type.figure(1.15rem);
   }
 
   .caption {
-    color: var(--sepia);
-    font-size: 0.85rem;
+    @include type.label;
   }
 
   .stacked {
@@ -65,10 +64,8 @@
 
     .caption {
       grid-column: 1 / -1;
-      font-family: var(--font-type);
-      font-size: 0.72rem;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+
+      @include type.eyebrow;
     }
   }
 </style>

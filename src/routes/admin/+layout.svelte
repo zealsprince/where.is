@@ -71,6 +71,8 @@
 </div>
 
 <style lang="scss">
+  @use 'styles/type';
+
   // One row, always. A second row of tabs has nothing to stand on, so on a narrow screen the strip scrolls sideways
   .tabs {
     display: flex;
@@ -78,8 +80,9 @@
     padding: 1rem 1.25rem 0;
     overflow-x: auto;
     border-bottom: 1.5px dashed var(--line);
-    font-family: var(--font-type);
-    font-size: 0.85rem;
+
+    @include type.control-small;
+
     scrollbar-width: none;
 
     &::-webkit-scrollbar {
@@ -145,7 +148,6 @@
       padding: 1.5rem 0 1.5rem 1.25rem;
       overflow: visible;
       border-bottom: 0;
-      font-size: 0.9rem;
 
       a {
         padding: 0.45rem 0.75rem;
@@ -203,8 +205,7 @@
     border-radius: 0.65rem;
     background: var(--stamp);
     color: var(--paper-light);
-    font-size: 0.75rem;
-    letter-spacing: 0;
-    line-height: 1;
+
+    @include type.chip;
   }
 </style>

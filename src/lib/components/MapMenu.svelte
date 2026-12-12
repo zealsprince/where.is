@@ -95,6 +95,8 @@
 </div>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .map-menu {
     position: fixed;
     z-index: 30;
@@ -114,9 +116,9 @@
     .coordinates,
     .note {
       margin: 0;
+
+      @include type.label;
       color: var(--ink-soft);
-      font-family: var(--font-type);
-      font-size: 0.75rem;
     }
   }
 </style>

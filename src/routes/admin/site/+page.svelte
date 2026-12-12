@@ -2,6 +2,7 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import { formatBytes } from '#lib/bytes.ts'
+  import Empty from '#lib/components/Empty.svelte'
   import HandleTag from '#lib/components/HandleTag.svelte'
   import Person from '#lib/components/Person.svelte'
   import Pigeonholes from '#lib/components/Pigeonholes.svelte'
@@ -119,7 +120,9 @@
       {/each}
     </ul>
     {#if data.spaces.length === 1}
-      <p class="muted">{t('admin.travellers.none')} <a href={resolve('/admin/site/travellers')}>{t('admin.travellers.give')}</a></p>
+      <Empty glyph="compass" text={t('admin.travellers.none')}>
+        <a href={resolve('/admin/site/travellers')}>{t('admin.travellers.give')}</a>
+      </Empty>
     {/if}
   </section>
 </main>

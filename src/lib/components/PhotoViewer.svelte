@@ -567,6 +567,8 @@
 </dialog>
 
 <style lang="scss">
+  @use 'styles/type';
+
   dialog {
     width: 100vw;
     max-width: none;
@@ -897,14 +899,14 @@
     width: 0;
     min-width: 100%;
     padding: 0.55rem 0.1rem 0.7rem;
-    font-family: var(--font-type);
-    font-size: 0.9rem;
+
+    @include type.label;
     line-height: 1.35;
+    color: inherit;
   }
 
   .details {
-    color: var(--sepia);
-    font-size: 0.8rem;
+    @include type.label;
   }
 
   nav {
@@ -917,8 +919,9 @@
   .count {
     min-width: 5.5rem;
     color: var(--cream);
-    font-family: var(--font-type);
-    font-size: 0.9rem;
+
+    @include type.chip;
+
     text-align: center;
   }
 

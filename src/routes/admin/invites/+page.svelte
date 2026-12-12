@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { onMount } from 'svelte'
+  import Empty from '#lib/components/Empty.svelte'
   import Choice from '#lib/components/form/Choice.svelte'
   import More from '#lib/components/form/More.svelte'
   import Person from '#lib/components/Person.svelte'
@@ -163,9 +164,10 @@
         {/each}
       </ul>
     {:else}
-      <p class="muted">{data.invites.length
+      <!-- The form is right beside it, so the way to make one is a phrase and not a second button -->
+      <Empty glyph="envelope" text={data.invites.length
         ? t('admin.invites.noneOpen')
-        : t('admin.invites.empty')}</p>
+        : t('admin.invites.empty')}>{t('admin.invites.emptyAdd')}</Empty>
     {/if}
 
     {#if past.length}
@@ -185,6 +187,8 @@
 </main>
 
 <style lang="scss">
+  @use 'styles/type';
+
   // What the form just made, laid on top of the page until the next one
   .fresh {
     margin: 0 0 1.5rem;
@@ -203,8 +207,7 @@
     margin-top: 0.6rem;
 
     input {
-      font-family: var(--font-type);
-      font-size: 0.85rem;
+      @include type.control-small;
     }
   }
 
@@ -233,7 +236,8 @@
       justify-content: space-between;
       padding-bottom: 0.5rem;
       border-bottom: 1.5px dashed var(--line);
-      font-size: 0.95rem;
+
+      @include type.body-small;
     }
 
     strong {

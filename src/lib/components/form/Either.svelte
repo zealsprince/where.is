@@ -36,6 +36,8 @@
 </div>
 
 <style lang="scss">
+  @use 'styles/type';
+
   .either {
     display: grid;
     gap: 0.9rem;
@@ -81,10 +83,10 @@
     padding: 0.2rem 0.85rem;
     border: 1.5px solid var(--ink);
     color: var(--ink);
-    font-family: var(--font-type);
-    font-size: 0.88rem;
-    letter-spacing: 0.02em;
+
+    @include type.control-small;
     line-height: 1.2;
+
     text-align: center;
   }
 
