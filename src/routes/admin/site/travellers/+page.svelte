@@ -62,32 +62,36 @@
         <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.travellers.storageLimit', { handle })} aria-label={t('admin.travellers.storageLimit', { handle })}>
           <ToolGlyph tool="edit" />
         </summary>
-        <form method="POST" action="?/storageLimit" class="form">
+        <form method="POST" action="?/storageLimit" class="form compact">
           <input type="hidden" name="id" value={row.id} />
-          <label>
-            {t('admin.travellers.limit')}
-            <input name="limit" value={row.storageLimit === null
-              ? ''
-              : exactBytes(row.storageLimit, i18n.locale)} placeholder={exactBytes(data.storageLimit, i18n.locale)} />
-          </label>
-          <p class="muted">{t('admin.travellers.limitHint', {
+          <div class="field">
+            <label for="limit-{row.id}">{t('admin.travellers.limit')}</label>
+            <div class="joined">
+              <input id="limit-{row.id}" name="limit" value={row.storageLimit === null
+                ? ''
+                : exactBytes(row.storageLimit, i18n.locale)} placeholder={exactBytes(data.storageLimit, i18n.locale)} />
+              <button type="submit">{t('admin.travellers.setLimit')}</button>
+            </div>
+          </div>
+          <p class="hint">{t('admin.travellers.limitHint', {
             limit: formatBytes(data.storageLimit, i18n.locale),
           })}</p>
-          <button type="submit">{t('admin.travellers.setLimit')}</button>
         </form>
       </details>
       <details class="card-panel" name="traveller-{row.id}">
         <summary class="glyph-button danger card-tool" title={t('admin.travellers.deleteSpace', { handle })} aria-label={t('admin.travellers.deleteSpace', { handle })}>
           <ToolGlyph tool="remove" />
         </summary>
-        <form method="POST" action="?/deleteSpace" class="form">
+        <form method="POST" action="?/deleteSpace" class="form compact">
           <input type="hidden" name="id" value={row.id} />
           <p class="muted">{t('admin.travellers.deleteIntro')}</p>
-          <label>
-            {t('admin.travellers.typeHandle', { handle: row.handle })}
-            <input name="handle" required autocomplete="off" pattern={row.handle} />
-          </label>
-          <button type="submit" class="danger">{t('admin.travellers.deleteSubmit')}</button>
+          <div class="field">
+            <label for="delete-{row.id}">{t('admin.travellers.typeHandle', { handle: row.handle })}</label>
+            <div class="joined">
+              <input id="delete-{row.id}" name="handle" required autocomplete="off" pattern={row.handle} />
+              <button type="submit" class="danger">{t('admin.travellers.deleteSubmit')}</button>
+            </div>
+          </div>
         </form>
       </details>
     {/if}
@@ -189,22 +193,27 @@
 
   <h2>{t('admin.travellers.give')}</h2>
   {#if data.others.length}
-    <form method="POST" action="?/give" class="form">
-      <label>
-        {t('admin.travellers.person')}
-        <select name="id" required>
-          {#each data.others as row (row.id)}
-            <option value={row.id} selected={String(row.id) === form?.id}>{who(row)}</option>
-          {/each}
-        </select>
-      </label>
-      <label>
-        {t('space.handle')}
-        <input name="handle" required minlength="2" maxlength="30" pattern="[a-z0-9\-]+" autocomplete="off" value={form?.scope === 'give'
-          ? form.handle ?? ''
-          : ''} />
-      </label>
-      <p class="muted">{t('space.handleHint')}</p>
+    <form method="POST" action="?/give" class="form give">
+      <div class="form-row">
+        <label class="grow">
+          {t('admin.travellers.person')}
+          <select name="id" required>
+            {#each data.others as row (row.id)}
+              <option value={row.id} selected={String(row.id) === form?.id}>{who(row)}</option>
+            {/each}
+          </select>
+        </label>
+        <div class="field grow">
+          <label for="give-handle">{t('space.handle')}</label>
+          <div class="joined">
+            <input id="give-handle" name="handle" required minlength="2" maxlength="30" pattern="[a-z0-9\-]+" autocomplete="off" value={form?.scope === 'give'
+              ? form.handle ?? ''
+              : ''} />
+            <button type="submit">{t('admin.travellers.giveSubmit')}</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint">{t('space.handleHint')}</p>
       {#if form?.scope === 'give' && form.error}
         <p role="alert">{form.error}</p>
       {:else if form?.given}
@@ -212,7 +221,6 @@
           handle: spaceParam(form.given),
         })}</p>
       {/if}
-      <button type="submit">{t('admin.travellers.giveSubmit')}</button>
     </form>
   {:else}
     <p class="muted">{t('admin.travellers.nobodyElse')}</p>
@@ -270,6 +278,11 @@
   // The tools sit in the corner the way a card tool does, so the text keeps clear of them the same way
   .cards > li:has(> .card-panel) {
     padding-right: calc(1rem + var(--tools, 1) * 2rem);
+  }
+
+  .give {
+    max-width: 46rem;
+    margin-bottom: 2rem;
   }
 
   .closed .card-body {

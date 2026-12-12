@@ -86,13 +86,13 @@
             <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.guests.renameGuest', { who })} aria-label={t('admin.guests.renameGuest', { who })}>
               <ToolGlyph tool="edit" />
             </summary>
-            <form method="POST" action="?/rename" class="rename">
+            <form method="POST" action="?/rename" class="form compact">
               <input type="hidden" name="id" value={guest.id} />
-              <label>
-                {t('admin.guests.name')}
-                <input name="name" value={guest.name ?? ''} />
-              </label>
-              <button type="submit">{t('admin.trips.save')}</button>
+              <label class="bare visually-hidden" for="guest-name-{guest.id}">{t('admin.guests.name')}</label>
+              <div class="joined">
+                <input id="guest-name-{guest.id}" name="name" value={guest.name ?? ''} placeholder={t('admin.guests.name')} />
+                <button type="submit">{t('admin.trips.save')}</button>
+              </div>
             </form>
           </details>
         </li>
@@ -113,17 +113,5 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem 0.75rem;
-  }
-
-  .rename {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    align-items: end;
-
-    label {
-      display: grid;
-      gap: 0.25rem;
-    }
   }
 </style>

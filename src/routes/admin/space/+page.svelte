@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import Choice from '#lib/components/form/Choice.svelte'
   import HandleTag from '#lib/components/HandleTag.svelte'
   import Room from '#lib/components/Room.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
@@ -17,16 +18,14 @@
     : data.shownTo)
 </script>
 
-{#snippet shownToSelect(name: 'homes' | 'someday', value: string)}
-  <label>
-    {t(`admin.space.${name}`)}
-    <select {name}>
-      {#each VISIBILITIES as visibility (visibility)}
-        <option value={visibility} selected={visibility === value}>{t(`admin.space.choices.${visibility}`)}</option>
-      {/each}
-    </select>
-  </label>
-  <p class="muted">{t(`admin.space.${name}Hint`)}</p>
+{#snippet shownToChoice(name: 'homes' | 'someday', value: string)}
+  <div class="shown">
+    <Choice {name} legend={t(`admin.space.${name}`)} options={VISIBILITIES.map(visibility => ({
+      value: visibility,
+      label: t(`admin.space.choices.${visibility}`),
+    }))} {value} />
+    <p class="hint">{t(`admin.space.${name}Hint`)}</p>
+  </div>
 {/snippet}
 
 <svelte:head>
@@ -52,8 +51,8 @@
   <section>
     <h2>{t('admin.space.shownTo')}</h2>
     <form method="POST" action="?/shownTo" class="form">
-      {@render shownToSelect('homes', shownTo.homes)}
-      {@render shownToSelect('someday', shownTo.someday)}
+      {@render shownToChoice('homes', shownTo.homes)}
+      {@render shownToChoice('someday', shownTo.someday)}
       {#if form?.scope === 'shownTo' && form.error}
         <p role="alert">{form.error}</p>
       {:else if form?.scope === 'shownTo' && 'saved' in form}
@@ -72,19 +71,21 @@
     <section>
       <h2>{t('space.manage')}</h2>
       <form method="POST" action="?/rename" class="form">
-        <label>
-          {t('space.handle')}
-          <input name="handle" required minlength="2" maxlength="30" pattern="[a-z0-9\-]+" autocomplete="off" value={form?.scope === 'space' && 'handle' in form
-            ? form.handle
-            : data.handle} />
-        </label>
-        <p class="muted">{t('space.handleHint')}</p>
+        <div class="field">
+          <label for="space-handle">{t('space.handle')}</label>
+          <div class="joined">
+            <input id="space-handle" name="handle" required minlength="2" maxlength="30" pattern="[a-z0-9\-]+" autocomplete="off" value={form?.scope === 'space' && 'handle' in form
+              ? form.handle
+              : data.handle} />
+            <button type="submit">{t('space.rename')}</button>
+          </div>
+        </div>
+        <p class="hint">{t('space.handleHint')}</p>
         {#if form?.scope === 'space' && form.error}
           <p role="alert">{form.error}</p>
         {:else if form?.scope === 'space' && 'saved' in form}
           <p role="status">{t('space.saved')}</p>
         {/if}
-        <button type="submit">{t('space.rename')}</button>
       </form>
     </section>
 
@@ -93,14 +94,16 @@
       <summary>{t('space.delete')}</summary>
       <form method="POST" action="?/delete" class="form">
         <p class="muted">{t('space.deleteIntro')}</p>
-        <label>
-          {t('space.typeHandle', { handle: data.handle })}
-          <input name="handle" required autocomplete="off" pattern={data.handle} />
-        </label>
+        <div class="field">
+          <label for="space-delete">{t('space.typeHandle', { handle: data.handle })}</label>
+          <div class="joined">
+            <input id="space-delete" name="handle" required autocomplete="off" pattern={data.handle} />
+            <button type="submit" class="danger">{t('space.deleteSubmit')}</button>
+          </div>
+        </div>
         {#if form?.scope === 'delete' && form.error}
           <p role="alert">{form.error}</p>
         {/if}
-        <button type="submit" class="danger">{t('space.deleteSubmit')}</button>
       </form>
     </details>
   {/if}
@@ -114,6 +117,15 @@
   .address {
     margin: 0 0 0.75rem;
     font-size: 1.15rem;
+  }
+
+  .shown {
+    display: grid;
+    gap: 0.35rem;
+
+    .hint {
+      margin: 0;
+    }
   }
 
   .delete {

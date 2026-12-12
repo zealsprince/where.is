@@ -786,14 +786,22 @@
     textarea,
     select {
       width: 100%;
+      min-height: 0;
       padding: 0.2rem 0;
       border: 0;
       border-bottom: 1px dashed var(--ink-soft);
       border-radius: 0;
-      background: transparent;
+      background-color: transparent;
+      box-shadow: none;
       color: var(--ink);
       font-family: inherit;
       font-size: 0.9rem;
+    }
+
+    // Room for the chevron the select draws at its end
+    select {
+      padding-right: 1.4rem;
+      background-position: calc(100% - 0.65rem) 52%, calc(100% - 0.35rem) 52%;
     }
 
     textarea {

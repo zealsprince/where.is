@@ -26,14 +26,16 @@
     {:else}
       <p>{t('invite.intro')}</p>
       <form class="form" method="POST">
-        <label>
-          {t('login.email')}
-          <input type="email" name="email" required autocomplete="email" value={form?.email ?? ''} />
-        </label>
+        <div class="field">
+          <label for="invite-email">{t('login.email')}</label>
+          <div class="joined">
+            <input id="invite-email" type="email" name="email" required autocomplete="email" value={form?.email ?? ''} />
+            <button type="submit">{t('login.submit')}</button>
+          </div>
+        </div>
         {#if form?.error}
           <p role="alert">{form.error}</p>
         {/if}
-        <button type="submit">{t('login.submit')}</button>
       </form>
     {/if}
   </Postcard>

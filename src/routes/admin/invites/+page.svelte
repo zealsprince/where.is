@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { onMount } from 'svelte'
+  import Choice from '#lib/components/form/Choice.svelte'
+  import More from '#lib/components/form/More.svelte'
   import Person from '#lib/components/Person.svelte'
   import Postdate from '#lib/components/Postdate.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
@@ -78,7 +80,7 @@
       {:else}
         <p>{t('admin.invites.linkReady')}</p>
       {/if}
-      <p class="link">
+      <p class="link joined">
         <input readonly value={link} aria-label={t('admin.invites.byLink')} onfocus={event => event.currentTarget.select()} />
         {#if hydrated}
           <button type="button" onclick={() => copy(link)}>{copied
@@ -92,27 +94,28 @@
   <section>
     <h2>{t('admin.invites.new')}</h2>
     <form method="POST" action="?/create" class="form">
-      <label>
-        {t('admin.invites.note')}
-        <input name="note" value={form?.note ?? ''} />
-      </label>
-      <label>
-        {t('admin.invites.email')}
-        <input name="email" type="email" autocomplete="off" value={form?.email ?? ''} />
-      </label>
-      <small>{t('admin.invites.emailHint')}</small>
-      <label>
-        {t('admin.invites.language')}
-        <select name="locale">
-          {#each LOCALES as locale (locale)}
-            <option value={locale} selected={locale === (form?.locale ?? i18n.locale)}>{t(`passport.languages.${locale}`)}</option>
-          {/each}
-        </select>
-      </label>
-      <label>
-        {t('admin.invites.days')}
-        <input name="days" type="number" min="1" step="1" value={form?.days ?? ''} />
-      </label>
+      <div class="form-row">
+        <label class="grow">
+          {t('admin.invites.note')}
+          <input name="note" value={form?.note ?? ''} />
+        </label>
+        <label class="grow">
+          {t('admin.invites.email')}
+          <input name="email" type="email" autocomplete="off" value={form?.email ?? ''} />
+        </label>
+      </div>
+      <p class="hint">{t('admin.invites.emailHint')}</p>
+      <!-- The email's language starts on mine and most invites never run out, so both usually stay shut -->
+      <More label={t('admin.invites.more')} open={Boolean(form?.days) || Boolean(form?.locale && form.locale !== i18n.locale)}>
+        <Choice name="locale" legend={t('admin.invites.language')} options={LOCALES.map(locale => ({
+          value: locale,
+          label: t(`passport.languages.${locale}`),
+        }))} value={form?.locale ?? i18n.locale} />
+        <label class="days">
+          {t('admin.invites.days')}
+          <input name="days" type="number" min="1" step="1" inputmode="numeric" value={form?.days ?? ''} />
+        </label>
+      </More>
       {#if form?.error}
         <p role="alert">{form.error}</p>
       {/if}
@@ -192,11 +195,12 @@
     }
   }
 
+  .days {
+    max-width: 18rem;
+  }
+
   .link {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.5rem;
-    padding-top: 0.6rem;
+    margin-top: 0.6rem;
 
     input {
       font-family: var(--font-type);

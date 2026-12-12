@@ -11,6 +11,11 @@
   import { page } from '$app/state'
   import { untrack } from 'svelte'
   import Flag from '#lib/components/Flag.svelte'
+  import DateRange from '#lib/components/form/DateRange.svelte'
+  import ModeChoice from '#lib/components/form/ModeChoice.svelte'
+  import More from '#lib/components/form/More.svelte'
+  import VisibilityChoice from '#lib/components/form/VisibilityChoice.svelte'
+  import Where from '#lib/components/form/Where.svelte'
   import LinkPreview from '#lib/components/LinkPreview.svelte'
   import PhotoViewer from '#lib/components/PhotoViewer.svelte'
   import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
@@ -24,7 +29,7 @@
   import TripMap from '#lib/components/TripMap.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { interleave, placeEntries } from '#lib/itinerary.ts'
-  import { dateMark, MODES, tripLook } from '#lib/look.ts'
+  import { dateMark, tripLook } from '#lib/look.ts'
   import { dayTripRoutes, stopNumbers } from '#lib/map/bounds.ts'
   import { tiltFor } from '#lib/map/pins.ts'
   import { strung } from '#lib/map/strung.ts'
@@ -34,7 +39,6 @@
   import { spaceName } from '#lib/spaces.ts'
   import { StretchDraft } from '#lib/stretch.svelte.ts'
   import { failureText, toast } from '#lib/toast.svelte.ts'
-  import { VISIBILITIES } from '#lib/visibility.ts'
 
   const { data, form }: PageProps = $props()
   const i18n = useI18n()
@@ -414,7 +418,7 @@
 
   <Postcard tag="header" tilt={false} class="trip-header">
     {#if editingTrip}
-      <form method="POST" action="?/saveTrip" class="edit" use:enhance={closeOnSave(() => editingTrip = false)}>
+      <form method="POST" action="?/saveTrip" class="edit form compact" use:enhance={closeOnSave(() => editingTrip = false)}>
         <label>
           {t('admin.trips.fields.title')}
           <input name="title" required value={data.trip.title} />
@@ -423,37 +427,22 @@
           {t('admin.trips.fields.summary')}
           <textarea name="summary" rows="2">{data.trip.summary ?? ''}</textarea>
         </label>
-        <div class="row">
-          <label>
-            {t('admin.trips.fields.startDate')}
-            <input name="startDate" type="date" required value={data.trip.startDate} />
-          </label>
-          <label>
-            {t('admin.trips.fields.endDate')}
-            <input name="endDate" type="date" value={data.trip.endDate ?? ''} />
-          </label>
-          <label>
-            {t('admin.trips.fields.mode')}
-            <select name="mode">
-              <option value="" selected={!data.trip.mode}>{t('admin.trips.modeNone')}</option>
-              {#each MODES as option (option)}
-                <option value={option} selected={option === data.trip.mode}>{t(`look.modes.${option}`)}</option>
-              {/each}
-            </select>
-          </label>
-          <label>
-            {t('admin.trips.fields.visibility')}
-            <select name="visibility">
-              {#each VISIBILITIES as visibility (visibility)}
-                <option value={visibility} selected={visibility === data.trip.visibility}>{t(`admin.trips.visibility.${visibility}`)}</option>
-              {/each}
-            </select>
-          </label>
-        </div>
+        <DateRange legend={t('form.when')} from={{
+          name: 'startDate',
+          label: t('admin.trips.fields.startDate'),
+          value: data.trip.startDate,
+          required: true,
+        }} to={{
+          name: 'endDate',
+          label: t('admin.trips.fields.endDate'),
+          value: data.trip.endDate,
+        }} />
+        <ModeChoice value={data.trip.mode} />
+        <VisibilityChoice value={data.trip.visibility} />
         {#if failed('trip')}
-          <p class="error">{failed('trip')?.error}</p>
+          <p class="error" role="alert">{failed('trip')?.error}</p>
         {/if}
-        <div class="actions">
+        <div class="form-actions">
           <button type="submit">{t('trip.save')}</button>
           <button type="button" onclick={() => editingTrip = false}>{t('trip.cancel')}</button>
         </div>
@@ -555,7 +544,7 @@
   {/if}
 
   {#snippet stopFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, arriveOn?: string | null, departOn?: string | null, arrivedBy?: string | null, base?: boolean | null, stopover?: boolean | null, note?: string | null })}
-    <div class="row">
+    <div class="form-row">
       <label class="grow">
         {t('admin.trips.fields.name')}
         <input name="name" required value={values.name ?? ''} />
@@ -565,52 +554,39 @@
         <input name="country" value={values.country ?? ''} />
       </label>
     </div>
-    <div class="row">
-      <label>
-        {t('admin.trips.fields.arriveOn')}
-        <input name="arriveOn" type="date" value={values.arriveOn ?? ''} />
+    <DateRange legend={t('form.when')} from={{
+      name: 'arriveOn',
+      label: t('admin.trips.fields.arriveOn'),
+      value: values.arriveOn,
+    }} to={{
+      name: 'departOn',
+      label: t('admin.trips.fields.departOn'),
+      value: values.departOn,
+    }} />
+    <ModeChoice name="arrivedBy" legend={t('admin.trips.fields.arrivedBy')} value={values.arrivedBy} />
+    <div class="checks">
+      <label class="check">
+        <input type="checkbox" name="base" checked={values.base === true} />
+        {t('admin.trips.fields.base')}
       </label>
-      <label>
-        {t('admin.trips.fields.departOn')}
-        <input name="departOn" type="date" value={values.departOn ?? ''} />
-      </label>
-      <label class="grow">
-        {t('admin.trips.fields.arrivedBy')}
-        <select name="arrivedBy">
-          <option value="" selected={!values.arrivedBy}>{t('admin.trips.modeNone')}</option>
-          {#each MODES as option (option)}
-            <option value={option} selected={option === values.arrivedBy}>{t(`look.modes.${option}`)}</option>
-          {/each}
-        </select>
-      </label>
-    </div>
-    <label class="check">
-      <input type="checkbox" name="base" checked={values.base === true} />
-      {t('admin.trips.fields.base')}
-    </label>
-    <label class="check">
-      <input type="checkbox" name="stopover" checked={values.stopover === true} />
-      {t('admin.trips.fields.stopover')}
-    </label>
-    <label>
-      {t('admin.trips.fields.note')}
-      <textarea name="note" rows="2">{values.note ?? ''}</textarea>
-    </label>
-    <div class="row">
-      <label>
-        {t('admin.trips.fields.lat')}
-        <input name="lat" type="number" step="any" min="-90" max="90" value={values.lat ?? ''} />
-      </label>
-      <label>
-        {t('admin.trips.fields.lng')}
-        <input name="lng" type="number" step="any" min="-180" max="180" value={values.lng ?? ''} />
+      <label class="check">
+        <input type="checkbox" name="stopover" checked={values.stopover === true} />
+        {t('admin.trips.fields.stopover')}
       </label>
     </div>
-    <p class="hint">{t('trip.coordinatesHint')}</p>
+    <!-- The map position is the lookup's job unless it got it wrong, so it folds away with the note -->
+    <More label={t('form.noteAndMap')} open={Boolean(values.note)}>
+      <label>
+        {t('admin.trips.fields.note')}
+        <textarea name="note" rows="2">{values.note ?? ''}</textarea>
+      </label>
+      <Where values={[values.lat, values.lng]} />
+      <p class="hint">{t('trip.coordinatesHint')}</p>
+    </More>
   {/snippet}
 
   {#snippet entryForm(values: { id?: number, date?: string | null, title?: string | null, stopId?: number | null, body?: string | null })}
-    <div class="row">
+    <div class="form-row">
       <label>
         {t('admin.trips.fields.date')}
         <input name="date" type="date" required value={values.date ?? data.trip.startDate} />
@@ -700,13 +676,13 @@
           {@const mark = dateMark(entry.id)}
           {@const scope = `entry-${entry.id}`}
           {#if editingEntry === entry.id}
-            <form method="POST" action="?/updateEntry" class="edit" use:enhance={closeOnSave(() => editingEntry = null)}>
+            <form method="POST" action="?/updateEntry" class="edit form compact" use:enhance={closeOnSave(() => editingEntry = null)}>
               <input type="hidden" name="id" value={entry.id} />
               {@render entryForm(entry)}
               {#if failed(scope)}
-                <p class="error">{failed(scope)?.error}</p>
+                <p class="error" role="alert">{failed(scope)?.error}</p>
               {/if}
-              <div class="actions">
+              <div class="form-actions">
                 <button type="submit">{t('trip.save')}</button>
                 <button type="button" onclick={() => editingEntry = null}>{t('trip.cancel')}</button>
                 <button type="submit" formaction="?/deleteEntry" class="danger" onclick={guardDelete(t('trip.confirmDeleteEntry'))}>{t('trip.deleteEntry')}</button>
@@ -754,12 +730,12 @@
 
   {#snippet addEntry(stopId: number | null, date: string, label: string)}
     {#if addingEntry?.stopId === stopId}
-      <form method="POST" action="?/addEntry" class="edit adding" use:enhance={closeOnSave(() => addingEntry = null)}>
+      <form method="POST" action="?/addEntry" class="edit adding form compact" use:enhance={closeOnSave(() => addingEntry = null)}>
         {@render entryForm({ stopId, date })}
         {#if failed('newEntry')}
-          <p class="error">{failed('newEntry')?.error}</p>
+          <p class="error" role="alert">{failed('newEntry')?.error}</p>
         {/if}
-        <div class="actions">
+        <div class="form-actions">
           <button type="submit">{t('trip.save')}</button>
           <button type="button" onclick={() => addingEntry = null}>{t('trip.cancel')}</button>
         </div>
@@ -772,7 +748,7 @@
   {#snippet addPhotos(stopId: number)}
     {#if addingPhotos === stopId}
       {@const here = data.entries.filter(entry => entry.stopId === stopId)}
-      <form method="POST" action="?/addPhotos" enctype="multipart/form-data" class="edit adding" use:enhance={upload(stopId)}>
+      <form method="POST" action="?/addPhotos" enctype="multipart/form-data" class="edit adding form compact" use:enhance={upload(stopId)}>
         <input type="hidden" name="stopId" value={stopId} />
         <label>
           {t('trip.photoFiles')}
@@ -790,16 +766,16 @@
           </label>
         {/if}
         {#if failed('newPhotos')}
-          <p class="error">{failed('newPhotos')?.error}</p>
+          <p class="error" role="alert">{failed('newPhotos')?.error}</p>
         {/if}
         {#if uploaded?.stopId === stopId && uploaded.failures.length}
-          <ul class="error">
+          <ul class="error" role="alert">
             {#each uploaded.failures as failure, at (at)}
               <li>{failure.name}: {failure.error}</li>
             {/each}
           </ul>
         {/if}
-        <div class="actions">
+        <div class="form-actions">
           <button type="submit" disabled={uploading}>{uploading
             ? t('trip.uploading')
             : t('trip.upload')}</button>
@@ -844,13 +820,13 @@
               </span>
 
               {#if editingStop === stop.id}
-                <form method="POST" action="?/updateStop" class="edit" use:enhance={closeOnSave(() => editingStop = null)}>
+                <form method="POST" action="?/updateStop" class="edit form compact" use:enhance={closeOnSave(() => editingStop = null)}>
                   <input type="hidden" name="id" value={stop.id} />
                   {@render stopFields(stop)}
                   {#if failed(scope)}
-                    <p class="error">{failed(scope)?.error}</p>
+                    <p class="error" role="alert">{failed(scope)?.error}</p>
                   {/if}
-                  <div class="actions">
+                  <div class="form-actions">
                     <button type="submit">{t('trip.save')}</button>
                     <button type="button" onclick={() => editingStop = null}>{t('trip.cancel')}</button>
                     <button type="submit" formaction="?/deleteStop" class="danger" onclick={guardDelete(t('trip.confirmDeleteStop'))}>{t('trip.deleteStop')}</button>
@@ -943,12 +919,12 @@
     {#if data.contributes}
       <div class="adds">
         {#if addingStop}
-          <form method="POST" action="?/addStop" class="edit adding" use:enhance={closeOnSave(() => addingStop = false)}>
+          <form method="POST" action="?/addStop" class="edit adding form compact" use:enhance={closeOnSave(() => addingStop = false)}>
             {@render stopFields({})}
             {#if failed('newStop')}
-              <p class="error">{failed('newStop')?.error}</p>
+              <p class="error" role="alert">{failed('newStop')?.error}</p>
             {/if}
-            <div class="actions">
+            <div class="form-actions">
               <button type="submit">{t('trip.save')}</button>
               <button type="button" onclick={() => addingStop = false}>{t('trip.cancel')}</button>
             </div>
@@ -1292,59 +1268,42 @@
 
   // Editing in place: plain forms on the same paper, and quiet buttons that only I ever see
   .edit {
-    display: grid;
-    gap: 0.6rem;
     margin: 0 0 1rem;
 
     // Mine from the foot of a stop or the list, with a little air above
     &.adding {
       margin-top: 1rem;
     }
-
-    label {
-      display: grid;
-      gap: 0.2rem;
-      font-family: var(--font-type);
-      font-size: 0.8rem;
-    }
-
-    input,
-    textarea,
-    select {
-      font: inherit;
-      font-family: var(--font-body, inherit);
-      font-size: 0.95rem;
-    }
   }
 
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-
-    > .grow {
-      flex: 1 1 12rem;
-    }
+  .checks {
+    display: grid;
+    gap: 0.35rem;
   }
 
   .edit .check {
     display: flex;
     gap: 0.5rem;
-    align-items: center;
-  }
+    align-items: baseline;
+    color: var(--ink-soft);
+    font-size: 0.88rem;
+    line-height: 1.35;
 
-  .actions {
-    display: flex;
-    gap: 0.5rem;
+    input {
+      flex: none;
+      translate: 0 0.1rem;
+    }
   }
 
   .error {
     margin: 0;
+    border-color: var(--error);
     color: var(--error);
   }
 
+  // In the itinerary --stamp is the trip's ink, so the red comes from the page instead
   .danger {
-    margin-inline-start: auto;
+    border-color: var(--error);
     color: var(--error);
   }
 

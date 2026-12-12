@@ -2,13 +2,18 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import Flag from '#lib/components/Flag.svelte'
+  import DateRange from '#lib/components/form/DateRange.svelte'
+  import Either from '#lib/components/form/Either.svelte'
+  import More from '#lib/components/form/More.svelte'
+  import VisibilityChoice from '#lib/components/form/VisibilityChoice.svelte'
+  import Where from '#lib/components/form/Where.svelte'
   import Person from '#lib/components/Person.svelte'
   import Postdate from '#lib/components/Postdate.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { narrower, VISIBILITIES } from '#lib/visibility.ts'
+  import { narrower } from '#lib/visibility.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDate } = useI18n()
@@ -45,78 +50,89 @@
   {/if}
 {/snippet}
 
-{#snippet visibilitySelect(value: string | null | undefined, fallback: string)}
-  <label>
-    {t('admin.trips.fields.visibility')}
-    <select name="visibility">
-      {#each VISIBILITIES as visibility (visibility)}
-        <option value={visibility} selected={visibility === (value || fallback)}>{t(`admin.trips.visibility.${visibility}`)}</option>
-      {/each}
-    </select>
-  </label>
-{/snippet}
-
-{#snippet destinationFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, note?: string | null, visibility?: string | null }, creating: boolean)}
-  <div class="pair">
-    <label>
+<!-- Name and country up top, who sees it beside the button. The note and the map position fold away, since I mostly
+     leave the map to the lookup -->
+{#snippet destinationFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, note?: string | null, visibility?: string | null }, creating: boolean, held: boolean, submit: string)}
+  <div class="form-row">
+    <label class="grow">
       {t('admin.someday.fields.name')}
       <input name="name" required value={values.name ?? ''} />
     </label>
-    <label>
+    <label class="grow">
       {t('admin.someday.fields.country')}
       <input name="country" value={values.country ?? ''} />
     </label>
   </div>
-  <div class="pair">
+  <More label={t('form.noteAndMap')} open={Boolean(values.note) || (held && Boolean(values.lat || values.lng))}>
     <label>
-      {t('admin.trips.fields.lat')}
-      <input name="lat" type="number" step="any" min="-90" max="90" value={values.lat ?? ''} />
+      {t('admin.someday.fields.note')}
+      <textarea name="note" rows="2">{values.note ?? ''}</textarea>
     </label>
-    <label>
-      {t('admin.trips.fields.lng')}
-      <input name="lng" type="number" step="any" min="-180" max="180" value={values.lng ?? ''} />
-    </label>
+    <Where values={[values.lat, values.lng]} />
+    {#if creating}
+      <p class="hint">{t('admin.someday.coordinatesHint')}</p>
+    {/if}
+  </More>
+  <div class="form-foot">
+    <VisibilityChoice value={values.visibility || 'public'} />
+    <div class="form-actions">
+      <button type="submit">{submit}</button>
+    </div>
   </div>
-  {#if creating}
-    <small>{t('admin.someday.coordinatesHint')}</small>
-  {/if}
-  <label>
-    {t('admin.someday.fields.note')}
-    <textarea name="note" rows="2">{values.note ?? ''}</textarea>
-  </label>
-  {@render visibilitySelect(values.visibility, 'public')}
 {/snippet}
 
-{#snippet planForms(id: number, tripId: number | null, values: { tripId?: string, startDate?: string, endDate?: string, visibility?: string })}
-  {#if data.trips.length}
-    <h3>{t('admin.someday.existingTrip')}</h3>
-    <form method="POST" action="?/plan" class="line">
+<!-- Planning is one of two things: start a trip for the place, or tie it to one I already have. One shows at a time.
+     A failed try comes back on the way it was sent from -->
+{#snippet planForms(id: number, tripId: number | null, values: { tripId?: string, startDate?: string, endDate?: string, visibility?: string } | null)}
+  {#snippet fresh()}
+    <form method="POST" action="?/plan" class="form compact">
       <input type="hidden" name="id" value={id} />
-      <label class="grow">
-        {t('admin.someday.fields.trip')}
-        <select name="tripId" required>
-          {#each data.trips as trip (trip.id)}
-            <option value={trip.id} selected={String(trip.id) === String(values.tripId ?? tripId ?? '')}>{trip.title}</option>
-          {/each}
-        </select>
-      </label>
-      <button type="submit">{t('admin.someday.link')}</button>
+      <DateRange legend={t('form.when')} from={{
+        name: 'startDate',
+        label: t('admin.trips.fields.startDate'),
+        value: values?.startDate,
+        required: true,
+      }} to={{
+        name: 'endDate',
+        label: t('admin.trips.fields.endDate'),
+        value: values?.endDate,
+      }} />
+      <div class="form-foot">
+        <VisibilityChoice value={values?.visibility || 'guests'} />
+        <div class="form-actions">
+          <button type="submit">{t('admin.someday.createTrip')}</button>
+        </div>
+      </div>
     </form>
+  {/snippet}
+
+  {#if data.trips.length}
+    {#snippet existing()}
+      <form method="POST" action="?/plan" class="form compact">
+        <input type="hidden" name="id" value={id} />
+        <label class="bare visually-hidden" for="plan-trip-{id}">{t('admin.someday.fields.trip')}</label>
+        <div class="joined">
+          <select id="plan-trip-{id}" name="tripId" required>
+            {#each data.trips as trip (trip.id)}
+              <option value={trip.id} selected={String(trip.id) === String(values?.tripId ?? tripId ?? '')}>{trip.title}</option>
+            {/each}
+          </select>
+          <button type="submit">{t('admin.someday.link')}</button>
+        </div>
+      </form>
+    {/snippet}
+
+    <Either name="plan-way-{id}" legend={t('admin.someday.planWith')} labels={[
+      t('admin.someday.newTrip'),
+      t('admin.someday.existingTrip'),
+    ]} chosen={(values
+      ? values.tripId
+      : tripId !== null)
+      ? 1
+      : 0} first={fresh} second={existing} />
+  {:else}
+    {@render fresh()}
   {/if}
-  <h3>{t('admin.someday.newTrip')}</h3>
-  <form method="POST" action="?/plan" class="line">
-    <input type="hidden" name="id" value={id} />
-    <label>
-      {t('admin.trips.fields.startDate')}
-      <input name="startDate" type="date" required value={values.startDate ?? ''} />
-    </label>
-    <label>
-      {t('admin.trips.fields.endDate')}
-      <input name="endDate" type="date" value={values.endDate ?? ''} />
-    </label>
-    {@render visibilitySelect(values.visibility, 'guests')}
-    <button type="submit">{t('admin.someday.createTrip')}</button>
-  </form>
 {/snippet}
 
 <main class="page split">
@@ -149,22 +165,29 @@
               {@render status(scope)}
 
               <!-- What they typed is a start. The place it becomes is mine to name -->
-              <form method="POST" action="?/accept" class="form">
+              <form method="POST" action="?/accept" class="form compact">
                 <input type="hidden" name="id" value={suggestion.id} />
-                <label>
-                  {t('admin.someday.fields.name')}
-                  <input name="name" required value={values?.name ?? suggestion.place} />
-                </label>
-                <label>
-                  {t('admin.someday.fields.country')}
-                  <input name="country" value={values?.country ?? ''} />
-                </label>
-                {@render visibilitySelect(values?.visibility, 'guests')}
-                <button type="submit">{t('admin.someday.accept')}</button>
+                <div class="form-row">
+                  <label class="grow">
+                    {t('admin.someday.fields.name')}
+                    <input name="name" required value={values?.name ?? suggestion.place} />
+                  </label>
+                  <label class="grow">
+                    {t('admin.someday.fields.country')}
+                    <input name="country" value={values?.country ?? ''} />
+                  </label>
+                </div>
+                <div class="form-foot">
+                  <VisibilityChoice value={values?.visibility || 'guests'} />
+                  <div class="form-actions">
+                    <!-- Belongs to the decline form below, so both answers sit on one line -->
+                    <button type="submit" form="decline-{suggestion.id}" class="quiet">{t('admin.someday.decline')}</button>
+                    <button type="submit">{t('admin.someday.accept')}</button>
+                  </div>
+                </div>
               </form>
-              <form method="POST" action="?/decline">
+              <form method="POST" action="?/decline" id="decline-{suggestion.id}">
                 <input type="hidden" name="id" value={suggestion.id} />
-                <button type="submit">{t('admin.someday.decline')}</button>
               </form>
             </li>
           {/each}
@@ -193,9 +216,8 @@
   <section>
     <h2>{t('admin.someday.new')}</h2>
     <form method="POST" action="?/create" class="form">
-      {@render destinationFields(failed('newDestination') ?? {}, true)}
       {@render status('newDestination')}
-      <button type="submit">{t('admin.someday.create')}</button>
+      {@render destinationFields(failed('newDestination') ?? {}, true, true, t('admin.someday.create'))}
     </form>
   </section>
 
@@ -235,8 +257,13 @@
             {#if destination.note}
               <p class="note">{destination.note}</p>
             {/if}
-            {@render status(scope)}
-            {@render status(planScope)}
+            <!-- A failed edit or plan shows its error inside the panel it came from, which stays open -->
+            {#if !failed(scope)}
+              {@render status(scope)}
+            {/if}
+            {#if !failed(planScope)}
+              {@render status(planScope)}
+            {/if}
 
             <form method="POST" action="?/delete" class="card-tool" onsubmit={event => confirmDelete(event, name)}>
               <input type="hidden" name="id" value={destination.id} />
@@ -248,17 +275,22 @@
               <summary class="glyph-button card-tool" style:--slot={2} title={t('admin.someday.editPlace', { name })} aria-label={t('admin.someday.editPlace', { name })}>
                 <ToolGlyph tool="edit" />
               </summary>
-              <form method="POST" action="?/update" class="form">
+              {#if failed(scope)}
+                {@render status(scope)}
+              {/if}
+              <form method="POST" action="?/update" class="form compact">
                 <input type="hidden" name="id" value={destination.id} />
-                {@render destinationFields(failed(scope) ?? destination, false)}
-                <button type="submit">{t('admin.trips.save')}</button>
+                {@render destinationFields(failed(scope) ?? destination, false, Boolean(failed(scope)), t('admin.trips.save'))}
               </form>
             </details>
             <details class="card-panel" name="place-{destination.id}" open={Boolean(failed(planScope))}>
               <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.someday.planPlace', { name })} aria-label={t('admin.someday.planPlace', { name })}>
                 <ToolGlyph tool="plan" />
               </summary>
-              {@render planForms(destination.id, destination.tripId, failed(planScope) ?? {})}
+              {#if failed(planScope)}
+                {@render status(planScope)}
+              {/if}
+              {@render planForms(destination.id, destination.tripId, failed(planScope))}
             </details>
           </li>
         {/each}
@@ -270,30 +302,6 @@
 </main>
 
 <style lang="scss">
-  // Two short fields side by side, stacking when the column gets narrow
-  .pair {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
-    gap: 0.75rem;
-  }
-
-  // A form on one line: its fields and its button, wrapping as it has to
-  .line {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 0.75rem;
-    align-items: end;
-
-    label {
-      display: grid;
-      gap: 0.25rem;
-    }
-
-    .grow {
-      flex: 1 1 12rem;
-    }
-  }
-
   // ── The list ──
 
   .destinations {
@@ -302,15 +310,6 @@
 
     p {
       margin: 0;
-    }
-
-    h3 {
-      margin: 0.25rem 0 0.5rem;
-      font-size: 0.95rem;
-    }
-
-    .line + h3 {
-      margin-top: 1rem;
     }
   }
 
@@ -323,6 +322,13 @@
 
   .head {
     margin-bottom: 0.35rem;
+  }
+
+  // The error a panel's form came back with, at the top of the panel
+  .card-panel > [role='alert'] {
+    margin-bottom: 0.75rem;
+    padding-left: 0.7rem;
+    border-left: 2.5px solid var(--stamp);
   }
 
   // Why the stamp says less than the place was set to, in the margin under it

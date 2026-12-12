@@ -363,7 +363,9 @@
 
     select {
       width: auto;
-      padding: 0.1rem 0.3rem;
+      min-height: 0;
+      padding: 0.1rem 1.3rem 0.1rem 0.3rem;
+      background-position: calc(100% - 0.65rem) 52%, calc(100% - 0.35rem) 52%;
       border-style: dashed;
       border-width: 1px;
       font-family: var(--font-type);

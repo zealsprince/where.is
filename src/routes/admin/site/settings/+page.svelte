@@ -2,6 +2,7 @@
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
   import { formatBytes } from '#lib/bytes.ts'
+  import Choice from '#lib/components/form/Choice.svelte'
   import Pigeonholes from '#lib/components/Pigeonholes.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { spaceParam } from '#lib/spaces.ts'
@@ -40,19 +41,21 @@
         })
       : t('admin.site.settings.atRoot')}</p>
     <form method="POST" action="?/handle" class="form">
-      <label>
-        {t('space.handle')}
-        <input name="handle" minlength="2" maxlength="30" pattern="[a-z0-9\-]+" autocomplete="off" value={form?.scope === 'handle'
-          ? form.handle
-          : data.handle ?? ''} />
-      </label>
-      <p class="muted">{t('space.handleHint')} {t('admin.site.settings.handleHint')}</p>
+      <div class="field">
+        <label for="site-handle">{t('space.handle')}</label>
+        <div class="joined">
+          <input id="site-handle" name="handle" minlength="2" maxlength="30" pattern="[a-z0-9\-]+" autocomplete="off" value={form?.scope === 'handle'
+            ? form.handle
+            : data.handle ?? ''} />
+          <button type="submit">{t('admin.site.settings.save')}</button>
+        </div>
+      </div>
+      <p class="hint">{t('space.handleHint')} {t('admin.site.settings.handleHint')}</p>
       {#if form?.scope === 'handle' && 'error' in form}
         <p role="alert">{form.error}</p>
       {:else if form?.scope === 'handle' && 'saved' in form}
         <p role="status">{t('space.saved')}</p>
       {/if}
-      <button type="submit">{t('admin.site.settings.save')}</button>
     </form>
     {#if data.handle}
       <p><a href={resolve('/[[space=space]]', {})}>{t('admin.site.settings.seeLanding')}</a></p>
@@ -62,20 +65,29 @@
   <section>
     <h2>{t('admin.site.settings.signUps')}</h2>
     <form method="POST" action="?/signUps" class="form">
-      <label>
-        {t('admin.site.settings.whoSignsUp')}
-        <select name="signUps">
-          <option value="closed" selected={!data.signUps}>{t('admin.site.settings.signUpsClosed')}</option>
-          <option value="open" selected={data.signUps}>{t('admin.site.settings.signUpsOpen')}</option>
-        </select>
-      </label>
-      <p class="muted">{t('admin.site.settings.signUpsHint')}</p>
+      <div class="form-foot">
+        <Choice name="signUps" legend={t('admin.site.settings.whoSignsUp')} options={[
+          {
+            value: 'closed',
+            label: t('admin.site.settings.signUpsClosed'),
+          },
+          {
+            value: 'open',
+            label: t('admin.site.settings.signUpsOpen'),
+          },
+        ]} value={data.signUps
+          ? 'open'
+          : 'closed'} />
+        <div class="form-actions">
+          <button type="submit">{t('admin.site.settings.save')}</button>
+        </div>
+      </div>
+      <p class="hint">{t('admin.site.settings.signUpsHint')}</p>
       {#if form?.scope === 'signUps' && 'error' in form}
         <p role="alert">{form.error}</p>
       {:else if form?.scope === 'signUps' && 'saved' in form}
         <p role="status">{t('space.saved')}</p>
       {/if}
-      <button type="submit">{t('admin.site.settings.save')}</button>
     </form>
   </section>
 

@@ -5,16 +5,21 @@
   import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
   import Flag from '#lib/components/Flag.svelte'
+  import Choice from '#lib/components/form/Choice.svelte'
+  import ModeChoice from '#lib/components/form/ModeChoice.svelte'
+  import More from '#lib/components/form/More.svelte'
+  import VisibilityChoice from '#lib/components/form/VisibilityChoice.svelte'
+  import Where from '#lib/components/form/Where.svelte'
   import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
   import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
   import { placeEntries } from '#lib/itinerary.ts'
-  import { INK_NAMES, isMode, MODES, STAMP_SHAPES, tripLook } from '#lib/look.ts'
+  import { INK_NAMES, isMode, STAMP_SHAPES, tripLook } from '#lib/look.ts'
   import { stopNumbers } from '#lib/map/bounds.ts'
   import { photoUrl } from '#lib/photos.ts'
-  import { MEMBER_KINDS, PHOTO_VISIBILITIES, VISIBILITIES } from '#lib/visibility.ts'
+  import { MEMBER_KINDS, PHOTO_VISIBILITIES } from '#lib/visibility.ts'
 
   type Leg = PageProps['data']['legs'][number]
   type Place = PageProps['data']['home']['from']
@@ -142,7 +147,7 @@
 {/snippet}
 
 {#snippet buttons(remove?: string)}
-  <div class="actions">
+  <div class="form-actions">
     <button type="submit">{t('admin.trips.save')}</button>
     <button type="button" onclick={() => editing = null}>{t('trip.cancel')}</button>
     {#if remove}
@@ -163,33 +168,10 @@
   </label>
 {/snippet}
 
-{#snippet modeSelect(selected: string | null | undefined)}
-  <label>
-    {t('admin.trips.fields.mode')}
-    <select name="mode">
-      <option value="" selected={!selected}>{t('admin.trips.modeNone')}</option>
-      {#each MODES as option (option)}
-        <option value={option} selected={option === selected}>{t(`look.modes.${option}`)}</option>
-      {/each}
-    </select>
-  </label>
-{/snippet}
-
-{#snippet coordinates(names: [string, string], values: [string | number | null | undefined, string | number | null | undefined], required: boolean)}
-  <label class="coordinate">
-    {t('admin.trips.fields.lat')}
-    <input name={names[0]} type="number" step="any" min="-90" max="90" {required} value={values[0] ?? ''} />
-  </label>
-  <label class="coordinate">
-    {t('admin.trips.fields.lng')}
-    <input name={names[1]} type="number" step="any" min="-180" max="180" {required} value={values[1] ?? ''} />
-  </label>
-{/snippet}
-
 <!-- A new leg goes into the stretch it was added from, editing one can move it to another -->
 {#snippet legFields(values: { segment?: string | null, stopId?: string | number | null, fromName?: string | null, fromLat?: string | number | null, fromLng?: string | number | null, toName?: string | null, toLat?: string | number | null, toLng?: string | number | null, mode?: string | null, date?: string | null, label?: string | null }, moving: boolean)}
   {#if moving}
-    <div class="row">
+    <div class="form-row">
       <label>
         {t('admin.trips.fields.segment')}
         <select name="segment">
@@ -204,35 +186,50 @@
     <input type="hidden" name="segment" value={values.segment} />
     <input type="hidden" name="stopId" value={values.stopId ?? ''} />
   {/if}
-  <div class="row">
+  <div class="form-row">
     <label class="grow">
       {t('admin.trips.fields.fromName')}
       <input name="fromName" required value={values.fromName ?? ''} />
     </label>
-    {@render coordinates(['fromLat', 'fromLng'], [values.fromLat, values.fromLng], true)}
+    <Where names={['fromLat', 'fromLng']} values={[values.fromLat, values.fromLng]} required legend={t('admin.trips.legOnMap', {
+      name: t('admin.trips.fields.fromName'),
+    })} quietLegend />
   </div>
-  <div class="row">
+  <div class="form-row">
     <label class="grow">
       {t('admin.trips.fields.toName')}
       <input name="toName" required value={values.toName ?? ''} />
     </label>
-    {@render coordinates(['toLat', 'toLng'], [values.toLat, values.toLng], true)}
+    <Where names={['toLat', 'toLng']} values={[values.toLat, values.toLng]} required legend={t('admin.trips.legOnMap', {
+      name: t('admin.trips.fields.toName'),
+    })} quietLegend />
   </div>
-  <div class="row">
-    {@render modeSelect(values.mode)}
+  <ModeChoice value={values.mode} />
+  <More label={t('form.legMore')} open={Boolean(values.date || values.label)}>
+    <div class="form-row">
+      <label>
+        {t('admin.trips.fields.legDate')}
+        <input name="date" type="date" value={values.date ?? ''} />
+      </label>
+      <label class="grow">
+        {t('admin.trips.fields.legLabel')}
+        <input name="label" value={values.label ?? ''} />
+      </label>
+    </div>
+  </More>
+{/snippet}
+
+{#snippet noteField(values: { note?: string | null })}
+  <More label={t('form.note')} open={Boolean(values.note)}>
     <label>
-      {t('admin.trips.fields.legDate')}
-      <input name="date" type="date" value={values.date ?? ''} />
+      {t('admin.trips.fields.note')}
+      <textarea name="note" rows="2">{values.note ?? ''}</textarea>
     </label>
-    <label class="grow">
-      {t('admin.trips.fields.legLabel')}
-      <input name="label" value={values.label ?? ''} />
-    </label>
-  </div>
+  </More>
 {/snippet}
 
 {#snippet dayTripFields(values: { title?: string | null, date?: string | null, note?: string | null, mode?: string | null })}
-  <div class="row">
+  <div class="form-row">
     <label class="grow">
       {t('admin.trips.fields.title')}
       <input name="title" required value={values.title ?? ''} />
@@ -241,41 +238,44 @@
       {t('admin.trips.fields.dayTripDate')}
       <input name="date" type="date" value={values.date ?? ''} />
     </label>
-    {@render modeSelect(values.mode)}
   </div>
-  <label>
-    {t('admin.trips.fields.note')}
-    <textarea name="note" rows="2">{values.note ?? ''}</textarea>
-  </label>
+  <ModeChoice value={values.mode} />
+  {@render noteField(values)}
 {/snippet}
 
-{#snippet pinFields(values: { name?: string | null, lat?: string | number | null, lng?: string | number | null, note?: string | null }, required: boolean)}
-  <div class="row">
-    <label class="grow">
-      {t('admin.trips.fields.name')}
-      <input name="name" required value={values.name ?? ''} />
-    </label>
-    {@render coordinates(['lat', 'lng'], [values.lat, values.lng], required)}
-  </div>
-  {#if !required}
-    <small>{t('admin.someday.coordinatesHint')}</small>
-  {/if}
+<!-- A pin I'm adding can leave the map to the lookup, so its coordinates fold away with the note. One already placed
+     keeps them out where I can change them -->
+{#snippet pinFields(values: { name?: string | null, lat?: string | number | null, lng?: string | number | null, note?: string | null }, required: boolean, held: boolean)}
   <label>
-    {t('admin.trips.fields.note')}
-    <textarea name="note" rows="2">{values.note ?? ''}</textarea>
+    {t('admin.trips.fields.name')}
+    <input name="name" required value={values.name ?? ''} />
   </label>
+  {#if required}
+    <Where values={[values.lat, values.lng]} required />
+    {@render noteField(values)}
+  {:else}
+    <More label={t('form.noteAndMap')} open={Boolean(values.note) || (held && Boolean(values.lat || values.lng))}>
+      <label>
+        {t('admin.trips.fields.note')}
+        <textarea name="note" rows="2">{values.note ?? ''}</textarea>
+      </label>
+      <Where values={[values.lat, values.lng]} />
+      <p class="hint">{t('admin.someday.coordinatesHint')}</p>
+    </More>
+  {/if}
 {/snippet}
 
 {#snippet photoVisibility(selected: string | null | undefined, label: string)}
-  <label class="grow">
-    {label}
-    <select name="visibility">
-      <option value="" selected={!selected}>{t('admin.trips.photoVisibility.all')}</option>
-      {#each PHOTO_VISIBILITIES as visibility (visibility)}
-        <option value={visibility} selected={visibility === selected}>{t(`admin.trips.photoVisibility.${visibility}`)}</option>
-      {/each}
-    </select>
-  </label>
+  <Choice name="visibility" legend={label} options={[
+    {
+      value: '',
+      label: t('admin.trips.photoVisibility.all'),
+    },
+    ...PHOTO_VISIBILITIES.map(visibility => ({
+      value: visibility,
+      label: t(`admin.trips.photoVisibility.${visibility}`),
+    })),
+  ]} value={selected} />
 {/snippet}
 
 {#snippet photoFields(values: { caption?: string | null, stopId?: string | number | null, entryId?: string | number | null, visibility?: string | null })}
@@ -283,7 +283,7 @@
     {t('admin.trips.fields.caption')}
     <input name="caption" value={values.caption ?? ''} />
   </label>
-  <div class="row">
+  <div class="form-row">
     {@render stopSelect(values.stopId, t('admin.trips.fields.stop'))}
     <label class="grow">
       {t('admin.trips.fields.photoEntry')}
@@ -316,7 +316,7 @@
           </div>
           {@render status(scope)}
           {#if editing === scope}
-            <form method="POST" action="?/updateLeg" class="edit" use:enhance={closeOnSave}>
+            <form method="POST" action="?/updateLeg" class="form compact panel" use:enhance={closeOnSave}>
               <input type="hidden" name="id" value={leg.id} />
               {@render legFields(failed(scope) ?? leg, true)}
               {@render buttons('?/deleteLeg')}
@@ -359,7 +359,7 @@
       </div>
       {@render legList(legs)}
       {#if editing === addScope}
-        <form method="POST" action="?/addLeg" class="edit" use:enhance={closeOnSave}>
+        <form method="POST" action="?/addLeg" class="form compact panel" use:enhance={closeOnSave}>
           {@render legFields(failed(addScope) ?? { segment, stopId }, false)}
           {@render status(addScope)}
           {@render buttons()}
@@ -390,7 +390,7 @@
           </div>
           {@render status(scope)}
           {#if editing === scope}
-            <form method="POST" action="?/updateDayTrip" class="edit" use:enhance={closeOnSave}>
+            <form method="POST" action="?/updateDayTrip" class="form compact panel" use:enhance={closeOnSave}>
               <input type="hidden" name="id" value={dayTrip.id} />
               {@render dayTripFields(failed(scope) ?? dayTrip)}
               {@render buttons('?/deleteDayTrip')}
@@ -408,9 +408,9 @@
                   </div>
                   {@render status(scope)}
                   {#if editing === scope}
-                    <form method="POST" action="?/updatePin" class="edit" use:enhance={closeOnSave}>
+                    <form method="POST" action="?/updatePin" class="form compact panel" use:enhance={closeOnSave}>
                       <input type="hidden" name="id" value={pin.id} />
-                      {@render pinFields(failed(scope) ?? pin, true)}
+                      {@render pinFields(failed(scope) ?? pin, true, Boolean(failed(scope)))}
                       {@render buttons('?/deletePin')}
                     </form>
                   {/if}
@@ -420,9 +420,9 @@
           {/if}
 
           {#if editing === pinScope}
-            <form method="POST" action="?/addPin" class="edit" use:enhance={closeOnSave}>
+            <form method="POST" action="?/addPin" class="form compact panel" use:enhance={closeOnSave}>
               <input type="hidden" name="dayTripId" value={dayTrip.id} />
-              {@render pinFields(failed(pinScope) ?? {}, false)}
+              {@render pinFields(failed(pinScope) ?? {}, false, Boolean(failed(pinScope)))}
               {@render status(pinScope)}
               {@render buttons()}
             </form>
@@ -468,21 +468,12 @@
   {@render status('trip')}
   {#if editing === 'trip'}
     <div class="settings">
-      <form method="POST" action="?/saveTrip" class="edit" use:enhance={closeOnSave}>
-        <div class="row">
-          <label class="grow">
-            {t('admin.trips.fields.slug')}
-            <input name="slug" required value={failed('trip')?.slug ?? data.trip.slug} />
-          </label>
-          <label class="grow">
-            {t('admin.trips.fields.visibility')}
-            <select name="visibility">
-              {#each VISIBILITIES as visibility (visibility)}
-                <option value={visibility} selected={visibility === (failed('trip')?.visibility ?? data.trip.visibility)}>{t(`admin.trips.visibility.${visibility}`)}</option>
-              {/each}
-            </select>
-          </label>
-        </div>
+      <form method="POST" action="?/saveTrip" class="form compact" use:enhance={closeOnSave}>
+        <label>
+          {t('admin.trips.fields.slug')}
+          <input name="slug" required value={failed('trip')?.slug ?? data.trip.slug} />
+        </label>
+        <VisibilityChoice value={failed('trip')?.visibility ?? data.trip.visibility} />
         <fieldset class="look">
           <legend>{t('admin.trips.fields.ink')}</legend>
           <label class="swatch">
@@ -522,15 +513,11 @@
     <h2>{t('admin.trips.members.title')}</h2>
     <p class="aside">{t('admin.trips.members.hint')}</p>
 
-    {#snippet kindSelect(selected: string)}
-      <label>
-        {t('admin.trips.members.kind')}
-        <select name="kind">
-          {#each MEMBER_KINDS as kind (kind)}
-            <option value={kind} selected={kind === selected}>{t(`admin.trips.members.kinds.${kind}`)}</option>
-          {/each}
-        </select>
-      </label>
+    {#snippet kindChoice(selected: string)}
+      <Choice name="kind" legend={t('admin.trips.members.kind')} options={MEMBER_KINDS.map(kind => ({
+        value: kind,
+        label: t(`admin.trips.members.kinds.${kind}`),
+      }))} value={selected} />
     {/snippet}
 
     {#if data.members.length}
@@ -553,11 +540,15 @@
               <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.trips.members.change', { who })} aria-label={t('admin.trips.members.change', { who })}>
                 <ToolGlyph tool="edit" />
               </summary>
-              <form method="POST" action="?/setMember" class="member-form" use:enhance={closeOnSave}>
+              <form method="POST" action="?/setMember" class="form compact" use:enhance={closeOnSave}>
                 <input type="hidden" name="userId" value={member.id} />
                 <input type="hidden" name="change" value="on" />
-                {@render kindSelect(member.kind)}
-                <button type="submit">{t('admin.trips.save')}</button>
+                <div class="form-foot">
+                  {@render kindChoice(member.kind)}
+                  <div class="form-actions">
+                    <button type="submit">{t('admin.trips.save')}</button>
+                  </div>
+                </div>
               </form>
             </details>
           </li>
@@ -568,8 +559,8 @@
     {/if}
 
     {#if data.taggable.length}
-      <form method="POST" action="?/setMember" class="member-form" use:enhance={closeOnSave}>
-        <label class="grow">
+      <form method="POST" action="?/setMember" class="form" use:enhance={closeOnSave}>
+        <label>
           {t('admin.trips.members.guest')}
           <select name="userId" required>
             {#each data.taggable as guest (guest.id)}
@@ -579,8 +570,12 @@
             {/each}
           </select>
         </label>
-        {@render kindSelect('companion')}
-        <button type="submit">{t('admin.trips.members.add')}</button>
+        <div class="form-foot">
+          {@render kindChoice('companion')}
+          <div class="form-actions">
+            <button type="submit">{t('admin.trips.members.add')}</button>
+          </div>
+        </div>
       </form>
       {@render status('newMember')}
     {:else if data.members.length}
@@ -630,7 +625,7 @@
             </p>
             {@render dayTripList(stop.id)}
             {#if editing === newDayTrip}
-              <form method="POST" action="?/addDayTrip" class="edit" use:enhance={closeOnSave}>
+              <form method="POST" action="?/addDayTrip" class="form compact panel" use:enhance={closeOnSave}>
                 <input type="hidden" name="stopId" value={stop.id} />
                 {@render dayTripFields(failed(newDayTrip) ?? {})}
                 {@render status(newDayTrip)}
@@ -666,17 +661,15 @@
 
     <!-- A plain post, so the browser shows how a big upload is getting on -->
     {#if editing === 'newPhotos'}
-      <form method="POST" action="?/addPhotos" enctype="multipart/form-data" class="edit">
+      <form method="POST" action="?/addPhotos" enctype="multipart/form-data" class="form compact panel">
         <label>
           {t('admin.trips.fields.photos')}
           <input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required />
-          <small>{t('admin.trips.photosHint')}</small>
         </label>
-        <div class="row">
-          {@render stopSelect(null, t('admin.trips.fields.photoStop'))}
-          {@render photoVisibility(null, t('admin.trips.fields.photosVisibility'))}
-        </div>
-        <div class="actions">
+        <p class="hint">{t('admin.trips.photosHint')}</p>
+        {@render stopSelect(null, t('admin.trips.fields.photoStop'))}
+        {@render photoVisibility(null, t('admin.trips.fields.photosVisibility'))}
+        <div class="form-actions">
           <button type="submit">{t('admin.trips.addPhotos')}</button>
           <button type="button" onclick={() => editing = null}>{t('trip.cancel')}</button>
         </div>
@@ -714,7 +707,7 @@
               </p>
               {@render status(scope)}
               {#if editing === scope}
-                <form method="POST" action="?/updatePhoto" class="edit" use:enhance={closeOnSave}>
+                <form method="POST" action="?/updatePhoto" class="form compact panel" use:enhance={closeOnSave}>
                   <input type="hidden" name="id" value={photo.id} />
                   {@render photoFields(failed(scope) ?? photo)}
                   {@render buttons('?/deletePhoto')}
@@ -753,22 +746,6 @@
     > :global(.trip-stamp) {
       flex: none;
       margin-inline: auto 0.5rem;
-    }
-  }
-
-  .member-form {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    align-items: end;
-
-    label {
-      display: grid;
-      gap: 0.25rem;
-    }
-
-    .grow {
-      flex: 1 1 14rem;
     }
   }
 
@@ -1037,71 +1014,6 @@
     }
   }
 
-  .edit {
-    display: grid;
-    gap: 0.6rem;
-    margin: 0.5rem 0 0.75rem;
-    padding: 0.75rem;
-    border: 1px dashed var(--line);
-    border-radius: var(--radius);
-    background: var(--paper-light);
-
-    .settings > & {
-      margin: 0;
-      padding: 0;
-      border: 0;
-    }
-
-    label {
-      display: grid;
-      gap: 0.2rem;
-      font-size: 0.8rem;
-    }
-
-    input:not([type='checkbox'], [type='radio'], [type='file']),
-    textarea,
-    select {
-      padding: 0.4rem 0.55rem;
-      font-size: 0.95rem;
-    }
-  }
-
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-
-    > .grow {
-      flex: 1 1 12rem;
-    }
-
-    > .coordinate {
-      flex: 0 1 7.5rem;
-    }
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-
-    button {
-      padding: 0.35rem 0.9rem;
-      font-size: 0.85rem;
-    }
-  }
-
-  .danger:not(.glyph-button) {
-    margin-inline-start: auto;
-    border-color: var(--stamp);
-    color: var(--stamp);
-
-    &:hover:not(:disabled) {
-      background: var(--stamp);
-      color: var(--paper-light);
-    }
-  }
-
   .look {
     display: flex;
     flex-wrap: wrap;
@@ -1131,10 +1043,14 @@
     }
 
     .auto {
-      padding: 0.25rem 0.6rem;
+      display: inline-flex;
+      align-items: center;
+      min-height: calc(var(--control) - 0.25rem);
+      padding: 0.2rem 0.75rem;
       border: 1.5px dashed var(--line);
       border-radius: var(--radius);
-      font-size: 0.85rem;
+      color: var(--ink-soft);
+      font-size: 0.88rem;
     }
 
     .dot {
@@ -1146,10 +1062,13 @@
       box-shadow: 0 0 0 1.5px var(--line);
     }
 
+    // Inked and set down crooked, the same as every other choice of mine
     input:checked + .auto {
       border-style: solid;
       border-color: var(--ink);
-      background: var(--paper);
+      background: var(--ink);
+      color: var(--paper-light);
+      rotate: -1.5deg;
     }
 
     input:checked + .dot {

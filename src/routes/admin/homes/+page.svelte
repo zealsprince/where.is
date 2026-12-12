@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import Flag from '#lib/components/Flag.svelte'
+  import More from '#lib/components/form/More.svelte'
+  import Where from '#lib/components/form/Where.svelte'
   import Postdate from '#lib/components/Postdate.svelte'
   import Stamp from '#lib/components/Stamp.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
@@ -38,30 +40,33 @@
   {/if}
 {/snippet}
 
-{#snippet homeFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, since?: string | null }, creating: boolean)}
-  <label>
-    {t('admin.someday.fields.name')}
-    <input name="name" required value={values.name ?? ''} />
-  </label>
-  <label>
-    {t('admin.someday.fields.country')}
-    <input name="country" value={values.country ?? ''} />
-  </label>
-  <label>
-    {t('admin.homes.since')}
-    <input name="since" type="date" required value={values.since ?? ''} />
-  </label>
-  <label>
-    {t('admin.trips.fields.lat')}
-    <input name="lat" type="number" step="any" min="-90" max="90" value={values.lat ?? ''} />
-  </label>
-  <label>
-    {t('admin.trips.fields.lng')}
-    <input name="lng" type="number" step="any" min="-180" max="180" value={values.lng ?? ''} />
-  </label>
-  {#if creating}
-    <small>{t('admin.someday.coordinatesHint')}</small>
-  {/if}
+<!-- Where it is and since when. The map position folds away, since the lookup usually finds it -->
+{#snippet homeFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, since?: string | null }, creating: boolean, held: boolean, submit: string)}
+  <div class="form-row">
+    <label class="grow">
+      {t('admin.someday.fields.name')}
+      <input name="name" required value={values.name ?? ''} />
+    </label>
+    <label class="grow">
+      {t('admin.someday.fields.country')}
+      <input name="country" value={values.country ?? ''} />
+    </label>
+  </div>
+  <More label={t('form.onTheMap')} open={held && Boolean(values.lat || values.lng)}>
+    <Where values={[values.lat, values.lng]} />
+    {#if creating}
+      <p class="hint">{t('admin.someday.coordinatesHint')}</p>
+    {/if}
+  </More>
+  <div class="form-foot">
+    <label>
+      {t('admin.homes.since')}
+      <input name="since" type="date" required value={values.since ?? ''} />
+    </label>
+    <div class="form-actions">
+      <button type="submit">{submit}</button>
+    </div>
+  </div>
 {/snippet}
 
 <main class="page split">
@@ -97,10 +102,9 @@
               <summary class="glyph-button card-tool" style:--slot={1} title={t('admin.homes.editHome', { name: home.name })} aria-label={t('admin.homes.editHome', { name: home.name })}>
                 <ToolGlyph tool="edit" />
               </summary>
-              <form method="POST" action="?/update" class="form">
+              <form method="POST" action="?/update" class="form compact">
                 <input type="hidden" name="id" value={home.id} />
-                {@render homeFields(failed(scope) ?? home, false)}
-                <button type="submit">{t('admin.trips.save')}</button>
+                {@render homeFields(failed(scope) ?? home, false, Boolean(failed(scope)), t('admin.trips.save'))}
               </form>
             </details>
           </li>
@@ -114,9 +118,8 @@
   <section>
     <h2>{t('admin.homes.new')}</h2>
     <form method="POST" action="?/create" class="form">
-      {@render homeFields(failed('newHome') ?? {}, true)}
       {@render status('newHome')}
-      <button type="submit">{t('admin.homes.create')}</button>
+      {@render homeFields(failed('newHome') ?? {}, true, true, t('admin.homes.create'))}
     </form>
   </section>
 </main>

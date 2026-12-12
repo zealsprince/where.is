@@ -22,19 +22,23 @@
   <h1>{t('admin.keys.title')}</h1>
 
   {#if form?.key}
-    <p>{t('admin.keys.keyReady')}</p>
-    <p><input readonly value={form.key} style="width: 100%;" onfocus={event => event.currentTarget.select()} /></p>
+    <div class="fresh torn">
+      <p>{t('admin.keys.keyReady')}</p>
+      <input readonly value={form.key} aria-label={t('admin.keys.name')} onfocus={event => event.currentTarget.select()} />
+    </div>
   {/if}
 
   <form method="POST" action="?/create" class="form">
-    <label>
-      {t('admin.keys.name')}
-      <input name="name" value={form?.name ?? ''} />
-    </label>
+    <div class="field">
+      <label for="key-name">{t('admin.keys.name')}</label>
+      <div class="joined">
+        <input id="key-name" name="name" value={form?.name ?? ''} />
+        <button type="submit">{t('admin.keys.create')}</button>
+      </div>
+    </div>
     {#if form?.error}
       <p role="alert">{form.error}</p>
     {/if}
-    <button type="submit">{t('admin.keys.create')}</button>
   </form>
 
   <h2>{t('admin.keys.all')}</h2>
@@ -78,6 +82,23 @@
 </main>
 
 <style lang="scss">
+  // The key just made, laid on top of the page until I leave it
+  .fresh {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0 0 1.5rem;
+    padding: 0.9rem 1rem;
+
+    p {
+      margin: 0;
+    }
+
+    input {
+      font-family: var(--font-type);
+      font-size: 0.85rem;
+    }
+  }
+
   .name {
     display: inline-flex;
     gap: 0.5rem;

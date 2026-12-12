@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { PageProps } from './$types'
   import { resolve } from '$app/paths'
+  import DateRange from '#lib/components/form/DateRange.svelte'
+  import ModeChoice from '#lib/components/form/ModeChoice.svelte'
+  import VisibilityChoice from '#lib/components/form/VisibilityChoice.svelte'
   import Postdate from '#lib/components/Postdate.svelte'
   import Tally from '#lib/components/Tally.svelte'
   import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
-  import { MODES } from '#lib/look.ts'
-  import { VISIBILITIES } from '#lib/visibility.ts'
 
   const { data, form }: PageProps = $props()
   const { t, formatDateRange } = useI18n()
@@ -40,35 +41,17 @@
           {t('admin.trips.fields.title')}
           <input name="title" required value={form?.title ?? ''} />
         </label>
-        <div class="dates">
-          <label>
-            {t('admin.trips.fields.startDate')}
-            <input name="startDate" type="date" required value={form?.startDate ?? ''} />
-          </label>
-          <label>
-            {t('admin.trips.fields.endDate')}
-            <input name="endDate" type="date" value={form?.endDate ?? ''} />
-          </label>
-        </div>
-        <div class="dates">
-          <label>
-            {t('admin.trips.fields.visibility')}
-            <select name="visibility">
-              {#each VISIBILITIES as visibility (visibility)}
-                <option value={visibility} selected={visibility === (form?.visibility ?? 'guests')}>{t(`admin.trips.visibility.${visibility}`)}</option>
-              {/each}
-            </select>
-          </label>
-          <label>
-            {t('admin.trips.fields.mode')}
-            <select name="mode">
-              <option value="" selected={!form?.mode}>{t('admin.trips.modeNone')}</option>
-              {#each MODES as mode (mode)}
-                <option value={mode} selected={mode === form?.mode}>{t(`look.modes.${mode}`)}</option>
-              {/each}
-            </select>
-          </label>
-        </div>
+        <DateRange legend={t('form.when')} from={{
+          name: 'startDate',
+          label: t('admin.trips.fields.startDate'),
+          value: form?.startDate,
+          required: true,
+        }} to={{
+          name: 'endDate',
+          label: t('admin.trips.fields.endDate'),
+          value: form?.endDate,
+        }} />
+        <ModeChoice value={form?.mode} />
         <label>
           {t('admin.trips.fields.summary')}
           <textarea name="summary" rows="3">{form?.summary ?? ''}</textarea>
@@ -76,9 +59,12 @@
         {#if form?.error}
           <p role="alert">{form.error}</p>
         {/if}
-        <div class="actions">
-          <button type="submit">{t('admin.trips.create')}</button>
-          <button type="button" onclick={() => creating = false}>{t('trip.cancel')}</button>
+        <div class="form-foot">
+          <VisibilityChoice value={form?.visibility ?? 'guests'} />
+          <div class="form-actions">
+            <button type="button" onclick={() => creating = false}>{t('trip.cancel')}</button>
+            <button type="submit">{t('admin.trips.create')}</button>
+          </div>
         </div>
       </form>
     </section>
@@ -121,21 +107,6 @@
 
   .hint {
     color: var(--ink-soft);
-  }
-
-  .dates {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1rem;
-
-    > label {
-      flex: 1 1 12rem;
-    }
-  }
-
-  .actions {
-    display: flex;
-    gap: 0.75rem;
   }
 
   // What the trip is and when on the left, how many stops it has standing on the right

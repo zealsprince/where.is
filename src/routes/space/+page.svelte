@@ -41,17 +41,19 @@
 
   {#if !data.waiting}
     <form method="POST" action="?/{action}" class="form">
-      <label>
-        {t('space.handle')}
-        <input name="handle" required minlength="2" maxlength="30" pattern="[a-z0-9\-]+" autocomplete="off" value={form?.handle ?? data.handle ?? ''} />
-      </label>
+      <div class="field">
+        <label for="space-handle">{t('space.handle')}</label>
+        <div class="joined">
+          <input id="space-handle" name="handle" required minlength="2" maxlength="30" pattern="[a-z0-9\-]+" autocomplete="off" value={form?.handle ?? data.handle ?? ''} />
+          <button type="submit">{t(`space.${action}`)}</button>
+        </div>
+      </div>
       <p class="hint">{t('space.handleHint')}</p>
       {#if form?.error && form.scope !== 'delete'}
         <p role="alert">{form.error}</p>
       {:else if form?.saved}
         <p role="status">{t('space.saved')}</p>
       {/if}
-      <button type="submit">{t(`space.${action}`)}</button>
     </form>
   {/if}
 
@@ -60,15 +62,17 @@
     <details class="delete" open={form?.scope === 'delete'}>
       <summary>{t('space.delete')}</summary>
       <form method="POST" action="?/delete" class="form">
-        <p class="hint">{t('space.deleteIntro')}</p>
-        <label>
-          {t('space.typeHandle', { handle: data.handle })}
-          <input name="handle" required autocomplete="off" pattern={data.handle} />
-        </label>
+        <p class="intro">{t('space.deleteIntro')}</p>
+        <div class="field">
+          <label for="space-delete">{t('space.typeHandle', { handle: data.handle })}</label>
+          <div class="joined">
+            <input id="space-delete" name="handle" required autocomplete="off" pattern={data.handle} />
+            <button type="submit" class="danger">{t('space.deleteSubmit')}</button>
+          </div>
+        </div>
         {#if form?.scope === 'delete' && form.error}
           <p role="alert">{form.error}</p>
         {/if}
-        <button type="submit" class="danger">{t('space.deleteSubmit')}</button>
       </form>
     </details>
   {/if}
@@ -82,7 +86,7 @@
     align-items: center;
   }
 
-  .hint {
+  .intro {
     margin: 0;
     color: var(--ink-soft);
   }

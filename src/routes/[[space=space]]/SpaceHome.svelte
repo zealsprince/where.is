@@ -683,7 +683,7 @@
               <p class="label">{t('someday.heading')}</p>
               <form method="POST" action="?/suggest#suggest" use:enhance>
                 <label for="suggest-place">{say('someday.ask', 'theirs.ask')}</label>
-                <div class="row">
+                <div class="joined">
                   <input id="suggest-place" name="place" required maxlength="80" autocomplete="off" placeholder={say('someday.place', 'theirs.place')} value={form?.scope === 'suggest' && form.error
                     ? form.place
                     : ''} />
@@ -1206,15 +1206,16 @@
       line-height: 1.2;
     }
 
-    .row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 0.5rem;
-    }
+    // The place and the button that sends it, one control, the button inked since it's the only thing to do here
+    .joined button {
+      background: var(--ink);
+      color: var(--paper-light);
+      font-size: 0.9rem;
 
-    .row button {
-      padding: 0.4rem 0.8rem;
-      font-size: 0.85rem;
+      &:hover:not(:disabled) {
+        border-color: var(--stamp);
+        background: var(--stamp);
+      }
     }
 
     .with {
