@@ -1736,14 +1736,13 @@
     color: var(--sepia);
   }
 
-  // One row of little country tags, fading out at the edge when there are more than fit
+  // Little country tags, wrapping onto another line when there are more than fit, like the site's other rows of tags
   .glance {
     display: flex;
-    gap: 0.45rem;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.45rem;
     margin: 0 0 1rem;
     padding: 0.2rem 0.1rem;
-    overflow: hidden;
-    mask-image: linear-gradient(to right, #000 85%, transparent);
 
     li {
       display: inline-flex;

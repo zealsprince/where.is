@@ -246,6 +246,49 @@ describe('the trip page for an editor', () => {
     expect(entry.body).toBe('Sam rewrote this')
   })
 
+  it('hands a failed save back with what was typed, the ticked photos included', async () => {
+    const params = { slug: shown.slug }
+    const sent = async (action: Action, values: Record<string, string | number>, on = params) =>
+      await action(event(sam, on, values) as never) as { status: number, data: Record<string, unknown> }
+
+    const entry = await sent(tripActions.updateEntry as Action, {
+      id: samEntry,
+      date: 'not a day',
+      title: 'Typed',
+      body: 'Typed on the road',
+      photos: 'on',
+      photoIds: samPhoto,
+    })
+    expect(entry.status).toBe(400)
+    expect(entry.data).toMatchObject({
+      scope: `entry-${samEntry}`,
+      title: 'Typed',
+      body: 'Typed on the road',
+      photoIds: [samPhoto],
+    })
+
+    const added = await sent(tripActions.addEntry as Action, { date: 'not a day', body: 'New and typed', photos: 'on' })
+    expect(added.data).toMatchObject({ scope: 'newEntry', body: 'New and typed', photoIds: [] })
+
+    const [porto] = await db.select().from(stops).where(eq(stops.tripId, hidden.id))
+    const stop = await sent(tripActions.updateStop as Action, {
+      id: porto.id,
+      name: 'Porto typed',
+      lat: 200,
+      lng: 1,
+      note: 'A note',
+      base: 'on',
+    }, { slug: hidden.slug })
+    expect(stop.status).toBe(400)
+    expect(stop.data).toMatchObject({
+      scope: `stop-${porto.id}`,
+      name: 'Porto typed',
+      lat: '200',
+      note: 'A note',
+      base: 'on',
+    })
+  })
+
   it('turns a companion\'s every form away', async () => {
     const before = await rows()
     const params = { slug: shown.slug }

@@ -1,3 +1,4 @@
+import type { ActionFailure } from '@sveltejs/kit'
 import type { Locale } from '#lib/i18n/index.ts'
 import type { Trip } from '#lib/server/db/schema.ts'
 import type { Viewer } from '#lib/server/policy.ts'
@@ -235,6 +236,14 @@ function pickedPhotos(form: FormData) {
     : null
 }
 
+// A failed entry save hands back the photos that were ticked along with the rest of what was typed
+function withPicks<Data extends Record<string, unknown>>(failure: ActionFailure<Data>, form: FormData) {
+  return fail(failure.status, {
+    ...failure.data,
+    photoIds: pickedPhotos(form),
+  })
+}
+
 export const actions: Actions = {
   // A save replaces every field, so what the page doesn't edit goes back as it is
   saveTrip: async ({ request, params, locals }) => {
@@ -255,7 +264,7 @@ export const actions: Actions = {
     const values = fields(form, ENTRY_EDITS)
     const added = await attempt(locals.locale, 'newEntry', values, () => addJournalEntryCommand(db, user, trip.id, values))
     if (!added.ok)
-      return added.failure
+      return withPicks(added.failure, form)
 
     const picked = pickedPhotos(form)
     if (picked && added.result)
@@ -277,7 +286,7 @@ export const actions: Actions = {
     const values = fields(form, ENTRY_EDITS)
     const updated = await attempt(locals.locale, scope, values, () => updateJournalEntry(db, user, entry.id, values))
     if (!updated.ok)
-      return updated.failure
+      return withPicks(updated.failure, form)
 
     const picked = pickedPhotos(form)
     if (picked)

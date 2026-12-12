@@ -44,13 +44,15 @@
   const i18n = useI18n()
   const { t, formatDate, formatDateRange } = i18n
 
-  // Editing in place, mine alone: the header, or one stop or entry at a time
-  let editingTrip = $state(false)
-  let editingStop = $state<number | null>(null)
-  let addingStop = $state(false)
-  let editingEntry = $state<number | null>(null)
+  // Editing in place, mine alone: the header, or one stop or entry at a time. Each starts undefined, untouched, and
+  // while it is the form whose save failed is the one open. That's how a save sent without JavaScript comes back to
+  // its own form with what was typed in it
+  let editingTrip = $state<boolean>()
+  let editingStop = $state<number | null>()
+  let addingStop = $state<boolean>()
+  let editingEntry = $state<number | null>()
   // A new entry starts at the stop I asked from, or at none when I asked from the foot of the list
-  let addingEntry = $state<{ stopId: number | null } | null>(null)
+  let addingEntry = $state<{ stopId: number | null } | null>()
   // The stop whose photo upload is open, and what the last upload at a stop brought back
   let addingPhotos = $state<number | null>(null)
   let uploading = $state(false)
@@ -133,6 +135,26 @@
   const failed = (scope: string) => form?.scope === scope && 'error' in form
     ? form
     : null
+
+  const tripOpen = $derived(editingTrip ?? Boolean(failed('trip')))
+  const tripValues = () => failed('trip') ?? data.trip
+  const newStopOpen = $derived(addingStop ?? Boolean(failed('newStop')))
+  const stopOpen = (id: number) => editingStop === undefined
+    ? Boolean(failed(`stop-${id}`))
+    : editingStop === id
+  const entryOpen = (id: number) => editingEntry === undefined
+    ? Boolean(failed(`entry-${id}`))
+    : editingEntry === id
+  // A failed new entry comes back under the stop it was sent for
+  const newEntryAt = $derived.by(() => {
+    if (addingEntry !== undefined)
+      return addingEntry
+
+    const sent = failed('newEntry')
+    return sent && 'stopId' in sent
+      ? { stopId: Number(sent.stopId) || null }
+      : null
+  })
 
   // A save that went through without finding the place on the map, so I know to add the coordinates by hand
   const unplaced = (scope: string) => form?.scope === scope && 'geocodeFailed' in form && form.geocodeFailed
@@ -417,28 +439,29 @@
     : t('trip.allTrips')}</a></p>
 
   <Postcard tag="header" tilt={false} class="trip-header">
-    {#if editingTrip}
+    {#if tripOpen}
+      {@const values = tripValues()}
       <form method="POST" action="?/saveTrip" class="edit form compact" use:enhance={closeOnSave(() => editingTrip = false)}>
         <label>
           {t('admin.trips.fields.title')}
-          <input name="title" required value={data.trip.title} />
+          <input name="title" required value={values.title} />
         </label>
         <label>
           {t('admin.trips.fields.summary')}
-          <textarea name="summary" rows="2">{data.trip.summary ?? ''}</textarea>
+          <textarea name="summary" rows="2">{values.summary ?? ''}</textarea>
         </label>
         <DateRange legend={t('form.when')} from={{
           name: 'startDate',
           label: t('admin.trips.fields.startDate'),
-          value: data.trip.startDate,
+          value: values.startDate,
           required: true,
         }} to={{
           name: 'endDate',
           label: t('admin.trips.fields.endDate'),
-          value: data.trip.endDate,
+          value: values.endDate,
         }} />
-        <ModeChoice value={data.trip.mode} />
-        <VisibilityChoice value={data.trip.visibility} />
+        <ModeChoice value={values.mode} />
+        <VisibilityChoice value={values.visibility} />
         {#if failed('trip')}
           <p class="error" role="alert">{failed('trip')?.error}</p>
         {/if}
@@ -543,7 +566,8 @@
     </div>
   {/if}
 
-  {#snippet stopFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, arriveOn?: string | null, departOn?: string | null, arrivedBy?: string | null, base?: boolean | null, stopover?: boolean | null, note?: string | null })}
+  <!-- held is a failed save coming back, where a map position typed in by hand opens the fold it's in -->
+  {#snippet stopFields(values: { name?: string | null, country?: string | null, lat?: string | number | null, lng?: string | number | null, arriveOn?: string | null, departOn?: string | null, arrivedBy?: string | null, base?: boolean | string | null, stopover?: boolean | string | null, note?: string | null }, held: boolean)}
     <div class="form-row">
       <label class="grow">
         {t('admin.trips.fields.name')}
@@ -566,16 +590,16 @@
     <ModeChoice name="arrivedBy" legend={t('admin.trips.fields.arrivedBy')} value={values.arrivedBy} />
     <div class="checks">
       <label class="check">
-        <input type="checkbox" name="base" checked={values.base === true} />
+        <input type="checkbox" name="base" checked={values.base === true || values.base === 'on'} />
         {t('admin.trips.fields.base')}
       </label>
       <label class="check">
-        <input type="checkbox" name="stopover" checked={values.stopover === true} />
+        <input type="checkbox" name="stopover" checked={values.stopover === true || values.stopover === 'on'} />
         {t('admin.trips.fields.stopover')}
       </label>
     </div>
     <!-- The map position is the lookup's job unless it got it wrong, so it folds away with the note -->
-    <More label={t('form.noteAndMap')} open={Boolean(values.note)}>
+    <More label={t('form.noteAndMap')} open={Boolean(values.note) || (held && Boolean(values.lat || values.lng))}>
       <label>
         {t('admin.trips.fields.note')}
         <textarea name="note" rows="2">{values.note ?? ''}</textarea>
@@ -585,7 +609,7 @@
     </More>
   {/snippet}
 
-  {#snippet entryForm(values: { id?: number, date?: string | null, title?: string | null, stopId?: number | null, body?: string | null })}
+  {#snippet entryForm(values: { id?: number, date?: string | null, title?: string | null, stopId?: number | string | null, body?: string | null, photoIds?: number[] | null })}
     <div class="form-row">
       <label>
         {t('admin.trips.fields.date')}
@@ -594,9 +618,9 @@
       <label class="grow">
         {t('admin.trips.fields.stop')}
         <select name="stopId">
-          <option value="" selected={values.stopId == null}>{t('trip.byDate')}</option>
+          <option value="" selected={!values.stopId}>{t('trip.byDate')}</option>
           {#each data.stops as stop (stop.id)}
-            <option value={stop.id} selected={stop.id === values.stopId}>{stop.name}</option>
+            <option value={stop.id} selected={String(stop.id) === String(values.stopId)}>{stop.name}</option>
           {/each}
         </select>
       </label>
@@ -616,7 +640,9 @@
         <input type="hidden" name="photos" value="on" />
         {#each pickable as photo (photo.id)}
           <label class:taken={photo.entryId !== null && photo.entryId !== values.id}>
-            <input type="checkbox" name="photoIds" value={photo.id} checked={values.id !== undefined && photo.entryId === values.id} />
+            <input type="checkbox" name="photoIds" value={photo.id} checked={values.photoIds
+              ? values.photoIds.includes(photo.id)
+              : values.id !== undefined && photo.entryId === values.id} />
             <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" />
           </label>
         {/each}
@@ -675,10 +701,13 @@
           {@const entry = item.entry}
           {@const mark = dateMark(entry.id)}
           {@const scope = `entry-${entry.id}`}
-          {#if editingEntry === entry.id}
+          {#if entryOpen(entry.id)}
             <form method="POST" action="?/updateEntry" class="edit form compact" use:enhance={closeOnSave(() => editingEntry = null)}>
               <input type="hidden" name="id" value={entry.id} />
-              {@render entryForm(entry)}
+              {@render entryForm({
+                ...entry,
+                ...failed(scope),
+              })}
               {#if failed(scope)}
                 <p class="error" role="alert">{failed(scope)?.error}</p>
               {/if}
@@ -729,9 +758,9 @@
   {/snippet}
 
   {#snippet addEntry(stopId: number | null, date: string, label: string)}
-    {#if addingEntry?.stopId === stopId}
+    {#if newEntryAt?.stopId === stopId}
       <form method="POST" action="?/addEntry" class="edit adding form compact" use:enhance={closeOnSave(() => addingEntry = null)}>
-        {@render entryForm({ stopId, date })}
+        {@render entryForm(failed('newEntry') ?? { stopId, date })}
         {#if failed('newEntry')}
           <p class="error" role="alert">{failed('newEntry')?.error}</p>
         {/if}
@@ -819,10 +848,10 @@
                   : 'main'} text={String(numbers.get(stop.id) ?? '')} tilt={tiltFor(index)} color={look.color} />
               </span>
 
-              {#if editingStop === stop.id}
+              {#if stopOpen(stop.id)}
                 <form method="POST" action="?/updateStop" class="edit form compact" use:enhance={closeOnSave(() => editingStop = null)}>
                   <input type="hidden" name="id" value={stop.id} />
-                  {@render stopFields(stop)}
+                  {@render stopFields(failed(scope) ?? stop, Boolean(failed(scope)))}
                   {#if failed(scope)}
                     <p class="error" role="alert">{failed(scope)?.error}</p>
                   {/if}
@@ -918,9 +947,9 @@
 
     {#if data.contributes}
       <div class="adds">
-        {#if addingStop}
+        {#if newStopOpen}
           <form method="POST" action="?/addStop" class="edit adding form compact" use:enhance={closeOnSave(() => addingStop = false)}>
-            {@render stopFields({})}
+            {@render stopFields(failed('newStop') ?? {}, true)}
             {#if failed('newStop')}
               <p class="error" role="alert">{failed('newStop')?.error}</p>
             {/if}
