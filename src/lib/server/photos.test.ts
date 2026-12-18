@@ -444,3 +444,145 @@ describe('photos on journal entries', () => {
     expect((await photosForTrip(db, trip.id, null))[0].entryId).toBeNull()
   })
 })
+
+describe('what the camera wrote', () => {
+  const storage = () => createLocalStorage(root)
+
+  async function upload(input = {}) {
+    return (await addPhoto(db, owner, storage(), tripId, { buffer: await shot(), type: 'image/jpeg', name: 'porto.jpg' }, input))!
+  }
+
+  async function stored(id: number) {
+    return (await db.select({ exif: photos.exif, takenAt: photos.takenAt }).from(photos).where(eq(photos.id, id)))[0]
+  }
+
+  it('keeps it all by default, and the stored images carry none of it', async () => {
+    const photo = await upload()
+    expect(photo.exif).toMatchObject({ make: 'Apple', altitude: 85 })
+    expect(photo.exif?.lat).toBeCloseTo(41.1496, 4)
+    expect(photo.takenAt).toBe('2026-05-03T14:22:10.000Z')
+
+    for (const name of files()) {
+      const metadata = await sharp(join(root, 'photos', String(tripId), name)).metadata()
+      expect(metadata.exif).toBeUndefined()
+      expect(metadata.xmp).toBeUndefined()
+    }
+  })
+
+  it('stores no position for an upload that leaves it out', async () => {
+    const photo = await upload({ metadata: 'noPlace' })
+    const row = await stored(photo.id)
+
+    expect(row.exif).not.toHaveProperty('lat')
+    expect(row.exif).not.toHaveProperty('lng')
+    expect(row.exif).not.toHaveProperty('altitude')
+    expect(row.exif).toMatchObject({ make: 'Apple', iso: 50, offset: '+01:00' })
+    expect(row.takenAt).toBe('2026-05-03T14:22:10.000Z')
+  })
+
+  it('stores only the file\'s size and kind for an upload that leaves it all out', async () => {
+    const photo = await upload({ metadata: 'none' })
+    const row = await stored(photo.id)
+
+    expect(row.exif).toEqual({
+      width: 400,
+      height: 300,
+      format: 'jpeg',
+      bytes: expect.any(Number),
+    })
+    expect(row.takenAt).toBeNull()
+  })
+
+  it('turns away a choice that isn\'t one', async () => {
+    await expectInvalid(() => upload({ metadata: 'some' }), 'errors.invalidMetadata')
+    expect(files()).toEqual([])
+  })
+
+  it('clears where a photo was taken, or everything the camera wrote, out of the row', async () => {
+    const photo = await upload()
+
+    await updatePhoto(db, owner, photo.id, { caption: 'Porto' }, { clear: 'place', lat: '1', lng: '2' })
+    const placeless = await stored(photo.id)
+    expect(placeless.exif).not.toHaveProperty('lat')
+    expect(placeless.exif).not.toHaveProperty('lng')
+    expect(placeless.exif).not.toHaveProperty('altitude')
+    expect(placeless.exif).toMatchObject({ make: 'Apple' })
+    expect(placeless.takenAt).toBe('2026-05-03T14:22:10.000Z')
+
+    await updatePhoto(db, owner, photo.id, { caption: 'Porto' }, { clear: 'camera' })
+    const bare = await stored(photo.id)
+    expect(bare.exif).toEqual({
+      width: 400,
+      height: 300,
+      format: 'jpeg',
+      bytes: expect.any(Number),
+    })
+    expect(bare.takenAt).toBeNull()
+  })
+
+  it('takes a position and time typed by hand, and blank coordinates as none', async () => {
+    const photo = await upload()
+
+    // What the form shows back unchanged leaves it all as it was, altitude included
+    await updatePhoto(db, owner, photo.id, {}, {
+      lat: String(photo.exif?.lat),
+      lng: String(photo.exif?.lng),
+      takenAt: '2026-05-03T14:22:10',
+      clear: '',
+    })
+    expect(await stored(photo.id)).toEqual({ exif: photo.exif, takenAt: photo.takenAt })
+
+    await updatePhoto(db, owner, photo.id, {}, {
+      lat: '38.7223',
+      lng: '-9.1393',
+      takenAt: '2026-05-04T09:30',
+      clear: '',
+    })
+    const moved = await stored(photo.id)
+    expect(moved.exif).toMatchObject({ lat: 38.7223, lng: -9.1393, make: 'Apple' })
+    // The altitude was the old spot's
+    expect(moved.exif).not.toHaveProperty('altitude')
+    expect(moved.takenAt).toBe('2026-05-04T09:30:00.000Z')
+
+    await updatePhoto(db, owner, photo.id, {}, {
+      lat: '',
+      lng: '',
+      takenAt: '',
+      clear: '',
+    })
+    const cleared = await stored(photo.id)
+    expect(cleared.exif).not.toHaveProperty('lat')
+    expect(cleared.takenAt).toBeNull()
+  })
+
+  it('turns away half a position or a time it can\'t read, and changes nothing', async () => {
+    const photo = await upload()
+
+    await expectInvalid(() => updatePhoto(db, owner, photo.id, { caption: 'Changed' }, { lat: '38.7', lng: '' }), 'errors.invalidCoordinates')
+    await expectInvalid(() => updatePhoto(db, owner, photo.id, { caption: 'Changed' }, { lat: '95', lng: '0' }), 'errors.invalidCoordinates')
+    await expectInvalid(() => updatePhoto(db, owner, photo.id, { caption: 'Changed' }, { takenAt: 'yesterday' }), 'errors.invalidTakenAt')
+    await expectInvalid(() => updatePhoto(db, owner, photo.id, { caption: 'Changed' }, { clear: 'everything' }), 'errors.invalidMetadata')
+
+    const [row] = await db.select().from(photos).where(eq(photos.id, photo.id))
+    expect(row.caption).toBeNull()
+    expect(row.exif).toEqual(photo.exif)
+  })
+
+  it('leaves the details alone when a save doesn\'t give any', async () => {
+    const photo = await upload()
+    await updatePhoto(db, owner, photo.id, { caption: 'Porto', visibility: 'guests' })
+    expect(await stored(photo.id)).toEqual({ exif: photo.exif, takenAt: photo.takenAt })
+  })
+
+  it('doesn\'t bring a cleared position back with a new image that leaves it out', async () => {
+    const photo = await upload()
+    await updatePhoto(db, owner, photo.id, {}, { clear: 'place' })
+
+    await replacePhoto(db, owner, storage(), photo.id, { buffer: await shot(), type: 'image/jpeg', name: 'again.jpg' }, 'noPlace')
+    expect((await stored(photo.id)).exif).not.toHaveProperty('lat')
+
+    // Kept, the new file's position comes in as any other detail it has would
+    await replacePhoto(db, owner, storage(), photo.id, { buffer: await shot(), type: 'image/jpeg', name: 'again.jpg' })
+    expect((await stored(photo.id)).exif?.lat).toBeCloseTo(41.1496, 4)
+  })
+})

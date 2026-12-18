@@ -1,0 +1,2 @@
+ALTER TABLE "legs" ADD COLUMN "dayTripId" integer;--> statement-breakpoint
+ALTER TABLE "legs" ADD CONSTRAINT "legs_dayTripId_day_trips_id_fkey" FOREIGN KEY ("dayTripId") REFERENCES "day_trips"("id") ON DELETE CASCADE;

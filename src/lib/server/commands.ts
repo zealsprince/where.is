@@ -14,11 +14,11 @@ import { and, asc, eq } from 'drizzle-orm'
 import { MODES, profileOf } from '#lib/look.ts'
 import { ladderChain, MAX_STATIONS } from '#lib/stations.ts'
 import { addDayTrip, addDayTripPin, dayTripBase, dayTripCourse, dayTripIdsAt, dayTripOfPin, deleteDayTripPin, moveDayTripPin, setDayTripPath, updateDayTrip, updateDayTripPin } from './daytrips.ts'
-import { stops, trips } from './db/schema.ts'
+import { dayTrips, stops, trips } from './db/schema.ts'
 import { createDestination, findDestination, planDestination, updateDestination } from './destinations.ts'
 import { geocode, reverseGeocode } from './geocode.ts'
 import { createHome, updateHome } from './homes.ts'
-import { legMode, legsOf, lngLats, replaceStretch, SEGMENTS, setLegRoute, trackLine } from './legs.ts'
+import { legMode, legsOf, lngLats, replaceStretch, SEGMENTS, setLegRoute, trackLine, tripDayTripId } from './legs.ts'
 import { enqueue, enqueueDestination, notifyTripPublished } from './notifications.ts'
 import { addPhoto, orderByTakenAt } from './photos.ts'
 import { legsHiddenIn, stopsEditableBy, tripsEditableBy } from './policy.ts'
@@ -221,6 +221,7 @@ export async function routeLeg(db: Db, actor: Actor, leg: Leg, { route: find = r
 export interface StretchInput extends Ladder {
   segment: Field
   stopId?: Field | number
+  dayTripId?: Field | number
 }
 
 // A stretch of travel as the rungs I passed through, joined into legs in place of the ones it had. The stops it runs
@@ -250,8 +251,18 @@ export async function setStretchCommand(db: Db, actor: Actor, tripId: number, in
   let first: Station | null = null
   let last: Station | null = null
   let stopId: number | null = null
+  let dayTripId: number | null = null
   let fallback = trip.mode
-  if (segment === 'arrive') {
+  if (segment === 'day') {
+    // A day trip sets out from wherever I say and ends wherever I say, so neither end is held in place
+    dayTripId = await tripDayTripId(db, tripId, input.dayTripId)
+    if (dayTripId === null)
+      throw new ValidationError('errors.invalidDayTrip')
+
+    const [dayTrip] = await db.select({ mode: dayTrips.mode }).from(dayTrips).where(eq(dayTrips.id, dayTripId))
+    fallback = dayTrip?.mode ?? 'road'
+  }
+  else if (segment === 'arrive') {
     const index = itinerary.findIndex(stop => stop.id === Number(input.stopId))
     if (index < 0)
       throw new ValidationError('errors.invalidStop')
@@ -266,7 +277,7 @@ export async function setStretchCommand(db: Db, actor: Actor, tripId: number, in
   else if (segment === 'out') {
     last = placed(itinerary[0])
   }
-  else {
+  else if (segment === 'back') {
     first = placed(itinerary.at(-1)!)
   }
 
@@ -317,9 +328,11 @@ export async function setStretchCommand(db: Db, actor: Actor, tripId: number, in
   // Only legs the actor may see can lend a new leg their roads. A hidden one named by its id would hand its path over
   const hidden = await legsHiddenIn(db, actor, tripId)
   const before = new Map((await legsOf(db, [tripId]))
-    .filter(leg => leg.segment === segment && leg.stopId === stopId && !hidden.has(leg.id))
+    .filter(leg => leg.segment === segment && leg.stopId === stopId && leg.dayTripId === dayTripId && !hidden.has(leg.id))
     .map(leg => [leg.id, leg]))
-  const chain = await replaceStretch(db, actor, tripId, segment, stopId, ladderChain(points, input.legs.map((leg, index) => ({ ...leg, mode: modes[index] }))))
+  const chain = await replaceStretch(db, actor, tripId, segment, segment === 'day'
+    ? dayTripId
+    : stopId, ladderChain(points, input.legs.map((leg, index) => ({ ...leg, mode: modes[index] }))))
 
   if (!chain)
     throw new ValidationError('errors.invalidStop')

@@ -251,7 +251,7 @@
         ? places
         : [],
       ...legs
-        .filter(leg => (trip === null || leg.tripId === trip) && (leg.segment === 'arrive' || homeLeg(leg)))
+        .filter(leg => (trip === null || leg.tripId === trip) && (leg.segment === 'arrive' || leg.segment === 'day' || homeLeg(leg)))
         .flatMap(leg => [
           leg.from,
           leg.to,

@@ -8,7 +8,7 @@ import { error, fail, redirect } from '@sveltejs/kit'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
 import { currentStop, today, tripPhase } from '#lib/itinerary.ts'
-import { PHOTO_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
+import { PHOTO_DETAIL_FIELDS, PHOTO_FIELDS, STOP_FIELDS } from '#lib/server/api.ts'
 import { signedIn } from '#lib/server/auth/guard.ts'
 import { addJournalEntryCommand, addPhotosCommand, addStopCommand, setStretchCommand, updateStopCommand, updateTripCommand } from '#lib/server/commands.ts'
 import { dayTripsForTrip, stopInTrip } from '#lib/server/daytrips.ts'
@@ -355,7 +355,7 @@ export const actions: Actions = {
     }
 
     const input = {
-      ...fields(form, ['segment', 'stopId'] as const),
+      ...fields(form, ['segment', 'stopId', 'dayTripId'] as const),
       ...ladder,
     }
     const saved = await attempt(locals.locale, scope, {}, () => setStretchCommand(db, user, trip.id, input))
@@ -388,7 +388,8 @@ export const actions: Actions = {
       return updated.failure
     return { scope, saved: true }
   },
-  // Everything written on the back of a print in the viewer at once: caption, stop, entry and who sees it
+  // Everything written on the back of a print in the viewer at once: caption, stop, entry, who sees it, and what the
+  // camera said when the form showed that too
   updatePhoto: async ({ request, params, locals }) => {
     const { trip, user } = await writableTrip(params, locals)
     const form = await request.formData()
@@ -401,8 +402,14 @@ export const actions: Actions = {
       })
     }
 
-    const values = fields(form, PHOTO_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updatePhoto(db, user, id, values))
+    const values = fields(form, [
+      ...PHOTO_FIELDS,
+      ...PHOTO_DETAIL_FIELDS,
+    ])
+    const details = form.has('clear')
+      ? values
+      : undefined
+    const updated = await attempt(locals.locale, scope, values, () => updatePhoto(db, user, id, values, details))
     if (!updated.ok)
       return updated.failure
     return { scope, saved: true }
@@ -417,6 +424,7 @@ export const actions: Actions = {
       return fail(400, {
         scope: 'newPhotos',
         error: t('errors.photosRequired'),
+        metadata: String(form.get('metadata') ?? ''),
       })
     }
 
@@ -424,6 +432,7 @@ export const actions: Actions = {
       stopId: String(form.get('stopId') ?? ''),
       entryId: String(form.get('entryId') ?? ''),
       visibility: String(form.get('visibility') ?? ''),
+      metadata: String(form.get('metadata') ?? ''),
     })
     if (!uploaded)
       error(404, t('errors.tripNotFound'))
@@ -431,6 +440,7 @@ export const actions: Actions = {
     const { added, failures } = uploaded
     return {
       scope: 'newPhotos',
+      metadata: String(form.get('metadata') ?? ''),
       added,
       failures: failures.map(({ name, key }) => ({
         name,

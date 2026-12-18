@@ -478,3 +478,77 @@ describe('an editor\'s entry on my page', () => {
     expect(entries.find(entry => entry.id === own.id)?.html).toContain('<b>mine</b>')
   })
 })
+
+describe('what the camera wrote, through the photo forms', () => {
+  const camera = {
+    make: 'Apple',
+    lat: 41.1496,
+    lng: -8.611,
+    altitude: 85,
+    width: 4,
+    height: 3,
+  }
+  const details = {
+    lat: '',
+    lng: '',
+    takenAt: '',
+    clear: 'camera',
+  }
+
+  async function exifOf(id: number) {
+    return (await db.select({ exif: photos.exif }).from(photos).where(eq(photos.id, id)))[0].exif
+  }
+
+  it('lets only who may edit a photo clear or rewrite it', async () => {
+    await db.update(photos).set({ exif: camera }).where(eq(photos.tripId, shown.id))
+    const params = { slug: shown.slug }
+
+    // Sam edits the trip, but my photo isn't Sam's. Kim was only there
+    expect(await post(sam, tripActions.updatePhoto as Action, params, { id: minePhoto, ...details })).toBe(404)
+    expect(await post(kim, tripActions.updatePhoto as Action, params, { id: samPhoto, ...details })).toBe(403)
+    expect(await post(sam, adminTripActions.updatePhoto as Action, {
+      id: String(shown.id),
+    }, { id: minePhoto, ...details })).toBe(404)
+    expect(await exifOf(minePhoto)).toEqual(camera)
+    expect(await exifOf(samPhoto)).toEqual(camera)
+
+    // A form without the details leaves them alone
+    expect(await post(sam, tripActions.updatePhoto as Action, params, { id: samPhoto, caption: 'Sam\'s' })).toBe('ok')
+    expect(await exifOf(samPhoto)).toEqual(camera)
+
+    expect(await post(sam, tripActions.updatePhoto as Action, params, {
+      id: samPhoto,
+      caption: 'Sam\'s',
+      lat: '41.1496',
+      lng: '-8.611',
+      takenAt: '',
+      clear: 'place',
+    })).toBe('ok')
+    expect(await exifOf(samPhoto)).toEqual({ make: 'Apple', width: 4, height: 3 })
+
+    expect(await post(a, adminTripActions.updatePhoto as Action, {
+      id: String(shown.id),
+    }, { id: minePhoto, ...details })).toBe('ok')
+    expect(await exifOf(minePhoto)).toEqual({ width: 4, height: 3 })
+  })
+
+  it('hands a failed save back with the position and time that were typed', async () => {
+    const failed = await (tripActions.updatePhoto as Action)(event(sam, { slug: shown.slug }, {
+      id: samPhoto,
+      caption: 'Typed',
+      lat: '95',
+      lng: '1',
+      takenAt: '2026-04-03T10:00',
+      clear: '',
+    }) as never) as { status: number, data: Record<string, unknown> }
+
+    expect(failed.status).toBe(400)
+    expect(failed.data).toMatchObject({
+      caption: 'Typed',
+      lat: '95',
+      lng: '1',
+      takenAt: '2026-04-03T10:00',
+      clear: '',
+    })
+  })
+})

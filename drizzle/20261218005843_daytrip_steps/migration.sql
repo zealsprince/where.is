@@ -1,0 +1,1 @@
+ALTER TABLE `legs` ADD `dayTripId` integer REFERENCES day_trips(id) ON DELETE CASCADE;

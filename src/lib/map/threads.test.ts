@@ -451,6 +451,76 @@ describe('buildThreads', () => {
     ])
   })
 
+  it('draws a day trip\'s steps in place of its loop, each by its own mode or the day trip\'s, wherever they start', () => {
+    const dayTrip = {
+      id: 7,
+      stopId: 1,
+      mode: 'road' as const,
+      pins: [
+        { lat: 49.15, lng: -125.9, label: '1a' },
+      ],
+    }
+    const step = (from: [number, number], to: [number, number], mode?: 'ship') => ({
+      tripId: 1,
+      segment: 'day' as const,
+      stopId: null,
+      dayTripId: 7,
+      from: { lat: from[0], lng: from[1] },
+      to: { lat: to[0], lng: to[1] },
+      ...mode
+        ? { mode }
+        : {},
+    })
+
+    const threads = buildThreads([
+      stop(1, 1, 49.24, -124.8),
+    ], [dayTrip], [], [
+      step([49.3, -124.9], [49.15, -125.9]),
+      step([49.15, -125.9], [49.1, -126.2], 'ship'),
+      {
+        ...step([1, 1], [2, 2]),
+        dayTripId: 8,
+      },
+    ])
+
+    expect(threads).toEqual([
+      {
+        kind: 'daytrip',
+        tripId: 1,
+        step: 0,
+        slot: 0,
+        loop: 0,
+        mode: 'road',
+        exact: true,
+        from: { lat: 49.3, lng: -124.9 },
+        to: { lat: 49.15, lng: -125.9 },
+      },
+      {
+        kind: 'daytrip',
+        tripId: 1,
+        step: 0,
+        slot: 0,
+        loop: 0,
+        mode: 'ship',
+        exact: true,
+        from: { lat: 49.15, lng: -125.9 },
+        to: { lat: 49.1, lng: -126.2 },
+      },
+    ])
+
+    // Without an id it can't be matched to steps, so it keeps its loop
+    expect(buildThreads([
+      stop(1, 1, 49.24, -124.8),
+    ], [
+      { ...dayTrip, id: undefined },
+    ], [], [
+      step([49.3, -124.9], [49.15, -125.9]),
+    ]).map(thread => thread.from)).toEqual([
+      { lat: 49.24, lng: -124.8 },
+      { lat: 49.15, lng: -125.9 },
+    ])
+  })
+
   it('strings only the pins together when the base isn\'t on the map', () => {
     const threads = buildThreads([], [
       {

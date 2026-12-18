@@ -66,9 +66,11 @@ type Waypoint = Point & { mode?: Mode, exact?: boolean }
 // One stretch of how I actually travelled, drawn in place of the straight line it stands for
 export interface TripLeg {
   tripId: number
-  segment: 'out' | 'arrive' | 'back'
+  segment: 'out' | 'arrive' | 'back' | 'day'
   // The stop an arrive leg leads into
   stopId: number | null
+  // The day trip a day leg is a step of
+  dayTripId?: number | null
   from: Point
   to: Point
   mode?: Mode
@@ -117,7 +119,7 @@ export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRo
 
   const legsOf = (tripId: number | undefined, segment: TripLeg['segment'], stopId: number | null = null) =>
     legs.filter(leg => leg.tripId === tripId && leg.segment === segment && leg.stopId === stopId)
-  const along = (kind: ThreadKind, chain: readonly TripLeg[], trip: Pick<Thread, 'tripId' | 'color' | 'step'>, fallback?: Mode) => {
+  const along = (kind: ThreadKind, chain: readonly TripLeg[], trip: Pick<Thread, 'tripId' | 'color' | 'step' | 'slot' | 'loop'>, fallback?: Mode) => {
     for (const leg of chain) {
       const mode = leg.mode ?? fallback
       add(kind, [
@@ -200,6 +202,15 @@ export function buildThreads(stops: readonly Pin[], dayTrips: readonly DayTripRo
       step: stepOf.get(dayTrip.stopId),
       slot: slots[index],
       loop: index,
+    }
+
+    // Steps I laid out myself are the way the day went, each by its own mode, wherever they start and end
+    const steps = dayTrip.id === undefined
+      ? []
+      : legs.filter(leg => leg.segment === 'day' && leg.dayTripId === dayTrip.id)
+    if (steps.length) {
+      along('daytrip', steps, trip, mode)
+      continue
     }
 
     // A loop routed along the roads starts and ends at its base, so it's one thread through its whole path

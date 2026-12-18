@@ -7,11 +7,11 @@ import type { Field } from './trips.ts'
 import { and, asc, desc, eq, gt, inArray, isNull, lt, notInArray } from 'drizzle-orm'
 import { MODES } from '#lib/look.ts'
 import { simplify } from '#lib/simplify.ts'
-import { legs, stops, trips } from './db/schema.ts'
+import { dayTrips, legs, stops, trips } from './db/schema.ts'
 import { legsEditableBy, legsHiddenIn } from './policy.ts'
 import { choice, coordinate, date, editableTrip, optional, required, touch, tripStopId, ValidationError } from './trips.ts'
 
-export const SEGMENTS = ['out', 'arrive', 'back'] as const
+export const SEGMENTS = ['out', 'arrive', 'back', 'day'] as const
 
 export type LngLat = [number, number]
 
@@ -26,6 +26,7 @@ export type Segment = typeof SEGMENTS[number]
 export interface LegInput {
   segment: Field
   stopId?: Field | number
+  dayTripId?: Field | number
   fromName: Field
   fromLat: Field | number
   fromLng: Field | number
@@ -37,7 +38,23 @@ export interface LegInput {
   label?: Field
 }
 
-// A leg has to be drawable, so both ends need coordinates. An arrive leg names a stop of this trip, out and back none
+// The day trip a value names, if it sets out from a stop of this trip
+export async function tripDayTripId(db: Pick<Db, 'select'>, tripId: number, value: Field | number | undefined) {
+  const raw = typeof value === 'number'
+    ? value
+    : optional(value)
+  if (raw === null || !Number.isInteger(Number(raw)))
+    return null
+
+  const [found] = await db.select({ id: dayTrips.id })
+    .from(dayTrips)
+    .innerJoin(stops, eq(stops.id, dayTrips.stopId))
+    .where(and(eq(dayTrips.id, Number(raw)), eq(stops.tripId, tripId)))
+  return found?.id ?? null
+}
+
+// A leg has to be drawable, so both ends need coordinates. An arrive leg names a stop of this trip, a day leg a day
+// trip of it, out and back neither
 async function legValues(db: Pick<Db, 'select'>, tripId: number, input: LegInput) {
   const segment = choice(input.segment, SEGMENTS, 'errors.invalidSegment')
   if (!segment)
@@ -48,6 +65,12 @@ async function legValues(db: Pick<Db, 'select'>, tripId: number, input: LegInput
     : null
   if (segment === 'arrive' && stopId === null)
     throw new ValidationError('errors.invalidStop')
+
+  const dayTripId = segment === 'day'
+    ? await tripDayTripId(db, tripId, input.dayTripId)
+    : null
+  if (segment === 'day' && dayTripId === null)
+    throw new ValidationError('errors.invalidDayTrip')
 
   const ends = [
     coordinate(input.fromLat, 90),
@@ -62,6 +85,7 @@ async function legValues(db: Pick<Db, 'select'>, tripId: number, input: LegInput
   return {
     segment,
     stopId,
+    dayTripId,
     fromName: required(input.fromName, 'errors.nameRequired'),
     fromLat,
     fromLng,
@@ -74,14 +98,19 @@ async function legValues(db: Pick<Db, 'select'>, tripId: number, input: LegInput
   }
 }
 
+type StretchOf = Pick<Leg, 'tripId' | 'segment' | 'stopId' | 'dayTripId'>
+
 // The legs of one stretch of travel, the ones a leg is ordered among
-function stretch(leg: Pick<Leg, 'tripId' | 'segment' | 'stopId'>) {
+function stretch(leg: StretchOf) {
   return and(
     eq(legs.tripId, leg.tripId),
     eq(legs.segment, leg.segment),
     leg.stopId === null
       ? isNull(legs.stopId)
       : eq(legs.stopId, leg.stopId),
+    leg.dayTripId === null
+      ? isNull(legs.dayTripId)
+      : eq(legs.dayTripId, leg.dayTripId),
   )
 }
 
@@ -161,7 +190,7 @@ function layRun(tx: Tx, rows: readonly Pick<Leg, 'id' | 'position'>[], hidden: R
   }
 }
 
-async function stretchRows(tx: Pick<Db, 'select'>, leg: Pick<Leg, 'tripId' | 'segment' | 'stopId'>) {
+async function stretchRows(tx: Pick<Db, 'select'>, leg: StretchOf) {
   return tx.select({ id: legs.id, position: legs.position }).from(legs).where(stretch(leg)).orderBy(asc(legs.position))
 }
 
@@ -181,26 +210,37 @@ export async function addLeg(db: Db, actor: Actor, tripId: number, input: LegInp
   })
 }
 
-export type LegEnds = Omit<LegInput, 'segment' | 'stopId'>
+export type LegEnds = Omit<LegInput, 'segment' | 'stopId' | 'dayTripId'>
 
 // Puts these legs in place of everything the stretch had. Each is checked first, so a bad one leaves the old legs be.
-// Legs hidden from the actor aren't theirs to replace: they stay, and the new ones go in around them
-export async function replaceStretch(db: Db, actor: Actor, tripId: number, segment: Segment, stopId: number | null, chain: readonly LegEnds[]): Promise<Leg[] | undefined> {
-  const where = stretch({
-    tripId,
-    segment,
-    stopId: segment === 'arrive'
-      ? stopId
-      : null,
-  })
+// Legs hidden from the actor aren't theirs to replace: they stay, and the new ones go in around them. scope is the stop
+// an arrive stretch leads into, or the day trip a day stretch is the steps of
+export async function replaceStretch(db: Db, actor: Actor, tripId: number, segment: Segment, scope: number | null, chain: readonly LegEnds[]): Promise<Leg[] | undefined> {
+  const stopId = segment === 'arrive'
+    ? scope
+    : null
+  const dayTripId = segment === 'day'
+    ? scope
+    : null
+  const where = stretch({ tripId, segment, stopId, dayTripId })
 
   return db.transaction(async (tx) => {
     if (!await editableTrip(tx, actor, tripId))
       return undefined
 
+    // Asked even for an empty chain, which would otherwise clear the steps of a day trip named from another trip
+    if (segment === 'day' && await tripDayTripId(tx, tripId, dayTripId ?? undefined) === null)
+      throw new ValidationError('errors.invalidDayTrip')
+
     const values: Awaited<ReturnType<typeof legValues>>[] = []
-    for (const ends of chain)
-      values.push(await legValues(tx, tripId, { ...ends, segment, stopId: stopId ?? undefined }))
+    for (const ends of chain) {
+      values.push(await legValues(tx, tripId, {
+        ...ends,
+        segment,
+        stopId: stopId ?? undefined,
+        dayTripId: dayTripId ?? undefined,
+      }))
+    }
 
     const hidden = await legsHiddenIn(tx, actor, tripId)
     const rows = await tx.select({ id: legs.id, position: legs.position }).from(legs).where(where).orderBy(asc(legs.position))
@@ -240,7 +280,7 @@ export async function updateLeg(db: Db, actor: Actor, id: number, input: LegInpu
 
     const values = await legValues(tx, current.tripId, input)
     const hidden = await legsHiddenIn(tx, actor, current.tripId)
-    const moved = values.segment !== current.segment || values.stopId !== current.stopId
+    const moved = values.segment !== current.segment || values.stopId !== current.stopId || values.dayTripId !== current.dayTripId
     const into = moved
       ? layRun(tx, await stretchRows(tx, { tripId: current.tripId, ...values }), hidden, new Set(), values.segment, 1)
       : undefined
@@ -261,7 +301,7 @@ export async function updateLeg(db: Db, actor: Actor, id: number, input: LegInpu
 
 // Closes the gap a leg left. A stretch with legs hidden from the actor keeps its gap, since numbering it again would
 // move them, and the order is all a position is for
-async function renumber(tx: Pick<Db, 'select' | 'update'>, leg: Pick<Leg, 'tripId' | 'segment' | 'stopId'>, hidden: ReadonlySet<number>) {
+async function renumber(tx: Pick<Db, 'select' | 'update'>, leg: StretchOf, hidden: ReadonlySet<number>) {
   const rest = await stretchRows(tx, leg)
   if (rest.some(row => hidden.has(row.id)))
     return
@@ -327,16 +367,22 @@ export async function legInTrip(db: Db, actor: Actor, id: number, tripId: number
 export async function legsOf(db: Db, tripIds: readonly number[]): Promise<Leg[]> {
   if (!tripIds.length)
     return []
-  return db.select().from(legs).where(inArray(legs.tripId, [...tripIds])).orderBy(asc(legs.tripId), asc(legs.segment), asc(legs.stopId), asc(legs.position))
+  return db.select().from(legs).where(inArray(legs.tripId, [...tripIds])).orderBy(asc(legs.tripId), asc(legs.segment), asc(legs.stopId), asc(legs.dayTripId), asc(legs.position))
 }
 
-// The way a leg was actually travelled: its own mode, else how I got into its stop, else the trip's. A leg out from home
-// has nothing to fall back on, the same as on the map
-export async function legMode(db: Db, leg: Pick<Leg, 'tripId' | 'segment' | 'stopId' | 'mode'>): Promise<Mode | null> {
+// The way a leg was actually travelled: its own mode, else how I got into its stop or how its day trip went, else the
+// trip's. A leg out from home has nothing to fall back on, the same as on the map
+export async function legMode(db: Db, leg: Pick<Leg, 'tripId' | 'segment' | 'stopId' | 'dayTripId' | 'mode'>): Promise<Mode | null> {
   if (leg.mode)
     return leg.mode
   if (leg.segment === 'out')
     return null
+
+  const [dayTrip] = leg.dayTripId === null
+    ? []
+    : await db.select({ mode: dayTrips.mode }).from(dayTrips).where(eq(dayTrips.id, leg.dayTripId))
+  if (dayTrip?.mode)
+    return dayTrip.mode
 
   const [trip] = await db.select({ mode: trips.mode }).from(trips).where(eq(trips.id, leg.tripId))
   const stop = leg.stopId === null
@@ -405,6 +451,9 @@ export function drawableLeg(leg: Leg): TripLeg {
     tripId: leg.tripId,
     segment: leg.segment,
     stopId: leg.stopId,
+    ...leg.dayTripId === null
+      ? {}
+      : { dayTripId: leg.dayTripId },
     from: { lat: leg.fromLat, lng: leg.fromLng },
     to: { lat: leg.toLat, lng: leg.toLng },
     mode: leg.mode ?? undefined,

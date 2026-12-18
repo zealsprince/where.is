@@ -1,7 +1,7 @@
 import type { DayTripInput, PinInput } from './daytrips.ts'
 import type { DestinationInput } from './destinations.ts'
 import type { LegInput } from './legs.ts'
-import type { PhotoInput } from './photos.ts'
+import type { PhotoDetailsInput, PhotoInput } from './photos.ts'
 import type { Actor } from './policy.ts'
 import type { Field, JournalInput, StopInput, TripInput } from './trips.ts'
 import { json } from '@sveltejs/kit'
@@ -33,6 +33,7 @@ export const TRIP_FIELDS = [
 export const LEG_FIELDS = [
   'segment',
   'stopId',
+  'dayTripId',
   'fromName',
   'fromLat',
   'fromLng',
@@ -62,6 +63,7 @@ export const PHOTO_FIELDS = [
   'entryId',
   'visibility',
 ] as const satisfies readonly (keyof PhotoInput)[]
+export const PHOTO_DETAIL_FIELDS = ['lat', 'lng', 'takenAt', 'clear'] as const satisfies readonly (keyof PhotoDetailsInput)[]
 export const DAY_TRIP_FIELDS = ['title', 'date', 'note', 'mode'] as const satisfies readonly (keyof DayTripInput)[]
 export const PIN_FIELDS = ['name', 'lat', 'lng', 'note'] as const satisfies readonly (keyof PinInput)[]
 export const DESTINATION_FIELDS = [

@@ -54,6 +54,8 @@ export interface SomedayPin {
 
 // One day trip from a stop, drawn as its own loop out from the base and back
 export interface DayTripRoute {
+  // Which day trip it is, so the map can find the steps laid out for it
+  id?: number
   stopId: number
   pins: { lat: number, lng: number, label: string, name?: string }[]
   // The day it happened, so a trip played out on the map draws it in turn while resting at its base
@@ -103,6 +105,7 @@ export function dayTripPath(base: { lat: number, lng: number } | undefined, pins
 
 // Flattens day trips keyed by stop into what the map draws
 interface StoredDayTrip<P> {
+  id?: number
   stopId: number
   pins: readonly P[]
   date?: string | null
@@ -111,7 +114,10 @@ interface StoredDayTrip<P> {
 }
 
 export function dayTripRoutes<P extends DayTripRoute['pins'][number]>(byStop: Record<number, readonly StoredDayTrip<P>[]>): DayTripRoute[] {
-  return Object.values(byStop).flat().map(({ stopId, pins, date, mode, path }) => ({
+  return Object.values(byStop).flat().map(({ id, stopId, pins, date, mode, path }) => ({
+    ...id === undefined
+      ? {}
+      : { id },
     stopId,
     pins: pins.map(({ lat, lng, label, name }) => ({ lat, lng, label, name })),
     ...date

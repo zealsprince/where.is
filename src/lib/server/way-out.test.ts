@@ -3,7 +3,8 @@ import type { Leg, Trip, User } from './db/schema.ts'
 import { asc, eq, inArray } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setStretchCommand } from './commands.ts'
-import { homes, legs, users } from './db/schema.ts'
+import { addDayTrip } from './daytrips.ts'
+import { homes, legs, stops, users } from './db/schema.ts'
 import { testDb, testGuest, testOwner } from './db/testing.ts'
 import { createHome } from './homes.ts'
 import { addLeg, deleteLeg, legInTrip, legsOf, moveLeg, replaceStretch, setLegRoute, touchableLeg, updateLeg } from './legs.ts'
@@ -101,7 +102,7 @@ beforeEach(async () => {
 })
 
 describe('the legs that touch home', () => {
-  const leg = (id: number, segment: 'out' | 'back' | 'arrive', position: number, from: Place, to: Place) => ({
+  const leg = (id: number, segment: 'out' | 'back' | 'arrive' | 'day', position: number, from: Place, to: Place) => ({
     id,
     tripId: 1,
     segment,
@@ -124,6 +125,19 @@ describe('the legs that touch home', () => {
     ], [HOME])
 
     expect([...touching].sort()).toEqual([1, 2, 5, 6])
+  })
+
+  it('take in a day trip\'s step with an end near home, and only that one', () => {
+    const SINTRA = { name: 'Sintra', lat: 38.8, lng: -9.39 }
+
+    expect([
+      ...legsTouchingHome([
+        leg(1, 'day', 1, HOME, YYC),
+        leg(2, 'day', 2, YYC, LIS),
+        leg(3, 'day', 3, LIS, SINTRA),
+        leg(4, 'day', 4, SINTRA, LIS),
+      ], [HOME]),
+    ].sort()).toEqual([1, 2])
   })
 
   it('go by position, not by the order they come in', () => {
@@ -394,5 +408,66 @@ describe('writing legs without seeing home', () => {
     ])
     expect(names(await segmentOf('out'))).toEqual(['Bowness Road > Lisbon'])
     expect((await segmentOf('out'))[0].position).toBe(1)
+  })
+})
+
+// A day trip can start from my own door, so a step near home is hidden the way a leg out is. One from Lisbon to Sintra
+// says nothing about where I live
+describe('a day trip\'s steps without seeing home', () => {
+  const SINTRA = { name: 'Sintra', lat: 38.8, lng: -9.39 }
+  let dayTripId: number
+  let nearHome: Leg
+  let away: Leg
+
+  const daySteps = async () => names((await legsOf(db, [trip.id])).filter(leg => leg.segment === 'day'))
+
+  beforeEach(async () => {
+    const [lisbon] = await db.select({ id: stops.id }).from(stops).where(eq(stops.tripId, trip.id)).orderBy(asc(stops.position))
+    dayTripId = (await addDayTrip(db, owner, lisbon.id, { title: 'Out and about', mode: 'road' }))!.id
+    ;[nearHome, away] = (await replaceStretch(db, owner, trip.id, 'day', dayTripId, [
+      ends(HOME, YYC, 'road'),
+      ends(LIS, SINTRA, 'train'),
+    ]))!
+    await setting('private')
+  })
+
+  it('never reach a reader who may not see home, and all reach one who may', async () => {
+    const shown = async (viewer: User | null) => names(await legsShownTo(db, viewer, [trip], (await legsOf(db, [trip.id])).filter(leg => leg.segment === 'day')))
+
+    for (const reader of [null, editor, coowner])
+      expect(await shown(reader)).toEqual(['Lisbon > Sintra'])
+    expect(await shown(owner)).toEqual(['Bowness Road > Calgary Airport', 'Lisbon > Sintra'])
+
+    await setting('public')
+    expect(await shown(null)).toEqual(['Bowness Road > Calgary Airport', 'Lisbon > Sintra'])
+  })
+
+  it('leave the hidden step alone when an editor lays the day out again or reaches for it by id', async () => {
+    expect(await legsHiddenIn(db, editor, trip.id)).toEqual(new Set([nearHome.id]))
+    expect(await touchableLeg(db, editor, nearHome.id)).toBeUndefined()
+    expect(await touchableLeg(db, editor, away.id)).toBeDefined()
+
+    await setStretchCommand(db, editor, trip.id, {
+      segment: 'day',
+      dayTripId: String(dayTripId),
+      places: [
+        { name: LIS.name, lat: LIS.lat, lng: LIS.lng },
+        { name: OPO.name, lat: OPO.lat, lng: OPO.lng },
+      ],
+      legs: [
+        {
+          id: away.id,
+          mode: 'train',
+          label: '',
+          date: '',
+          via: [],
+        },
+      ],
+    }, {
+      route: async () => null,
+    })
+
+    expect(await rowsOf([nearHome.id])).toEqual([nearHome])
+    expect(await daySteps()).toEqual(['Bowness Road > Calgary Airport', 'Lisbon > Porto'])
   })
 })

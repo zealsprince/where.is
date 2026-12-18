@@ -3,11 +3,12 @@ import type { Viewer } from '#lib/server/policy.ts'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ensureOwner } from '#lib/server/auth/owner.ts'
+import { addDayTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
-import { legs, users } from '#lib/server/db/schema.ts'
+import { dayTrips, legs, stops, users } from '#lib/server/db/schema.ts'
 import { testGuest } from '#lib/server/db/testing.ts'
 import { createHome } from '#lib/server/homes.ts'
-import { addLeg } from '#lib/server/legs.ts'
+import { addLeg, replaceStretch } from '#lib/server/legs.ts'
 import { setMember } from '#lib/server/members.ts'
 import { addStop, createTrip } from '#lib/server/trips.ts'
 import { load as spaceLoad } from './[[space=space]]/+page.server.ts'
@@ -281,5 +282,59 @@ describe('the way out and back for a reader who may not see my home', () => {
       from: { name: 'Bowness Road', country: 'Canada' },
       to: { name: 'Bowness Road', country: 'Canada' },
     })
+  })
+})
+
+// A day out that I laid out from my own front door, the way I would for a trip close to home. The step from the house
+// gives it away like the drive to the airport does, and the step from Lisbon to Sintra doesn't
+describe('a day trip\'s steps for a reader who may not see my home', () => {
+  const SINTRA = { name: 'Sintra', lat: 38.8, lng: -9.39 }
+  const step = (from: Place, to: Place, mode: string) => ({
+    fromName: from.name,
+    fromLat: from.lat,
+    fromLng: from.lng,
+    toName: to.name,
+    toLat: to.lat,
+    toLng: to.lng,
+    mode,
+  })
+  const days = (data: { legs: { segment: string, from: { lat: number }, to: { lat: number } }[] }) =>
+    drawn(data).filter(([segment]) => segment === 'day')
+
+  it('draws only the steps away from home, on the trip page and the space\'s map, and all of them for me', async () => {
+    const [lisbon] = await db.select({ id: stops.id }).from(stops).where(eq(stops.tripId, tripId)).orderBy(stops.position)
+    const dayTrip = (await addDayTrip(db, owner, lisbon.id, { title: 'Sintra', mode: 'train' }))!
+    try {
+      await replaceStretch(db, owner, tripId, 'day', dayTrip.id, [
+        step(HOME, YYC, 'road'),
+        step(LIS, SINTRA, 'train'),
+      ])
+
+      // An editor is my guest, who sees my home while it's unset, so only once it's mine alone
+      for (const reader of [null, stranger, editor]) {
+        await setting(reader === editor
+          ? 'private'
+          : null)
+        const page = await tripPage(reader)
+        expect(days(page)).toEqual([
+          ['day', 38.72, 38.8],
+        ])
+        expect(giveaways(page)).toEqual([])
+      }
+
+      const space = await spacePage(null)
+      expect(days(space)).toEqual([
+        ['day', 38.72, 38.8],
+      ])
+      expect(giveaways(space)).toEqual([])
+
+      expect(days(await tripPage(owner))).toEqual([
+        ['day', HOME.lat, YYC.lat],
+        ['day', 38.72, 38.8],
+      ])
+    }
+    finally {
+      await db.delete(dayTrips).where(eq(dayTrips.id, dayTrip.id))
+    }
   })
 })

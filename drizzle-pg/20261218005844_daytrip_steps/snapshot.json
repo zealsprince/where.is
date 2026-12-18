@@ -1,0 +1,90 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "d8ab35da-3790-4a74-8fa5-24beb7cd2d99",
+  "prevIds": [
+    "2d9e1dd0-916f-4e6a-b1fa-6b8de503636a"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "legs",
+        "dayTripId"
+      ],
+      "writes": [
+        "s|col|public.legs.dayTripId",
+        "n|col|public.legs.dayTripId",
+        "e|col|public.legs.dayTripId"
+      ],
+      "reads": [
+        "n|tbl|public.legs",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "legs"
+      ],
+      "writes": [
+        "s|fk|public.legs.legs_dayTripId_day_trips_id_fkey",
+        "n|fk|public.legs.legs_dayTripId_day_trips_id_fkey",
+        "e|fk|public.legs.legs_dayTripId_day_trips_id_fkey",
+        "n|con|public.legs.legs_dayTripId_day_trips_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.legs",
+        "n|sch|public",
+        "n|tbl|public.day_trips",
+        "n|sch|public",
+        "n|col|public.legs.dayTripId",
+        "n|col|public.day_trips.id",
+        "e|uniqueness|public.day_trips.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "legs",
+        "name": "dayTripId",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "legs",
+        "name": "legs_dayTripId_day_trips_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "dayTripId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "day_trips",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    }
+  ]
+}

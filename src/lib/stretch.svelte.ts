@@ -14,9 +14,12 @@ export interface StretchEnd {
 
 export interface Stretch {
   key: string
-  segment: 'out' | 'arrive' | 'back'
+  segment: 'out' | 'arrive' | 'back' | 'day'
   stopId: number | null
-  // The stops at either end, fixed in place. The way out starts and the way home ends wherever I say
+  // The day trip a day stretch lays out
+  dayTripId?: number | null
+  // The stops at either end, fixed in place. The way out starts and the way home ends wherever I say, and a day trip
+  // only starts and ends at its base until I move them
   start: StretchEnd | null
   end: StretchEnd | null
   mode: string | null
@@ -113,8 +116,8 @@ export class StretchDraft {
   #apply() {
     const stretch = this.#stretch
     const chain = this.#chain
-    const firstFixed = stretch.segment !== 'out'
-    const lastFixed = stretch.segment !== 'back'
+    const firstFixed = stretch.segment === 'arrive' || stretch.segment === 'back'
+    const lastFixed = stretch.segment === 'arrive' || stretch.segment === 'out'
     const fallback: Mode = isMode(stretch.mode)
       ? stretch.mode
       : 'road'
@@ -417,6 +420,36 @@ export class StretchDraft {
         ? { id: was.id, label: was.label, date: was.date }
         : {})
     })
+    void this.save()
+    return null
+  }
+
+  // Places I passed through, say from where a day's photos were taken, dropped in between the two ends in order.
+  // Every leg starts out by the stretch's own mode, to be changed one by one
+  place(points: readonly StretchEnd[]): 'errors.tooManyStations' | null {
+    if (this.saving || !points.length)
+      return null
+    if (points.length > MAX_STATIONS)
+      return 'errors.tooManyStations'
+
+    const first = this.rungs[0]
+    const last = this.rungs.at(-1)!
+    this.rungs = [
+      first,
+      ...points.map(point => ({
+        key: this.#next++,
+        name: point.name,
+        lat: point.lat,
+        lng: point.lng,
+        fixed: false,
+      })),
+      last,
+    ]
+
+    const mode = this.legs[0]?.mode ?? (isMode(this.#stretch.mode)
+      ? this.#stretch.mode
+      : 'road')
+    this.legs = Array.from({ length: this.rungs.length - 1 }, () => this.#rail(mode))
     void this.save()
     return null
   }

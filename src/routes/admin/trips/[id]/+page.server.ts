@@ -3,7 +3,7 @@ import { resolve } from '$app/paths'
 import { error, fail, redirect } from '@sveltejs/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { createT } from '#lib/i18n/index.ts'
-import { DAY_TRIP_FIELDS, LEG_FIELDS, PHOTO_FIELDS, PIN_FIELDS } from '#lib/server/api.ts'
+import { DAY_TRIP_FIELDS, LEG_FIELDS, PHOTO_DETAIL_FIELDS, PHOTO_FIELDS, PIN_FIELDS } from '#lib/server/api.ts'
 import {
   addDayTripCommand,
   addDayTripPinCommand,
@@ -191,21 +191,24 @@ export const actions: Actions = {
     const form = await request.formData()
     const stopId = String(form.get('stopId') ?? '')
     const visibility = String(form.get('visibility') ?? '')
+    const metadata = String(form.get('metadata') ?? '')
     const files = form.getAll('photos').filter((file): file is File => file instanceof File && file.size > 0)
     if (!files.length) {
       return fail(400, {
         scope: 'newPhotos',
         error: t('errors.photosRequired'),
+        metadata,
       })
     }
 
-    const uploaded = await addPhotosCommand(db, runner(locals), storage, id, files, { stopId, visibility })
+    const uploaded = await addPhotosCommand(db, runner(locals), storage, id, files, { stopId, visibility, metadata })
     if (!uploaded)
       error(404, t('errors.tripNotFound'))
 
     const { added, failures } = uploaded
     const result = {
       scope: 'newPhotos',
+      metadata,
       added,
       failures: failures.map(({ name, key }) => ({
         name,
@@ -223,8 +226,14 @@ export const actions: Actions = {
     if (!await photoInTrip(db, Number(form.get('id')), id))
       return notFound(locals.locale, scope, 'errors.photoNotFound')
 
-    const values = fields(form, PHOTO_FIELDS)
-    const updated = await attempt(locals.locale, scope, values, () => updatePhoto(db, runner(locals), Number(form.get('id')), values))
+    const values = fields(form, [
+      ...PHOTO_FIELDS,
+      ...PHOTO_DETAIL_FIELDS,
+    ])
+    const details = form.has('clear')
+      ? values
+      : undefined
+    const updated = await attempt(locals.locale, scope, values, () => updatePhoto(db, runner(locals), Number(form.get('id')), values, details))
     if (!updated.ok)
       return updated.failure
     return updated.result

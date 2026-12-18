@@ -87,32 +87,6 @@ export const stops = pgTable('stops', {
   index('stops_trip_position_idx').on(table.tripId, table.position),
 ])
 
-export const legs = pgTable('legs', {
-  id: id(),
-  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
-  segment: text({
-    enum: ['out', 'arrive', 'back'],
-  }).notNull(),
-  stopId: integer().references(() => stops.id, { onDelete: 'cascade' }),
-  position: integer().notNull(),
-  fromName: text().notNull(),
-  fromLat: doublePrecision().notNull(),
-  fromLng: doublePrecision().notNull(),
-  toName: text().notNull(),
-  toLat: doublePrecision().notNull(),
-  toLng: doublePrecision().notNull(),
-  mode: text({ enum: MODES }),
-  date: text(),
-  label: text(),
-  via: json().$type<[number, number][]>(),
-  path: json().$type<[number, number][]>(),
-  recorded: boolean().notNull().default(false),
-  ascent: doublePrecision(),
-  createdAt: text().notNull().default(now),
-}, table => [
-  index('legs_trip_segment_idx').on(table.tripId, table.segment, table.position),
-])
-
 export const dayTrips = pgTable('day_trips', {
   id: id(),
   stopId: integer().notNull().references(() => stops.id, { onDelete: 'cascade' }),
@@ -137,6 +111,33 @@ export const dayTripPins = pgTable('day_trip_pins', {
   note: text(),
 }, table => [
   index('day_trip_pins_day_trip_position_idx').on(table.dayTripId, table.position),
+])
+
+export const legs = pgTable('legs', {
+  id: id(),
+  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
+  segment: text({
+    enum: ['out', 'arrive', 'back', 'day'],
+  }).notNull(),
+  stopId: integer().references(() => stops.id, { onDelete: 'cascade' }),
+  dayTripId: integer().references(() => dayTrips.id, { onDelete: 'cascade' }),
+  position: integer().notNull(),
+  fromName: text().notNull(),
+  fromLat: doublePrecision().notNull(),
+  fromLng: doublePrecision().notNull(),
+  toName: text().notNull(),
+  toLat: doublePrecision().notNull(),
+  toLng: doublePrecision().notNull(),
+  mode: text({ enum: MODES }),
+  date: text(),
+  label: text(),
+  via: json().$type<[number, number][]>(),
+  path: json().$type<[number, number][]>(),
+  recorded: boolean().notNull().default(false),
+  ascent: doublePrecision(),
+  createdAt: text().notNull().default(now),
+}, table => [
+  index('legs_trip_segment_idx').on(table.tripId, table.segment, table.position),
 ])
 
 export const journalEntries = pgTable('journal_entries', {

@@ -1,6 +1,7 @@
 import type { User } from '#lib/server/db/schema.ts'
 import { and, eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { addDayTrip } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, photos, stops, trips, users } from '#lib/server/db/schema.ts'
 import { emptyDb, testGuest, testOwner, testTraveller } from '#lib/server/db/testing.ts'
@@ -775,7 +776,7 @@ describe('the map', () => {
     }
   })
 
-  it('draws only the legs between a featured trip\'s stops, never the way out from home or back', async () => {
+  it('draws only the legs between a featured trip\'s stops, never the way out from home or back or a day trip\'s steps', async () => {
     const mine = await db.select({ id: trips.id }).from(trips).where(and(eq(trips.ownerId, andrew.id), eq(trips.visibility, 'public')))
     for (const { id } of mine) {
       const [first, second] = await db.select().from(stops).where(eq(stops.tripId, id)).orderBy(stops.position)
@@ -792,6 +793,13 @@ describe('the map', () => {
       await addLeg(db, andrew, id, leg('out', HOME, first))
       await addLeg(db, andrew, id, leg('arrive', first, second, second.id))
       await addLeg(db, andrew, id, leg('back', second, HOME))
+
+      // The landing draws no day trips at all, and a day can set out from home
+      const dayTrip = (await addDayTrip(db, andrew, first.id, { title: 'A day out' }))!
+      await addLeg(db, andrew, id, {
+        ...leg('day', HOME, first),
+        dayTripId: dayTrip.id,
+      })
     }
 
     const map = await landingMap(db, null, DAY)

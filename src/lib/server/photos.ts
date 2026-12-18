@@ -1,6 +1,6 @@
 import type { Buffer } from 'node:buffer'
 import type { Metadata, Sharp } from 'sharp'
-import type { PhotoExif } from '#lib/exif.ts'
+import type { PhotoExif, PhotoMetadata } from '#lib/exif.ts'
 import type { Db } from './db/client.ts'
 import type { Photo } from './db/schema.ts'
 import type { Actor, Viewer } from './policy.ts'
@@ -9,10 +9,11 @@ import type { Field } from './trips.ts'
 import { and, asc, desc, eq, gt, inArray, isNull, lt, max, sql } from 'drizzle-orm'
 import exifReader from 'exif-reader'
 import sharp from 'sharp'
+import { leaveOut, PHOTO_METADATA } from '#lib/exif.ts'
 import { PHOTO_VISIBILITIES } from '#lib/visibility.ts'
 import { journalEntries, photos, stops, trips, users } from './db/schema.ts'
 import { entriesEditableBy, photosEditableBy, photosReadableBy, storageLimitOf } from './policy.ts'
-import { choice, editableTrip, touch, tripEntryId, tripStopId, ValidationError } from './trips.ts'
+import { choice, coordinate, editableTrip, touch, tripEntryId, tripStopId, ValidationError } from './trips.ts'
 
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024
@@ -33,6 +34,18 @@ export interface PhotoInput {
   entryId?: Field | number
   /** Empty leaves the photo to its trip's visibility */
   visibility?: Field
+  /** Only read on upload: how much of what the file says about itself is kept. Empty keeps it all */
+  metadata?: Field
+}
+
+// What I write by hand over what the camera said. Clearing goes first, and anything typed beside it is ignored
+export interface PhotoDetailsInput {
+  lat?: Field | number
+  lng?: Field | number
+  /** The camera's clock as a datetime-local field gives it, or a full ISO time */
+  takenAt?: Field
+  /** place or camera, to take that out of the row */
+  clear?: Field
 }
 
 const FORMATS = new Set(['jpeg', 'png', 'webp'])
@@ -305,6 +318,89 @@ async function makeRoom(db: Pick<Db, 'select'>, ownerId: number, bytes = 1, free
     throw new ValidationError('errors.storageQuota')
 }
 
+function photoMetadata(value: Field): PhotoMetadata {
+  return choice(value, PHOTO_METADATA, 'errors.invalidMetadata') ?? 'keep'
+}
+
+// What's left of a worked image once the uploader has said what to leave out. Only the row carries any of it,
+// the stored copies have none (see processImage)
+function kept<Image extends { exif: PhotoExif, takenAt: string | null }>(image: Image, metadata: PhotoMetadata): Image {
+  if (metadata === 'keep')
+    return image
+
+  return {
+    ...image,
+    exif: leaveOut(image.exif, metadata === 'none'
+      ? 'camera'
+      : 'place'),
+    takenAt: metadata === 'none'
+      ? null
+      : image.takenAt,
+  }
+}
+
+// The camera's clock is kept as if it were UTC, so a time typed in without a zone is read the same way
+const TAKEN_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?$/
+
+function takenAtValue(value: Field) {
+  const text = value?.trim()
+  if (!text)
+    return null
+
+  const time = TAKEN_AT.test(text)
+    ? Date.parse(text.endsWith('Z')
+        ? text
+        : `${text}Z`)
+    : Number.NaN
+  if (Number.isNaN(time))
+    throw new ValidationError('errors.invalidTakenAt')
+  return new Date(time).toISOString()
+}
+
+// The exif and capture time a photo has after a hand edit. A position typed in drops the altitude the camera had,
+// which belonged to the old spot
+function photoDetails(photo: Pick<Photo, 'exif' | 'takenAt'>, input: PhotoDetailsInput) {
+  const exif = photo.exif ?? {}
+  const clear = choice(input.clear ?? null, ['place', 'camera'] as const, 'errors.invalidMetadata')
+  if (clear === 'camera') {
+    return {
+      exif: leaveOut(exif, 'camera'),
+      takenAt: null,
+    }
+  }
+  if (clear === 'place') {
+    return {
+      exif: leaveOut(exif, 'place'),
+      takenAt: photo.takenAt,
+    }
+  }
+
+  const lat = coordinate(input.lat, 90)
+  const lng = coordinate(input.lng, 180)
+  if ((lat === null) !== (lng === null))
+    throw new ValidationError('errors.invalidCoordinates')
+
+  const takenAt = takenAtValue(input.takenAt)
+  if (lat === null || lng === null) {
+    return {
+      exif: leaveOut(exif, 'place'),
+      takenAt,
+    }
+  }
+
+  const moved = lat !== exif.lat || lng !== exif.lng
+  return {
+    exif: moved
+      ? {
+          ...leaveOut(exif, 'place'),
+          lat,
+          lng,
+        }
+      : exif,
+    takenAt,
+  }
+}
+
 // Undefined for a trip that isn't there or isn't the actor's to add to. That's asked before the image is worked on,
 // and again in the transaction that adds the row. So is whether the trip's space has room
 export async function addPhoto(db: Db, actor: Actor, storage: Storage, tripId: number, file: PhotoFile, input: PhotoInput = {}): Promise<Photo | undefined> {
@@ -320,7 +416,8 @@ export async function addPhoto(db: Db, actor: Actor, storage: Storage, tripId: n
     throw new ValidationError('errors.photoTooLarge')
 
   const values = await photoValues(db, tripId, input)
-  const image = await processImage(file.buffer)
+  const metadata = photoMetadata(input.metadata)
+  const image = kept(await processImage(file.buffer), metadata)
 
   const photo = await db.transaction(async (tx) => {
     const trip = await editableTrip(tx, actor, tripId)
@@ -366,8 +463,9 @@ export async function addPhoto(db: Db, actor: Actor, storage: Storage, tripId: n
 // A new image for a photo already on the site, say a better render of the same shot. Its place, caption, entry and
 // who sees it all stay. The capture time stays too, unless it had none. What the new file says about itself goes
 // over what the old one did, so sending the original fills in what an export left out
-export async function replacePhoto(db: Db, actor: Actor, storage: Storage, id: number, file: PhotoFile): Promise<Photo | undefined> {
+export async function replacePhoto(db: Db, actor: Actor, storage: Storage, id: number, file: PhotoFile, metadata: Field = null): Promise<Photo | undefined> {
   const mine = and(eq(photos.id, id), photosEditableBy(actor))
+  const keep = photoMetadata(metadata)
 
   if (!(PHOTO_TYPES as readonly string[]).includes(file.type))
     throw new ValidationError('errors.photoType')
@@ -379,7 +477,7 @@ export async function replacePhoto(db: Db, actor: Actor, storage: Storage, id: n
     return undefined
 
   // The new copies overwrite the old ones in storage before the row changes, so the room is asked first
-  const image = await processImage(file.buffer)
+  const image = kept(await processImage(file.buffer), keep)
   const [trip] = await db.select({ ownerId: trips.ownerId }).from(trips).where(eq(trips.id, old.tripId))
   await makeRoom(db, trip.ownerId, storedBytes(image), old.bytes ?? 0)
 
@@ -435,16 +533,20 @@ export async function orderByTakenAt(db: Db, actor: Actor, added: Pick<Photo, 'i
   })
 }
 
-export async function updatePhoto(db: Db, actor: Actor, id: number, input: PhotoInput): Promise<Photo | undefined> {
+// Details are only changed when they're given, so a form that doesn't show them leaves them as they are
+export async function updatePhoto(db: Db, actor: Actor, id: number, input: PhotoInput, details?: PhotoDetailsInput): Promise<Photo | undefined> {
   const mine = and(eq(photos.id, id), photosEditableBy(actor))
 
   return db.transaction(async (tx) => {
-    const [existing] = await tx.select({ tripId: photos.tripId }).from(photos).where(mine)
+    const [existing] = await tx.select({ tripId: photos.tripId, exif: photos.exif, takenAt: photos.takenAt }).from(photos).where(mine)
     if (!existing)
       return undefined
 
     const [photo] = await tx.update(photos)
-      .set(await photoValues(tx, existing.tripId, input))
+      .set({
+        ...await photoValues(tx, existing.tripId, input),
+        ...details && photoDetails(existing, details),
+      })
       .where(mine)
       .returning()
     await touch(tx, existing.tripId)

@@ -17,7 +17,7 @@ export const POST: RequestHandler = endpoint(async ({ params, request, locals })
   if (!files.length)
     throw new ValidationError('errors.photosRequired')
 
-  const { added, failures } = found(await addPhotosCommand(db, me, storage, trip.id, files, pick(body, PHOTO_FIELDS), {
+  const { added, failures } = found(await addPhotosCommand(db, me, storage, trip.id, files, pick(body, [...PHOTO_FIELDS, 'metadata']), {
     notify: notify(body.notify),
   }))
   const result = {

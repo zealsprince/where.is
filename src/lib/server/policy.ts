@@ -567,11 +567,16 @@ export const NEAR_HOME_KM = 100
 type ChainLeg = Pick<Leg, 'id' | 'tripId' | 'segment' | 'position' | 'fromLat' | 'fromLng' | 'toLat' | 'toLng'>
 type LegTrip = Pick<Trip, 'id' | 'ownerId' | 'startDate' | 'endDate'>
 
-// The legs of one trip that touch home: the first of the way out, the last of the way back, and any out or back leg
-// with an end near one of these homes. Every other leg of the chain shows how the trip began and ended without saying
-// where from
+// The legs of one trip that touch home: the first of the way out, the last of the way back, and any out, back or day
+// leg with an end near one of these homes. A day trip's steps start and end wherever I put them, so one can set out
+// from my own door. Every other leg shows how the trip began and ended, and how its days went, without saying where from
 export function legsTouchingHome(tripLegs: readonly ChainLeg[], near: readonly LatLng[]): Set<number> {
   const touching = new Set<number>()
+  const nearHome = (leg: ChainLeg) => [
+    { lat: leg.fromLat, lng: leg.fromLng },
+    { lat: leg.toLat, lng: leg.toLng },
+  ].some(end => near.some(home => km(end, home) <= NEAR_HOME_KM))
+
   for (const segment of ['out', 'back'] as const) {
     const chain = tripLegs.filter(leg => leg.segment === segment).toSorted((a, b) => a.position - b.position)
     if (!chain.length)
@@ -582,13 +587,14 @@ export function legsTouchingHome(tripLegs: readonly ChainLeg[], near: readonly L
       : chain.at(-1)!.id)
 
     for (const leg of chain) {
-      const ends = [
-        { lat: leg.fromLat, lng: leg.fromLng },
-        { lat: leg.toLat, lng: leg.toLng },
-      ]
-      if (ends.some(end => near.some(home => km(end, home) <= NEAR_HOME_KM)))
+      if (nearHome(leg))
         touching.add(leg.id)
     }
+  }
+
+  for (const leg of tripLegs) {
+    if (leg.segment === 'day' && nearHome(leg))
+      touching.add(leg.id)
   }
 
   return touching
@@ -611,7 +617,7 @@ async function homesOnTrip(db: Querier, trip: LegTrip): Promise<LatLng[]> {
   })
 }
 
-// The out and back legs this viewer may not have, of one trip. Nothing is hidden from whoever may see the home. For
+// The out, back and day legs this viewer may not have, of one trip. Nothing is hidden from whoever may see the home. For
 // anyone else, a leg that touches home would give it away by its name, its ends, its path or the road it bends through,
 // so it never reaches them in any form, and nothing they write may change it
 export async function legsHiddenFrom(db: Querier, viewer: Viewer, trip: LegTrip, tripLegs: readonly ChainLeg[]): Promise<Set<number>> {

@@ -123,3 +123,36 @@ export function takenText(locale: string, iso: string, offset?: string) {
 export function mapLink(lat: number, lng: number) {
   return `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lng.toFixed(6)}#map=16/${lat.toFixed(5)}/${lng.toFixed(5)}`
 }
+
+// How much of what the files say about themselves comes along on upload: all of it, all but where they were taken,
+// or none of what the camera wrote. Their size and kind always stay, since they're about the file and not the camera
+export const PHOTO_METADATA = ['keep', 'noPlace', 'none'] as const
+export type PhotoMetadata = typeof PHOTO_METADATA[number]
+
+const PLACE_KEYS = ['lat', 'lng', 'altitude'] as const satisfies readonly (keyof PhotoExif)[]
+const CAMERA_KEYS = [
+  ...PLACE_KEYS,
+  'make',
+  'model',
+  'lens',
+  'focalLength',
+  'focalLength35',
+  'aperture',
+  'exposure',
+  'iso',
+  'offset',
+] as const satisfies readonly (keyof PhotoExif)[]
+
+// Takes where the photo was out, or everything the camera wrote. The keys go, so the stored JSON no longer has them
+export function leaveOut(exif: PhotoExif, what: 'place' | 'camera'): PhotoExif {
+  const keys: readonly string[] = what === 'place'
+    ? PLACE_KEYS
+    : CAMERA_KEYS
+  return Object.fromEntries(Object.entries(exif).filter(([key]) => !keys.includes(key))) as PhotoExif
+}
+
+// The capture time as a datetime-local field shows it, to the second so a save that didn't touch it keeps it as it
+// was. It's the camera's clock, kept as if it were UTC
+export function takenInput(iso: string | null | undefined) {
+  return iso?.slice(0, 19) ?? ''
+}

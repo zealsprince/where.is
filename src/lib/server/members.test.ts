@@ -10,13 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApiKey, revokeApiKey } from './auth/apikeys.ts'
 import { removeGuest, renameGuest } from './auth/guests.ts'
 import { createInvite } from './auth/invites.ts'
-import { addJournalEntryCommand, addPhotosCommand, updateTripCommand } from './commands.ts'
+import { addJournalEntryCommand, addPhotosCommand, setStretchCommand, updateTripCommand } from './commands.ts'
 import { addDayTrip, addDayTripPin, deleteDayTripPin, updateDayTrip, updateDayTripPin } from './daytrips.ts'
 import { apiKeys, dayTripPins, dayTrips, destinations, guests, homes, invites, journalEntries, legs, notifications, photos, stops, tripMembers, trips, users } from './db/schema.ts'
 import { testDb, testGuest, testOwner, testTraveller } from './db/testing.ts'
 import { createDestination, deleteDestination, planDestination, updateDestination } from './destinations.ts'
 import { createHome, deleteHome, updateHome } from './homes.ts'
-import { addLeg, deleteLeg, updateLeg } from './legs.ts'
+import { addLeg, deleteLeg, replaceStretch, setLegRoute, updateLeg } from './legs.ts'
 import { leaveTrip, listMembers, namesOn, removeMember, setMember, taggable, tripsOn } from './members.ts'
 import { processOutbox } from './notifications.ts'
 import { addPhoto, assignEntryPhotos, deletePhoto, movePhoto, replacePhoto, updatePhoto } from './photos.ts'
@@ -64,6 +64,39 @@ async function file(name = 'a.png') {
   return { buffer: await png(), type: 'image/png', name }
 }
 
+// A photo that says where it was taken, for the tests on who may take that out
+async function placed(name = 'placed.jpg') {
+  const buffer = await sharp({
+    create: {
+      width: 60,
+      height: 40,
+      channels: 3,
+      background: '#47a',
+    },
+  })
+    .withExif({
+      IFD0: { Make: 'Apple' },
+      IFD3: {
+        GPSLatitudeRef: 'N',
+        GPSLatitude: '41/1 8/1 5856/100',
+        GPSLongitudeRef: 'W',
+        GPSLongitude: '8/1 36/1 3960/100',
+      },
+    })
+    .jpeg()
+    .toBuffer()
+  return { buffer, type: 'image/jpeg', name }
+}
+
+// Nobody but who may edit a photo can take out or rewrite what its camera said
+async function cameraKept(actor: User, photo: Photo) {
+  await nothingThere(() => updatePhoto(db, actor, photo.id, { caption: photo.caption, visibility: '' }, { clear: 'camera' }))
+  await nothingThere(() => updatePhoto(db, actor, photo.id, { caption: photo.caption, visibility: '' }, { lat: '0.5', lng: '0.5', takenAt: '' }))
+
+  const [row] = await db.select({ exif: photos.exif }).from(photos).where(eq(photos.id, photo.id))
+  expect(row.exif).toMatchObject({ make: 'Apple', lat: photo.exif?.lat, lng: photo.exif?.lng })
+}
+
 async function world(owner: User, name: string, visibility: 'public' | 'guests' | 'private') {
   const trip = await createTrip(db, owner, { title: `${name} trip`, startDate: '2026-05-01', visibility })
   const stop = (await addStop(db, owner, trip.id, { name: `${name} stop`, lat: 41.15, lng: -8.61 }))!
@@ -81,7 +114,7 @@ async function world(owner: User, name: string, visibility: 'public' | 'guests' 
   const entry = (await addJournalEntry(db, owner, trip.id, { date: '2026-05-02', body: `${name} wrote this` }))!
   const dayTrip = (await addDayTrip(db, owner, stop.id, { title: `${name} day out` }))!
   const pin = (await addDayTripPin(db, owner, dayTrip.id, { name: 'Pin', lat: 41.1, lng: -8.6 }))!
-  const photo = (await addPhoto(db, owner, storage(), trip.id, await file()))!
+  const photo = (await addPhoto(db, owner, storage(), trip.id, await placed()))!
   const held = (await addPhoto(db, owner, storage(), trip.id, await file('b.png'), { visibility: 'private' }))!
 
   return {
@@ -166,6 +199,8 @@ async function contentWrites(actor: User, t: World) {
   await nothingThere(() => updateStop(db, actor, t.stop.id, { name: 'Renamed' }))
   await nothingThere(() => moveStop(db, actor, t.next.id, 'up'))
   await nothingThere(() => addLeg(db, actor, t.trip.id, { segment: 'out', ...ends }))
+  await nothingThere(() => addLeg(db, actor, t.trip.id, { segment: 'day', dayTripId: t.dayTrip.id, ...ends }))
+  await nothingThere(() => replaceStretch(db, actor, t.trip.id, 'day', t.dayTrip.id, [ends]))
   await nothingThere(() => updateLeg(db, actor, t.leg.id, {
     segment: 'arrive',
     stopId: String(t.next.id),
@@ -194,6 +229,7 @@ async function ownersOnly(actor: User, t: World) {
   await nothingThere(() => updateJournalEntry(db, actor, t.entry.id, { date: '2026-05-03', body: 'Rewritten' }))
   await nothingThere(() => deleteJournalEntry(db, actor, t.entry.id))
   await nothingThere(() => updatePhoto(db, actor, t.photo.id, { caption: 'Mine now', visibility: '' }))
+  await cameraKept(actor, t.photo)
   await nothingThere(async () => replacePhoto(db, actor, storage(), t.photo.id, await file('d.png')))
   await nothingThere(() => movePhoto(db, actor, t.held.id, 'up'))
   await nothingThere(() => deletePhoto(db, actor, storage(), t.photo.id))
@@ -237,6 +273,9 @@ describe('an editor', () => {
     expect(await addDayTrip(db, editor, mine.stop.id, { title: 'Douro' })).toMatchObject({ title: 'Douro' })
     expect(await updateDayTrip(db, editor, mine.dayTrip.id, { title: 'Douro valley' })).toMatchObject({ title: 'Douro valley' })
     expect(await addDayTripPin(db, editor, mine.dayTrip.id, { name: 'Pinhão', lat: 41.19, lng: -7.54 })).toBeDefined()
+    expect(await replaceStretch(db, editor, mine.trip.id, 'day', mine.dayTrip.id, [ends])).toMatchObject([
+      { segment: 'day', dayTripId: mine.dayTrip.id },
+    ])
     expect(await updateDayTripPin(db, editor, mine.pin.id, { name: 'Moved', lat: 1, lng: 1 })).toMatchObject({ name: 'Moved' })
 
     const entry = (await addJournalEntry(db, editor, mine.trip.id, { date: '2026-05-03', body: 'Sam wrote this' }))!
@@ -246,6 +285,13 @@ describe('an editor', () => {
     const photo = (await addPhoto(db, editor, storage(), mine.trip.id, await file('e.png'), { visibility: 'private' }))!
     expect(photo.addedBy).toBe(editor.id)
     expect(await updatePhoto(db, editor, photo.id, { caption: 'Mine', visibility: 'private' })).toMatchObject({ caption: 'Mine' })
+    // Their own photo's details are theirs to clear
+    expect((await updatePhoto(db, editor, photo.id, { caption: 'Mine', visibility: 'private' }, { clear: 'camera' }))?.exif).toEqual({
+      width: 60,
+      height: 40,
+      format: 'png',
+      bytes: expect.any(Number),
+    })
 
     // Held back to the owner, it still shows to whoever put it up
     expect(await canReadPhoto(db, editor, mine.trip, photo)).toBe(true)
@@ -278,12 +324,13 @@ describe('an editor', () => {
     const other = await testGuest(db, a.id, 'other@example.com')
     await setMember(db, a, mine.trip.id, other.id, 'editor')
     const entry = (await addJournalEntry(db, other, mine.trip.id, { date: '2026-05-04', body: 'Theirs' }))!
-    const photo = (await addPhoto(db, other, storage(), mine.trip.id, await file('f.png')))!
+    const photo = (await addPhoto(db, other, storage(), mine.trip.id, await placed('f.jpg')))!
     const before = await everything()
 
     await nothingThere(() => updateJournalEntry(db, editor, entry.id, { date: '2026-05-04', body: 'Mine now' }))
     await nothingThere(() => deleteJournalEntry(db, editor, entry.id))
     await nothingThere(() => updatePhoto(db, editor, photo.id, { caption: 'Mine now', visibility: '' }))
+    await cameraKept(editor, photo)
     await nothingThere(() => deletePhoto(db, editor, storage(), photo.id))
 
     expect(await everything()).toEqual(before)
@@ -320,6 +367,47 @@ describe('being on one trip', () => {
       body: 'x',
       stopId: String(elsewhere.stop.id),
     })).rejects.toThrow()
+
+    expect(await everything()).toEqual(before)
+  })
+
+  it('lays out no day trip\'s steps anywhere else, and names no day trip from there on the trip they edit', async () => {
+    const step = (dayTripId: number) => ({ segment: 'day', dayTripId, ...ends })
+    const elsewhereStep = (await addLeg(db, a, elsewhere.trip.id, step(elsewhere.dayTrip.id)))!
+    const theirStep = (await addLeg(db, b, theirs.trip.id, step(theirs.dayTrip.id)))!
+    const before = await everything()
+
+    for (const t of [elsewhere, theirs]) {
+      await expect(setStretchCommand(db, editor, t.trip.id, {
+        segment: 'day',
+        dayTripId: String(t.dayTrip.id),
+        places: [
+          { name: 'X', lat: 1, lng: 1 },
+          { name: 'Y', lat: 2, lng: 2 },
+        ],
+        legs: [
+          {
+            id: null,
+            mode: 'road',
+            label: '',
+            date: '',
+            via: [],
+          },
+        ],
+      }, {
+        route: async () => null,
+      })).rejects.toMatchObject({ key: 'errors.invalidStop' })
+    }
+
+    for (const leg of [elsewhereStep, theirStep]) {
+      await nothingThere(() => updateLeg(db, editor, leg.id, step(leg.dayTripId!)))
+      await nothingThere(() => setLegRoute(db, editor, leg.id, { path: null }))
+      await nothingThere(() => deleteLeg(db, editor, leg.id))
+    }
+
+    await expect(addLeg(db, editor, mine.trip.id, step(theirs.dayTrip.id))).rejects.toMatchObject({ key: 'errors.invalidDayTrip' })
+    await expect(replaceStretch(db, editor, mine.trip.id, 'day', elsewhere.dayTrip.id, [])).rejects.toMatchObject({ key: 'errors.invalidDayTrip' })
+    await expect(updateLeg(db, editor, mine.leg.id, step(theirs.dayTrip.id))).rejects.toMatchObject({ key: 'errors.invalidDayTrip' })
 
     expect(await everything()).toEqual(before)
   })

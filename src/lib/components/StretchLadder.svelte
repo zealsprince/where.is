@@ -1,17 +1,23 @@
 <script lang="ts">
   import type { Mode } from '#lib/look.ts'
+  import type { PhotoPoint } from '#lib/photospots.ts'
   import type { StretchDraft } from '#lib/stretch.svelte.ts'
   import { distanceOf, parseGpx } from '#lib/gpx.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { MODES } from '#lib/look.ts'
+  import { photoSpots } from '#lib/photospots.ts'
+  import { photoTags } from '#lib/phototags.ts'
+  import { MAX_STATIONS } from '#lib/stations.ts'
   import ModeGlyph from './postal/ModeGlyph.svelte'
   import ToolGlyph from './ToolGlyph.svelte'
 
   interface Props {
     draft: StretchDraft
+    // A day trip's date and where the trip's photos were taken, to lay its places out from
+    photos?: { date: string | null, points: readonly PhotoPoint[] }
   }
 
-  const { draft }: Props = $props()
+  const { draft, photos }: Props = $props()
   const i18n = useI18n()
   const { t, formatDate } = i18n
 
@@ -53,6 +59,69 @@
     trackError = problem && t(problem, { count: 20 })
   }
 
+  // ── Places from photos ──
+
+  let photoError = $state<string | null>(null)
+  let reading = $state(false)
+
+  const onTheDay = (takenAt: string) => !photos?.date || takenAt.slice(0, 10) === photos.date
+
+  // The tags sat in the first megabyte of every iPhone photo I tried. The whole file only when they don't
+  const HEAD_BYTES = 1 << 20
+
+  async function tagsOf(file: File) {
+    const head = photoTags(await file.slice(0, HEAD_BYTES).arrayBuffer())
+    return head ?? (file.size > HEAD_BYTES
+      ? photoTags(await file.arrayBuffer())
+      : null)
+  }
+
+  function placeSpots(points: readonly PhotoPoint[]) {
+    const ends = [
+      draft.rungs[0],
+      draft.rungs.at(-1),
+    ]
+      .filter(rung => rung && rung.lat !== null && rung.lng !== null)
+      .map(rung => ({ lat: rung!.lat!, lng: rung!.lng! }))
+    const spots = photoSpots(points.filter(point => onTheDay(point.takenAt)), { ends, most: MAX_STATIONS })
+    if (!spots.length) {
+      photoError = t('trip.noPhotoSpots')
+      return
+    }
+
+    // Sent without names, so each is named from where it lies
+    const problem = draft.place(spots.map(spot => ({ name: '', lat: spot.lat, lng: spot.lng })))
+    photoError = problem && t(problem, { count: MAX_STATIONS })
+  }
+
+  // Read here in the browser. Only the places that come out of it are sent, never the photos or their tags
+  async function pickPhotos(event: Event & { currentTarget: HTMLInputElement }) {
+    const input = event.currentTarget
+    const files = [
+      ...input.files ?? [],
+    ]
+    input.value = ''
+    if (!files.length)
+      return
+
+    reading = true
+    photoError = null
+    try {
+      // One after another, so a few hundred photos don't all sit in memory at once
+      const points: PhotoPoint[] = []
+      for (const file of files) {
+        const tags = await tagsOf(file).catch(() => null)
+        if (tags)
+          points.push(tags)
+      }
+
+      placeSpots(points)
+    }
+    finally {
+      reading = false
+    }
+  }
+
   // How long a leg's line runs, and how far I climbed when a track I recorded says
   function stats(leg: StretchDraft['legs'][number]) {
     if (!leg.path)
@@ -88,6 +157,22 @@
   </div>
   {#if trackError}
     <p class="error" role="alert">{trackError}</p>
+  {/if}
+
+  {#if photos}
+    <div class="track">
+      {#if photos.points.length}
+        <button type="button" disabled={draft.saving || reading} onclick={() => placeSpots(photos.points)}>{t('trip.stepsFromPhotos')}</button>
+      {/if}
+      <label class:disabled={draft.saving || reading}>
+        <input type="file" accept="image/jpeg,image/heic,image/heif,.heic,.heif" multiple disabled={draft.saving || reading} onchange={pickPhotos} />
+        {t('trip.stepsFromFiles')}
+      </label>
+      <p class="hint">{t('trip.stepsHint')}</p>
+    </div>
+    {#if photoError}
+      <p class="error" role="alert">{photoError}</p>
+    {/if}
   {/if}
 
   {#if !draft.stored}
@@ -239,6 +324,12 @@
     .hint {
       flex: 1 1 16rem;
       margin: 0;
+    }
+
+    button {
+      padding: 0.3rem 0.8rem;
+
+      @include type.control-small;
     }
 
     // The file picker itself is hidden behind its label, which looks like every other button here

@@ -13,6 +13,7 @@
   import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import DateRange from '#lib/components/form/DateRange.svelte'
+  import MetadataChoice from '#lib/components/form/MetadataChoice.svelte'
   import ModeChoice from '#lib/components/form/ModeChoice.svelte'
   import More from '#lib/components/form/More.svelte'
   import VisibilityChoice from '#lib/components/form/VisibilityChoice.svelte'
@@ -71,6 +72,7 @@
     body.set('stretch', stretch.key)
     body.set('segment', stretch.segment)
     body.set('stopId', String(stretch.stopId ?? ''))
+    body.set('dayTripId', String(stretch.dayTripId ?? ''))
     body.set('ladder', ladder)
 
     try {
@@ -323,12 +325,45 @@
       }
     : null)
 
-  const chainOf = ({ segment, stopId }: Stretch) => data.legRows.filter(leg => leg.segment === segment && leg.stopId === stopId)
+  const chainOf = ({ segment, stopId, dayTripId = null }: Stretch) => data.legRows.filter(leg => leg.segment === segment && leg.stopId === stopId && leg.dayTripId === dayTripId)
+
+  const allDayTrips = $derived(Object.values(data.dayTrips).flat().filter(dayTrip => dayTrip !== undefined))
+
+  // A day trip sets out from its base and comes back to it, until I lay it out otherwise
+  const dayTripStretch = (dayTrip: DayTrip): Stretch | null => {
+    const base = data.stops.find(stop => stop.id === dayTrip.stopId)
+    if (!base)
+      return null
+
+    return {
+      key: `day-${dayTrip.id}`,
+      segment: 'day',
+      stopId: null,
+      dayTripId: dayTrip.id,
+      start: endOf(base),
+      end: endOf(base),
+      mode: dayTrip.mode ?? 'road',
+    }
+  }
+
+  // Where the trip's photos were taken, which the page only has when the policy lets me lay a day out from them
+  const photoPoints = $derived(data.photos.flatMap(photo => photo.exif?.lat !== undefined && photo.exif.lng !== undefined && photo.takenAt
+    ? [
+        { lat: photo.exif.lat, lng: photo.exif.lng, takenAt: photo.takenAt },
+      ]
+    : []))
 
   // The stretch a key names now, from the itinerary as it stands
   function stretchFor(key: string): Stretch | null {
     if (key === 'back')
       return wayHome
+
+    if (key.startsWith('day-')) {
+      const dayTrip = allDayTrips.find(each => `day-${each.id}` === key)
+      return dayTrip
+        ? dayTripStretch(dayTrip)
+        : null
+    }
 
     const index = key === 'out'
       ? 0
@@ -643,7 +678,9 @@
   <!-- One stretch of travel as a route ladder, the places in order with a leg between each pair -->
   {#snippet stretchPanel(stretch: Stretch)}
     {#if draft && draft.stretch.key === stretch.key}
-      <StretchLadder {draft} />
+      <StretchLadder {draft} photos={stretch.segment === 'day'
+        ? { date: allDayTrips.find(each => each.id === stretch.dayTripId)?.date ?? null, points: photoPoints }
+        : undefined} />
     {/if}
   {/snippet}
 
@@ -674,6 +711,15 @@
             <li><span class="pin-number small" aria-hidden="true">{pin.label}</span>{pin.name}{#if pinIndex < dayTrip.pins.length - 1},{/if}</li>
           {/each}
         </ol>
+      {/if}
+      {#if data.contributes && dayTripStretch(dayTrip)}
+        {@const stretch = dayTripStretch(dayTrip)!}
+        <div class="tools" class:held={openStretch === stretch.key}>
+          {@render stretchToggle(stretch, t('trip.dayTripRoute'), true)}
+        </div>
+        {#if openStretch === stretch.key}
+          {@render stretchPanel(stretch)}
+        {/if}
       {/if}
     </div>
   {/snippet}
@@ -784,6 +830,7 @@
             </select>
           </label>
         {/if}
+        <MetadataChoice value={failed('newPhotos')?.metadata} />
         {#if failed('newPhotos')}
           <p class="error" role="alert">{failed('newPhotos')?.error}</p>
         {/if}
@@ -1377,6 +1424,10 @@
     h4 {
       margin: 0 0 0.15rem;
       font-size: 1rem;
+    }
+
+    .tools {
+      margin-top: 0.3rem;
     }
   }
 

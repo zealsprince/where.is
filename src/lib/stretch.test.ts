@@ -180,3 +180,56 @@ describe('editing a recorded track', () => {
     expect(sent.map(each => each.legs[0].id)).toEqual([7, null])
   })
 })
+
+describe('laying out a day trip', () => {
+  const DAY: Stretch = {
+    key: 'day-5',
+    segment: 'day',
+    stopId: null,
+    dayTripId: 5,
+    start: KASLO,
+    end: KASLO,
+    mode: 'road',
+  }
+
+  it('starts and ends at its base until I move either end', () => {
+    const draft = new StretchDraft(DAY, async () => null)
+    draft.load(DAY, [], null)
+
+    expect(draft.rungs.map(rung => [rung.name, rung.fixed])).toEqual([
+      ['Kaslo', false],
+      ['Kaslo', false],
+    ])
+  })
+
+  it('drops the places from photos in between its ends, each leg by the day trip\'s mode', async () => {
+    const sent: Sent[] = []
+    const draft = new StretchDraft(DAY, async (_, ladder) => {
+      sent.push(JSON.parse(ladder))
+      return null
+    })
+    draft.load(DAY, [], null)
+
+    expect(draft.place([
+      { name: '', lat: 50, lng: -117.4 },
+      { name: '', lat: 50.2, lng: -117.8 },
+    ])).toBeNull()
+    await Promise.resolve()
+
+    expect(sent[0].places).toEqual([
+      KASLO,
+      { name: '', lat: 50, lng: -117.4 },
+      { name: '', lat: 50.2, lng: -117.8 },
+      KASLO,
+    ])
+    expect(sent[0].legs.map(leg => leg.mode)).toEqual(['road', 'road', 'road'])
+  })
+
+  it('turns away more places than a route holds, before anything is sent', () => {
+    const draft = new StretchDraft(DAY, async () => null)
+    draft.load(DAY, [], null)
+
+    expect(draft.place(Array.from({ length: 21 }, () => ({ name: '', lat: 1, lng: 1 })))).toBe('errors.tooManyStations')
+    expect(draft.rungs).toHaveLength(2)
+  })
+})

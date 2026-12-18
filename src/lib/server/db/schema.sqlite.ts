@@ -99,42 +99,6 @@ export const stops = sqliteTable('stops', {
   index('stops_trip_position_idx').on(table.tripId, table.position),
 ])
 
-// How I actually travelled, leg by leg, where a straight line won't do. Out is from home to the first stop, back is
-// from the last stop home, and arrive is the way into one stop. A stretch with legs is drawn as them instead
-export const legs = sqliteTable('legs', {
-  id: integer().primaryKey({ autoIncrement: true }),
-  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
-  segment: text({
-    enum: ['out', 'arrive', 'back'],
-  }).notNull(),
-  // The stop an arrive leg leads into. Empty for out and back
-  stopId: integer().references(() => stops.id, { onDelete: 'cascade' }),
-  position: integer().notNull(),
-  fromName: text().notNull(),
-  fromLat: real().notNull(),
-  fromLng: real().notNull(),
-  toName: text().notNull(),
-  toLat: real().notNull(),
-  toLng: real().notNull(),
-  mode: text({ enum: MODES }),
-  date: text(),
-  // A flight number, a train, whatever names the leg
-  label: text(),
-  // Points I dragged the route through on the map, [lng, lat] each, in order from the start
-  via: text({ mode: 'json' }).$type<[number, number][]>(),
-  // The way along the roads from the start through the via points to the end, [lng, lat] each and simplified. Empty
-  // for anything that isn't routed, which then draws straight between its ends
-  path: text({ mode: 'json' }).$type<[number, number][]>(),
-  // The path is a track I recorded rather than one the routing service found, so nothing routes over it while the
-  // leg's ends stay put
-  recorded: integer({ mode: 'boolean' }).notNull().default(false),
-  // How far I climbed, in metres, when the track has heights
-  ascent: real(),
-  createdAt: text().notNull().default(now),
-}, table => [
-  index('legs_trip_segment_idx').on(table.tripId, table.segment, table.position),
-])
-
 export const dayTrips = sqliteTable('day_trips', {
   id: integer().primaryKey({ autoIncrement: true }),
   stopId: integer().notNull().references(() => stops.id, { onDelete: 'cascade' }),
@@ -161,6 +125,45 @@ export const dayTripPins = sqliteTable('day_trip_pins', {
   note: text(),
 }, table => [
   index('day_trip_pins_day_trip_position_idx').on(table.dayTripId, table.position),
+])
+
+// How I actually travelled, leg by leg, where a straight line won't do. Out is from home to the first stop, back is
+// from the last stop home, arrive is the way into one stop, and day is a step of a day trip. A stretch with legs is
+// drawn as them instead
+export const legs = sqliteTable('legs', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  tripId: integer().notNull().references(() => trips.id, { onDelete: 'cascade' }),
+  segment: text({
+    enum: ['out', 'arrive', 'back', 'day'],
+  }).notNull(),
+  // The stop an arrive leg leads into. Empty for out and back
+  stopId: integer().references(() => stops.id, { onDelete: 'cascade' }),
+  // The day trip a day leg is a step of. Empty for the rest
+  dayTripId: integer().references(() => dayTrips.id, { onDelete: 'cascade' }),
+  position: integer().notNull(),
+  fromName: text().notNull(),
+  fromLat: real().notNull(),
+  fromLng: real().notNull(),
+  toName: text().notNull(),
+  toLat: real().notNull(),
+  toLng: real().notNull(),
+  mode: text({ enum: MODES }),
+  date: text(),
+  // A flight number, a train, whatever names the leg
+  label: text(),
+  // Points I dragged the route through on the map, [lng, lat] each, in order from the start
+  via: text({ mode: 'json' }).$type<[number, number][]>(),
+  // The way along the roads from the start through the via points to the end, [lng, lat] each and simplified. Empty
+  // for anything that isn't routed, which then draws straight between its ends
+  path: text({ mode: 'json' }).$type<[number, number][]>(),
+  // The path is a track I recorded rather than one the routing service found, so nothing routes over it while the
+  // leg's ends stay put
+  recorded: integer({ mode: 'boolean' }).notNull().default(false),
+  // How far I climbed, in metres, when the track has heights
+  ascent: real(),
+  createdAt: text().notNull().default(now),
+}, table => [
+  index('legs_trip_segment_idx').on(table.tripId, table.segment, table.position),
 ])
 
 export const journalEntries = sqliteTable('journal_entries', {

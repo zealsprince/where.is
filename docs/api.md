@@ -86,8 +86,8 @@ How I actually travelled, where a straight line won't do. A leg's `segment` is `
 
 ### Photos
 
-- `POST /api/trips/[slug]/photos`: multipart with one or more `photos` files (JPEG, PNG or WebP, 25 MB each), plus `caption`, `stopId`, `visibility` and `notify`. The caption, stop and visibility go on every photo in the upload. Answers 201 with `{ added, failures }`, where each failure is `{ name, error, message }`. When no photo made it, it answers 400 with the first failure's `error` and `message` alongside the same fields.
-- `PATCH /api/photos/[id]`: `caption`, `stopId`, `visibility`.
+- `POST /api/trips/[slug]/photos`: multipart with one or more `photos` files (JPEG, PNG or WebP, 25 MB each), plus `caption`, `stopId`, `visibility` and `notify`. The caption, stop and visibility go on every photo in the upload. `metadata` says what of each file's own details is kept: `keep` (the default) for everything, `noPlace` for all but where it was taken, or `none` for none of what the camera wrote, its time included. The stored images never carry any of it. Answers 201 with `{ added, failures }`, where each failure is `{ name, error, message }`. When no photo made it, it answers 400 with the first failure's `error` and `message` alongside the same fields.
+- `PATCH /api/photos/[id]`: `caption`, `stopId`, `visibility`, plus `lat`, `lng` and `takenAt` (the camera's clock, as `2026-05-15T10:02`) to set them by hand, null to take them out. `clear` set to `place` takes out where it was taken, and `camera` everything the camera wrote along with the time.
 - `DELETE /api/photos/[id]`: the row and its files.
 - `POST /api/photos/[id]/move`: `direction`.
 

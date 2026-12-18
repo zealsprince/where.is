@@ -33,7 +33,7 @@ import { addDayTrip } from './daytrips.ts'
 import { notifications, photos, stops, users } from './db/schema.ts'
 import { testDb, testGuest, testOwner } from './db/testing.ts'
 import { createDestination } from './destinations.ts'
-import { addLeg, legsOf, setLegRoute, updateLeg } from './legs.ts'
+import { addLeg, legMode, legsOf, setLegRoute, updateLeg } from './legs.ts'
 import { processOutbox } from './notifications.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { followDestination, followEverything } from './subscriptions.ts'
@@ -926,6 +926,91 @@ describe('setStretchCommand', () => {
       COPENHAGEN,
     ])).toBe('errors.tooManyStations')
     expect(lookup.queries).toEqual([])
+  })
+
+  it('lays out a day trip\'s steps from wherever I start to wherever I end, each by its own mode or the day trip\'s', async () => {
+    const dayTrip = (await addDayTrip(db, owner, copenhagen, { title: 'Helsingør', mode: 'road' }))!
+
+    await setStretchCommand(db, owner, tripId, {
+      segment: 'day',
+      dayTripId: String(dayTrip.id),
+      places: [
+        { name: 'Nyhavn', lat: 55.68, lng: 12.59 },
+        { name: 'Kronborg', lat: 56.04, lng: 12.62 },
+        { name: 'Helsingborg', lat: 56.05, lng: 12.69 },
+      ],
+      legs: [
+        by(null),
+        by('ship'),
+      ],
+    }, {
+      ...atlas(STATIONS),
+      route: router(null).route,
+    })
+
+    const steps = await legsOf(db, [tripId])
+    expect(steps.map(leg => [
+      leg.segment,
+      leg.dayTripId,
+      leg.stopId,
+      leg.fromName,
+      leg.toName,
+      leg.mode,
+    ])).toEqual([
+      [
+        'day',
+        dayTrip.id,
+        null,
+        'Nyhavn',
+        'Kronborg',
+        'road',
+      ],
+      [
+        'day',
+        dayTrip.id,
+        null,
+        'Kronborg',
+        'Helsingborg',
+        'ship',
+      ],
+    ])
+
+    const modes = []
+    for (const leg of steps)
+      modes.push(await legMode(db, leg))
+    expect(modes).toEqual(['road', 'ship'])
+  })
+
+  it('keeps one day trip\'s steps apart from another\'s, and won\'t lay out a day trip of another trip', async () => {
+    const first = (await addDayTrip(db, owner, copenhagen, { title: 'Helsingør' }))!
+    const second = (await addDayTrip(db, owner, copenhagen, { title: 'Roskilde' }))!
+    const other = (await createTrip(db, owner, { title: 'Elsewhere', startDate: '2025-01-01' })).id
+    const foreign = (await addDayTrip(db, owner, (await addStop(db, owner, other, { name: 'Oslo', lat: '59.91', lng: '10.75' }))!.id, { title: 'Fjord' }))!
+    const lay = (dayTripId: number, to: string) => setStretchCommand(db, owner, tripId, {
+      segment: 'day',
+      dayTripId: String(dayTripId),
+      places: [
+        COPENHAGEN,
+        { name: to, lat: 55.7, lng: 12.1 },
+      ],
+      legs: [
+        by('train'),
+      ],
+    }, {
+      ...atlas(STATIONS),
+      route: router(null).route,
+    })
+
+    await lay(first.id, 'Helsingør')
+    await lay(second.id, 'Roskilde')
+    await lay(first.id, 'Hillerød')
+
+    expect((await legsOf(db, [tripId])).map(leg => [leg.dayTripId, leg.toName])).toEqual([
+      [first.id, 'Hillerød'],
+      [second.id, 'Roskilde'],
+    ])
+    await expect(lay(foreign.id, 'Bygdøy')).rejects.toMatchObject({ key: 'errors.invalidDayTrip' })
+    expect(await legsOf(db, [other])).toEqual([])
   })
 })
 

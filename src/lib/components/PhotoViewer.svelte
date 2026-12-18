@@ -3,6 +3,7 @@
   import type { PhotoExif } from '#lib/exif.ts'
   import { enhance } from '$app/forms'
   import { cubicIn, cubicOut } from 'svelte/easing'
+  import PhotoDetails from '#lib/components/form/PhotoDetails.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { cameraName, coordinatesText, mapLink, settingsText, sizeText, takenText } from '#lib/exif.ts'
   import { useI18n } from '#lib/i18n/context.ts'
@@ -30,7 +31,7 @@
     photos: Shot[]
     /** The photo on show, null while the viewer is shut */
     index: number | null
-    /** Turns the back of the print into a form for its caption, stop, entry and who sees it */
+    /** Turns the back of the print into a form for its caption, stop, entry, who sees it and what the camera said */
     owner?: boolean
     stops?: readonly { id: number, name: string }[]
     entries?: readonly { id: number, title: string | null, date: string }[]
@@ -465,6 +466,7 @@
                       </select>
                     </label>
                   </div>
+                  <PhotoDetails photo={shot} />
                   <p class="save">
                     <button type="submit">{t('trip.save')}</button>
                     {#if saved}
@@ -808,6 +810,36 @@
 
     textarea {
       resize: vertical;
+    }
+
+    // The fold for where and when comes from the shared form pieces, which box their fields. On the back of a print
+    // they're written on the paper like the rest
+    form :global(input[type='number']),
+    form :global(input[type='datetime-local']) {
+      width: 100%;
+      min-height: 0;
+      padding: 0.2rem 0;
+      border: 0;
+      border-bottom: 1px dashed var(--ink-soft);
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+
+    form :global(.where .slip > label) {
+      padding: 0 0.4rem 0 0;
+      border: 0;
+      background: none;
+      color: var(--sepia);
+    }
+
+    form :global(legend),
+    form :global(.more label) {
+      color: var(--sepia);
+      font-size: 0.75rem;
     }
 
     // Its button sits in the row above, so the form itself takes no room

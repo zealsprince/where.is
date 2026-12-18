@@ -7,8 +7,10 @@
   import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import Choice from '#lib/components/form/Choice.svelte'
+  import MetadataChoice from '#lib/components/form/MetadataChoice.svelte'
   import ModeChoice from '#lib/components/form/ModeChoice.svelte'
   import More from '#lib/components/form/More.svelte'
+  import PhotoDetails from '#lib/components/form/PhotoDetails.svelte'
   import VisibilityChoice from '#lib/components/form/VisibilityChoice.svelte'
   import Where from '#lib/components/form/Where.svelte'
   import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
@@ -672,6 +674,7 @@
         <p class="hint">{t('admin.trips.photosHint')}</p>
         {@render stopSelect(null, t('admin.trips.fields.photoStop'))}
         {@render photoVisibility(null, t('admin.trips.fields.photosVisibility'))}
+        <MetadataChoice value={failed('newPhotos')?.metadata} />
         <div class="form-actions">
           <button type="submit">{t('admin.trips.addPhotos')}</button>
           <button type="button" onclick={() => editing = null}>{t('trip.cancel')}</button>
@@ -713,6 +716,7 @@
                 <form method="POST" action="?/updatePhoto" class="form compact panel" use:enhance={closeOnSave}>
                   <input type="hidden" name="id" value={photo.id} />
                   {@render photoFields(failed(scope) ?? photo)}
+                  <PhotoDetails {photo} typed={failed(scope)} />
                   {@render buttons('?/deletePhoto')}
                 </form>
               {/if}
