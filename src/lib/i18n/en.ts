@@ -481,6 +481,8 @@ export const en = {
         hint: 'Guests of mine I travelled with. A companion sees the trip whoever it\'s shown to and is named on it. An editor can also add stops, entries and photos, and change their own. A co-owner can do everything on it I can: change any entry or photo, its settings and who\'s on it, and delete it.',
         none: 'Just me so far. Guests I travelled with are named here.',
         noGuests: 'Every guest of mine is on this trip already.',
+        inviteFirst: 'Only my guests can be put on a trip, and I have none yet.',
+        toInvites: 'Invite someone',
         add: 'Put on the trip',
         guest: 'Guest',
         kind: 'As',

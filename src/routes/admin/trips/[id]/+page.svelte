@@ -448,7 +448,12 @@
 
   <header class="head">
     <div>
-      <h1>{data.trip.title}</h1>
+      <div class="title">
+        <h1>{data.trip.title}</h1>
+        <button type="button" class="glyph-button" aria-expanded={editing === 'trip'} title={t('admin.trips.settings')} aria-label={t('admin.trips.settings')} onclick={() => toggle('trip')}>
+          <ToolGlyph tool="cog" />
+        </button>
+      </div>
       <p class="facts">
         <time datetime={data.trip.startDate}>{formatDateRange(data.trip.startDate, data.trip.endDate)}</time>
         <span>{t('admin.trips.stopCount', { count: data.stops.length })}</span>
@@ -456,11 +461,7 @@
       </p>
       <p class="facts">
         <VisibilityStamp visibility={data.trip.visibility} />
-        <span class="slug">{tripPage}</span>
-      </p>
-      <p class="links">
-        <a class="action" href={tripPage}>{t('admin.trips.openTrip')}</a>
-        <button type="button" class="chip" aria-expanded={editing === 'trip'} onclick={() => toggle('trip')}>{t('admin.trips.settings')}</button>
+        <a class="slug" href={tripPage} title={t('admin.trips.openTrip')}>{tripPage}<ToolGlyph tool="open" /></a>
       </p>
     </div>
     <TripStamp title={data.trip.title} startDate={data.trip.startDate} endDate={data.trip.endDate} shape={look.stamp} color={look.color} mode={isMode(data.trip.mode)
@@ -558,7 +559,12 @@
         {/each}
       </ul>
     {:else}
-      <Empty glyph="people" text={t('admin.trips.members.none')} />
+      <!-- Only guests can go on a trip. With none at all there's nobody to add yet, and the way to one is an invite -->
+      <Empty glyph="people" text={t('admin.trips.members.none')}>
+        {#if !data.taggable.length}
+          {t('admin.trips.members.inviteFirst')} <a href={resolve('/admin/invites')}>{t('admin.trips.members.toInvites')}</a>
+        {/if}
+      </Empty>
     {/if}
 
     {#if data.taggable.length}
@@ -740,21 +746,41 @@
   }
 
   // The trip at a glance, with its stamp beside it. The stamp follows the ink and shape pickers before I save
+  // The stamp keeps to the right of the facts
   .head {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 1rem 2rem;
     align-items: center;
-    justify-content: space-between;
     margin: 0 0 1rem;
 
-    h1 {
-      margin: 0 0 0.4rem;
+    > :global(.trip-stamp) {
+      margin-inline-end: 0.5rem;
     }
 
-    > :global(.trip-stamp) {
-      flex: none;
-      margin-inline: auto 0.5rem;
+    // On a phone the stamp shrinks to sit beside the facts, so it never takes a row of its own
+    @media (width < 34rem) {
+      gap: 0.75rem;
+
+      > :global(.trip-stamp) {
+        zoom: 0.55;
+        margin-inline-end: 0;
+      }
+    }
+  }
+
+  // The cog follows the title's last word, however it wraps
+  .title {
+    margin: 0 0 0.4rem;
+
+    h1 {
+      display: inline;
+      margin: 0;
+    }
+
+    .glyph-button {
+      margin-inline-start: 0.5rem;
+      vertical-align: 0.35em;
     }
   }
 
@@ -768,8 +794,16 @@
     @include type.label;
   }
 
+  // The trip's own address is the way to it
   .slug {
+    display: inline-flex;
+    gap: 0.3rem;
+    align-items: center;
     color: var(--ink-soft);
+
+    &:hover {
+      color: var(--ink);
+    }
   }
 
   .count.none {
@@ -779,30 +813,6 @@
   // Something I probably want to sort out, like a stop the map can't place or a photo not everyone sees
   .warn {
     color: var(--stamp);
-  }
-
-  .links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-    align-items: center;
-    margin: 0.9rem 0 0;
-  }
-
-  // A link dressed as a button, the way into everything this page leaves to the trip page
-  .action {
-    padding: 0.4rem 0.9rem;
-    border: 1.5px solid var(--ink);
-    border-radius: var(--radius);
-
-    @include type.control;
-
-    text-decoration: none;
-
-    &:hover {
-      background: var(--ink);
-      color: var(--paper);
-    }
   }
 
   .settings {

@@ -481,6 +481,8 @@ export const de: Messages = {
         hint: 'Gäste von mir, mit denen ich unterwegs war. Wer mitreist, sieht die Reise, egal wem sie gezeigt wird, und steht mit Namen darauf. Wer mitschreibt, kann auch Stationen, Einträge und Fotos hinzufügen und die eigenen ändern. Wer mitführt, kann darauf alles, was ich kann: jeden Eintrag und jedes Foto ändern, die Einstellungen und wer dabei ist, und die Reise löschen.',
         none: 'Bisher nur ich. Gäste, mit denen ich unterwegs war, stehen hier.',
         noGuests: 'Alle meine Gäste sind schon auf dieser Reise.',
+        inviteFirst: 'Nur meine Gäste können auf eine Reise, und ich habe noch keine.',
+        toInvites: 'Jemanden einladen',
         add: 'Auf die Reise setzen',
         guest: 'Gast',
         kind: 'Als',
