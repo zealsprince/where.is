@@ -149,6 +149,7 @@ export const de: Messages = {
     photoFiles: 'Fotos',
     upload: 'Hochladen',
     uploading: 'Lädt hoch...',
+    saving: 'Wird gespeichert...',
     photosAdded: '{count} hinzugefügt',
     addStop: 'Station hinzufügen',
     deleteStop: 'Löschen',

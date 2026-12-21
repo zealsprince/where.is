@@ -10,7 +10,6 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { untrack } from 'svelte'
-  import { act } from '#lib/act.ts'
   import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import DateRange from '#lib/components/form/DateRange.svelte'
@@ -132,11 +131,8 @@
     }
   }
 
-  async function onEntry(id: number, entryId: number) {
-    const result = await act('?/placePhotos', { id, before: null, entryId })
-    if (result.type !== 'success')
-      toast(failureText(result, t), 'error')
-  }
+  // The wall moves the print at once and saves it in turn with its own drops
+  let gallery = $state<TripGallery>()
 
   const guardDelete = (question: string) => (event: MouseEvent) => {
     // eslint-disable-next-line no-alert -- a native prompt is enough to guard one delete
@@ -766,7 +762,7 @@
           <Postcard {@attach dropZone({
             group: 'trip-photos',
             disabled: !data.contributes,
-            ondrop: id => onEntry(id, entry.id),
+            ondrop: id => gallery?.placeOnEntry(id, entry.id),
           })}>
             {#if entry.editable}
               <button type="button" class="edit-toggle entry-edit" onclick={() => editingEntry = entry.id}>{t('trip.edit')}</button>
@@ -1028,7 +1024,7 @@
   </section>
 
   {#if data.photos.length}
-    <TripGallery photos={data.photos} entries={data.entries} owner={data.contributes} color={look.color} onview={(event, index, order) => view(event, index, null, order)} />
+    <TripGallery bind:this={gallery} photos={data.photos} entries={data.entries} owner={data.contributes} color={look.color} onview={(event, index, order) => view(event, index, null, order)} />
 
     <PhotoViewer photos={viewerPhotos} bind:index={viewing} owner={data.contributes} stops={data.stops} entries={data.entries} />
   {/if}

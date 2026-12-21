@@ -149,6 +149,7 @@ export const en = {
     photoFiles: 'Photos',
     upload: 'Upload',
     uploading: 'Uploading...',
+    saving: 'Saving...',
     photosAdded: '{count} added',
     addStop: 'Add a stop',
     deleteStop: 'Delete',

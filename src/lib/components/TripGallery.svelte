@@ -3,6 +3,7 @@
   import type { Drop, Spot } from '#lib/drag.ts'
   import type { Thread } from '#lib/map/threads.ts'
   import { enhance } from '$app/forms'
+  import { untrack } from 'svelte'
   import { act } from '#lib/act.ts'
   import MetadataChoice from '#lib/components/form/MetadataChoice.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
@@ -42,7 +43,88 @@
   const i18n = useI18n()
   const { t, formatDate } = i18n
 
-  const byEntry = $derived(photosByEntry(photos))
+  // ── Moves shown before they're saved ──
+
+  // A print moves the moment it's set down, and the saves go out one after another behind it. Until they're all
+  // back the wall keeps its own order and entries, since each save reloads the page's photos halfway through the rest
+  let arranged = $state<{ order: number[], entries: Record<number, number | null> } | null>(null)
+  let saving = $state<number[]>([])
+  let queue: Promise<unknown> = Promise.resolve()
+
+  const shownPhotos = $derived.by(() => {
+    if (!arranged)
+      return photos
+
+    const { order, entries: moved } = arranged
+    const byId = new Map(photos.map(photo => [photo.id, photo]))
+    const known = order.flatMap(id => byId.get(id) ?? [])
+    const fresh = photos.filter(photo => !order.includes(photo.id))
+
+    return [
+      ...known,
+      ...fresh,
+    ].map(photo => photo.id in moved
+      ? {
+          ...photo,
+          entryId: moved[photo.id],
+        }
+      : photo)
+  })
+
+  // The same placing the server does in placePhotos, on the wall's own copy
+  function arrange(id: number, to: { before: number | null, entryId?: number | null }) {
+    const rest = shownPhotos.filter(photo => photo.id !== id)
+
+    let at = rest.length
+    if (to.before !== null) {
+      at = Math.max(0, rest.findIndex(photo => photo.id === to.before))
+    }
+    else if (to.entryId !== undefined && to.entryId !== null) {
+      const last = rest.findLastIndex(photo => photo.entryId === to.entryId)
+      if (last >= 0)
+        at = last + 1
+    }
+
+    const order = rest.map(photo => photo.id)
+    order.splice(at, 0, id)
+    arranged = {
+      order,
+      entries: to.entryId === undefined
+        ? { ...arranged?.entries }
+        : { ...arranged?.entries, [id]: to.entryId },
+    }
+  }
+
+  // Shown at once with a spinner on the print, then saved in turn. A refusal says why and puts the wall back to what
+  // the server holds
+  function place(id: number, to: { before: number | null, entryId?: number | null }) {
+    arrange(id, to)
+    saving = [...saving, id]
+
+    queue = queue.then(async () => {
+      const result = await act('?/placePhotos', {
+        id,
+        ...to,
+      }).catch(() => null)
+      if (result?.type !== 'success') {
+        toast(result
+          ? failureText(result, i18n.t)
+          : t('errors.failed'), 'error')
+      }
+
+      const at = saving.indexOf(id)
+      saving = saving.toSpliced(at, 1)
+      if (!saving.length)
+        arranged = null
+    })
+  }
+
+  // For the trip page, when a print is dropped on an entry's card
+  export function placeOnEntry(id: number, entryId: number) {
+    place(id, { before: null, entryId })
+  }
+
+  const byEntry = $derived(photosByEntry(shownPhotos))
   const photosOf = (entryId: number) => byEntry.get(entryId) ?? []
 
   // Two full rows to start with. How many fit across is read off the grid itself, since that depends on the window
@@ -63,7 +145,7 @@
         ]
       : [])
     const shown = new Set(entries.map(entry => entry.id))
-    const loose = photos.flatMap((photo, index) => photo.entryId === null || !shown.has(photo.entryId)
+    const loose = shownPhotos.flatMap((photo, index) => photo.entryId === null || !shown.has(photo.entryId)
       ? [
           { ...photo, index },
         ]
@@ -84,13 +166,23 @@
 
   // Which prints show by who sees them, null for all. Only whoever adds to the trip gets to pick
   let seenBy = $state<string | null>(null)
+  const sees = (photo: Shot, choice: string | null) => choice === null || (photo.visibility ?? '') === choice
+
+  // The prints the filter showed when it was picked. One changed to someone else since stays where it was, dropped
+  // off the string and faded, so nothing shifts under me. It's gone the next time a filter's picked
+  let kept = $state<number[]>([])
+  $effect.pre(() => {
+    const choice = seenBy
+    kept = untrack(() => photos.filter(photo => sees(photo, choice)).map(photo => photo.id))
+  })
+  const onWall = (photo: Shot) => sees(photo, seenBy) || kept.includes(photo.id)
 
   // One run of prints either way, so grouping never breaks the grid. Grouped, the first print of each entry's photos
   // carries the entry's title. Folded up, the first two rows of that
   const everyPrint = $derived(galleryGroups
     .map(group => ({
       ...group,
-      photos: group.photos.filter(photo => seenBy === null || (photo.visibility ?? '') === seenBy),
+      photos: group.photos.filter(onWall),
     }))
     .flatMap((group, run) => group.photos.map((photo, at) => ({
       photo,
@@ -111,7 +203,10 @@
     const next = prints[at + 1]
     const sameRow = Math.floor(at / columns) === Math.floor((at + 1) / columns)
 
-    return next && next.run === print.run && sameRow
+    // A print that's fallen off under the filter hangs on no string
+    const hung = next && sees(print.photo, seenBy) && sees(next.photo, seenBy)
+
+    return hung && next.run === print.run && sameRow
       ? [
           {
             kind: 'route',
@@ -155,13 +250,8 @@
     }
   }
 
-  async function dropped(drop: Drop) {
-    const result = await act('?/placePhotos', {
-      id: drop.id,
-      ...spotOf(drop),
-    })
-    if (result.type !== 'success')
-      toast(failureText(result, i18n.t), 'error')
+  function dropped(drop: Drop) {
+    place(drop.id, spotOf(drop))
   }
 
   // New photos going in at one spot, from the + on a run or dropped in off the computer
@@ -217,6 +307,7 @@
 </script>
 
 <section class="gallery">
+  <!-- The filter sits beside the title, so it showing up or going never moves the wall -->
   <div class="head">
     <h2>{t('trip.photos')}</h2>
     {#if owner && !grouped}
@@ -224,11 +315,10 @@
         <ToolGlyph tool="add" />
       </button>
     {/if}
+    {#if owner}
+      <VisibilityFilter {photos} bind:value={seenBy} />
+    {/if}
   </div>
-
-  {#if owner}
-    <VisibilityFilter {photos} bind:value={seenBy} />
-  {/if}
 
   <!-- Where new photos go: the run the + was on, or the spot they were dropped at -->
   {#if adding}
@@ -262,7 +352,10 @@
     <div class="hang" data-drag={photo.id} data-no-drag={!owner || photo.editable === false
       ? ''
       : undefined} style:--pin-x="{hang.pin}%" style:--pin-y="{hang.pinY}rem" style:--x="{hang.x}rem" style:--y="{hang.y}rem" style:--lean="{hang.rotate}deg">
-    <figure title={photo.stopName ?? undefined} class:held={owner && photo.visibility} class:starts={run !== null}>
+    <figure title={photo.stopName ?? undefined} class:held={owner && photo.visibility} class:starts={run !== null} class:off={!sees(photo, seenBy)}>
+      {#if saving.includes(photo.id)}
+        <span class="saving" role="status" aria-label={t('trip.saving')}></span>
+      {/if}
       {#if run !== null}
         <span class="run">
           <span class="run-title" title={run.title}>{run.title}</span>
@@ -400,12 +493,48 @@
 
   .head {
     display: flex;
-    gap: 0.6rem;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.6rem;
     align-items: center;
+    margin-block-end: 0.5em;
 
     h2 {
-      margin-block-end: 0.5em;
+      margin: 0;
     }
+
+    :global(.filter) {
+      margin: 0 0 0 auto;
+    }
+  }
+
+  // A print whose save is still out: a small turning ring in its corner
+  .saving {
+    position: absolute;
+    top: 0.85rem;
+    left: 0.85rem;
+    z-index: 3;
+    width: 1.1rem;
+    height: 1.1rem;
+    border: 2px solid var(--paper-light);
+    border-top-color: var(--stamp);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 15%);
+    animation: turn 0.8s linear infinite;
+  }
+
+  @keyframes turn {
+    to {
+      rotate: 1turn;
+    }
+  }
+
+  // Changed to someone the filter doesn't show: off the string, its gap kept, until the filter's picked again
+  figure.off {
+    opacity: 0.35;
+    filter: grayscale(1);
+    translate: var(--x) calc(var(--y) + 1.25rem);
+    rotate: calc(var(--lean) + 4deg);
+    transition: opacity 0.3s, translate 0.4s, rotate 0.4s, filter 0.3s;
   }
 
   .adding {

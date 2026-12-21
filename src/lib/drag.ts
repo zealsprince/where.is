@@ -402,6 +402,10 @@ export function sortable(options: ListOptions): Attachment<HTMLElement> {
     lists.add(list)
     el.dataset.dragList = options.key
 
+    // Set up again on the same element, as when the page's data reloads under a save, a drag from it carries on
+    if (active?.from.el === el)
+      active.from = list
+
     const down = (event: PointerEvent) => press(list, event)
     // A finger that's picked something up moves it, it doesn't scroll the page
     const pan = (event: TouchEvent) => {
@@ -462,8 +466,11 @@ export function sortable(options: ListOptions): Attachment<HTMLElement> {
       el.removeEventListener('dragover', over)
       el.removeEventListener('dragleave', leave)
       el.removeEventListener('drop', dropped)
-      if (active?.from === list)
-        void end(false)
+      // Only a list that's gone for good drops what was picked up from it. One being set up again takes it over above
+      queueMicrotask(() => {
+        if (active?.from === list && !el.isConnected)
+          void end(false)
+      })
     }
   }
 }
