@@ -253,7 +253,6 @@ export const de: Messages = {
     delete: 'Foto löschen (X)',
     confirmDelete: 'Dieses Foto endgültig löschen?',
     seenBy: 'Wer es sieht (V)',
-    confirmSeenBy: 'Dieses Foto zeigen: {who}?',
     lab: {
       title: 'Aus der Kamera',
       taken: 'Aufgenommen',

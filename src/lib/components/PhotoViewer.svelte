@@ -6,6 +6,7 @@
   import { act } from '#lib/act.ts'
   import PhotoDetails from '#lib/components/form/PhotoDetails.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
+  import VisibilityGlyph from '#lib/components/VisibilityGlyph.svelte'
   import { cameraName, coordinatesText, mapLink, settingsText, sizeText, takenText } from '#lib/exif.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { photoUrl, stackPrint } from '#lib/photos.ts'
@@ -263,13 +264,6 @@
     if (!shot || !tending || (shot.visibility ?? '') === choice)
       return
 
-    // eslint-disable-next-line no-alert -- the same native prompt as the delete
-    if (!confirm(t('viewer.confirmSeenBy', {
-      who: seenLabel(choice),
-    }))) {
-      return
-    }
-
     const result = await act('?/photoVisibility', { id: shot.id, visibility: choice })
     barNote = result.type === 'success'
       ? null
@@ -308,7 +302,8 @@
       return
     }
 
-    // X deletes, and so do Delete and Backspace. V opens who sees it, and 1 to 3 pick straight away
+    // X deletes, and so do Delete and Backspace. V opens who sees it, and 1 to 3 pick from it while it's open, so a
+    // change always takes two presses and needs no confirm
     if (tending && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const choice = ['1', '2', '3'].indexOf(event.key)
       if (event.key === 'x' || event.key === 'X' || event.key === 'Delete' || event.key === 'Backspace') {
@@ -320,7 +315,7 @@
         seenOpen = !seenOpen
         return
       }
-      if (choice >= 0) {
+      if (choice >= 0 && seenOpen) {
         void setSeen(SEEN[choice])
         return
       }
@@ -636,12 +631,13 @@
         <!-- Who sees it, on three choices that open above. The same with V, or 1 to 3 straight away -->
         <div class="seen-at">
           <button type="button" class="round" class:held={Boolean(photo.visibility)} bind:this={seenButton} aria-expanded={seenOpen} aria-haspopup="menu" title="{t('viewer.seenBy')}: {seenLabel(photo.visibility ?? '')}" aria-label={t('viewer.seenBy')} onclick={() => seenOpen = !seenOpen}>
-            <ToolGlyph tool="eye" />
+            <VisibilityGlyph choice={photo.visibility ?? null} size={18} />
           </button>
           {#if seenOpen}
             <div class="seen-menu" role="menu">
               {#each SEEN as choice, at (choice)}
                 <button type="button" role="menuitemradio" aria-checked={(photo.visibility ?? '') === choice} onclick={() => setSeen(choice)}>
+                  <VisibilityGlyph {choice} />
                   <span>{seenLabel(choice)}</span>
                   <kbd>{at + 1}</kbd>
                 </button>
@@ -1103,7 +1099,7 @@
     left: 50%;
     z-index: 5;
     display: grid;
-    min-width: 15rem;
+    min-width: 18rem;
     padding: 0.3rem;
     border: 1px solid var(--line);
     border-radius: var(--radius);
@@ -1113,9 +1109,8 @@
 
     button {
       display: flex;
-      gap: 1rem;
+      gap: 0.6rem;
       align-items: center;
-      justify-content: space-between;
       padding: 0.45rem 0.6rem;
       border: 0;
       border-radius: 2px;
@@ -1134,6 +1129,10 @@
         background: var(--ink);
         color: var(--paper);
       }
+    }
+
+    span {
+      flex: 1;
     }
 
     kbd {

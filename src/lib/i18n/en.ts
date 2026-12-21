@@ -253,7 +253,6 @@ export const en = {
     delete: 'Delete photo (X)',
     confirmDelete: 'Delete this photo for good?',
     seenBy: 'Who sees it (V)',
-    confirmSeenBy: 'Show this photo to: {who}?',
     lab: {
       title: 'From the camera',
       taken: 'Taken',
