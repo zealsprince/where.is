@@ -308,10 +308,10 @@
       return
     }
 
-    // Delete, or Backspace on a laptop without one, deletes. V opens who sees it, and 1 to 3 pick straight away
+    // X deletes, and so do Delete and Backspace. V opens who sees it, and 1 to 3 pick straight away
     if (tending && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const choice = ['1', '2', '3'].indexOf(event.key)
-      if (event.key === 'Delete' || event.key === 'Backspace') {
+      if (event.key === 'x' || event.key === 'X' || event.key === 'Delete' || event.key === 'Backspace') {
         event.preventDefault()
         void deleteShown()
         return

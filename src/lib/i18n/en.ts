@@ -250,7 +250,7 @@ export const en = {
     turnBack: 'Back to the photo',
     blank: 'Nothing written on the back.',
     strip: 'Every photo',
-    delete: 'Delete photo (Delete)',
+    delete: 'Delete photo (X)',
     confirmDelete: 'Delete this photo for good?',
     seenBy: 'Who sees it (V)',
     confirmSeenBy: 'Show this photo to: {who}?',

@@ -250,7 +250,7 @@ export const de: Messages = {
     turnBack: 'Zurück zum Foto',
     blank: 'Auf der Rückseite steht nichts.',
     strip: 'Alle Fotos',
-    delete: 'Foto löschen (Entf)',
+    delete: 'Foto löschen (X)',
     confirmDelete: 'Dieses Foto endgültig löschen?',
     seenBy: 'Wer es sieht (V)',
     confirmSeenBy: 'Dieses Foto zeigen: {who}?',
