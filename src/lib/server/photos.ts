@@ -597,6 +597,69 @@ export async function movePhoto(db: Db, actor: Actor, id: number, direction: 'up
   })
 }
 
+// Puts photos at one spot on a trip, together and in the order given: ahead of the photo named in before, or at the end
+// of the entry's run when before is null and an entry is named, or at the end of the trip. Named, the entry goes onto
+// each of them, and null takes them off theirs. False when any of them isn't the actor's to move or before isn't
+// on the trip, and nothing changes then.
+//
+// Everyone else's photos keep their order among themselves. Their position numbers can still shift to make room,
+// which is the one write this makes to a photo the actor couldn't edit
+export async function placePhotos(db: Db, actor: Actor, tripId: number, ids: readonly number[], to: { before: number | null, entryId?: number | null }) {
+  const moving = [
+    ...new Set(ids),
+  ]
+  if (!moving.length || (to.before !== null && moving.includes(to.before)))
+    return false
+
+  return db.transaction(async (tx) => {
+    const held = await tx.select({ id: photos.id })
+      .from(photos)
+      .where(and(eq(photos.tripId, tripId), inArray(photos.id, moving), photosEditableBy(actor)))
+    if (held.length !== moving.length)
+      return false
+
+    const entryId = to.entryId === undefined
+      ? undefined
+      : await tripEntryId(tx, tripId, to.entryId)
+
+    const all = await tx.select({ id: photos.id, position: photos.position, entryId: photos.entryId })
+      .from(photos)
+      .where(eq(photos.tripId, tripId))
+      .orderBy(asc(photos.position), asc(photos.id))
+    const rest = all.filter(photo => !moving.includes(photo.id))
+
+    // Where they go among the rest
+    let at = rest.length
+    if (to.before !== null) {
+      at = rest.findIndex(photo => photo.id === to.before)
+      if (at < 0)
+        return false
+    }
+    else if (entryId !== undefined && entryId !== null) {
+      const last = rest.findLastIndex(photo => photo.entryId === entryId)
+      if (last >= 0)
+        at = last + 1
+    }
+
+    const order = rest.map(photo => photo.id)
+    order.splice(at, 0, ...moving)
+
+    // Numbered from where the trip's first photo already was, so a trip that starts at 1 keeps doing so
+    const start = all[0]?.position ?? 1
+    const was = new Map(all.map(photo => [photo.id, photo.position]))
+    for (const [index, id] of order.entries()) {
+      if (was.get(id) !== start + index)
+        await tx.update(photos).set({ position: start + index }).where(eq(photos.id, id))
+    }
+
+    if (entryId !== undefined)
+      await tx.update(photos).set({ entryId }).where(inArray(photos.id, moving))
+
+    await touch(tx, tripId)
+    return true
+  })
+}
+
 export async function photoInTrip(db: Db, id: number, tripId: number) {
   return Boolean((await db.select({ id: photos.id }).from(photos).where(and(eq(photos.id, id), eq(photos.tripId, tripId))))[0])
 }

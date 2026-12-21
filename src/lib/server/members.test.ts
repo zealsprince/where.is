@@ -19,7 +19,7 @@ import { createHome, deleteHome, updateHome } from './homes.ts'
 import { addLeg, deleteLeg, replaceStretch, setLegRoute, updateLeg } from './legs.ts'
 import { leaveTrip, listMembers, namesOn, removeMember, setMember, taggable, tripsOn } from './members.ts'
 import { processOutbox } from './notifications.ts'
-import { addPhoto, assignEntryPhotos, deletePhoto, movePhoto, replacePhoto, updatePhoto } from './photos.ts'
+import { addPhoto, assignEntryPhotos, deletePhoto, movePhoto, placePhotos, replacePhoto, updatePhoto } from './photos.ts'
 import { apiKeysEditableBy, canContributeTo, canDeleteTrip, canEditAdditions, canEditTrip, canReadPhoto, canReadTrip, entriesEditableBy, guestsEditableBy, invitesEditableBy, photosEditableBy, photosReadableBy, setSpacesMode, takesLargeBodies, tripsContributableBy, tripsDeletableBy, tripsEditableBy, tripsOwnedBy, tripsReadableBy } from './policy.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { followEverything } from './subscriptions.ts'
@@ -232,6 +232,7 @@ async function ownersOnly(actor: User, t: World) {
   await cameraKept(actor, t.photo)
   await nothingThere(async () => replacePhoto(db, actor, storage(), t.photo.id, await file('d.png')))
   await nothingThere(() => movePhoto(db, actor, t.held.id, 'up'))
+  await nothingThere(() => placePhotos(db, actor, t.trip.id, [t.held.id], { before: null }))
   await nothingThere(() => deletePhoto(db, actor, storage(), t.photo.id))
   await assignEntryPhotos(db, actor, t.trip.id, t.entry.id, [t.photo.id])
 }
@@ -304,6 +305,13 @@ describe('an editor', () => {
     const [kept] = await db.select({ entryId: photos.entryId, position: photos.position }).from(photos).where(eq(photos.id, mine.photo.id))
     expect(moved.entryId).toBe(entry.id)
     expect(kept).toEqual({ entryId: null, position: before.position })
+
+    // Their own photo slots in ahead of mine, which stays off the entry
+    expect(await placePhotos(db, editor, mine.trip.id, [photo.id], { before: mine.photo.id, entryId: null })).toBe(true)
+    const order = await db.select({ id: photos.id, entryId: photos.entryId }).from(photos).where(eq(photos.tripId, mine.trip.id)).orderBy(asc(photos.position))
+    expect(order.findIndex(row => row.id === photo.id)).toBe(order.findIndex(row => row.id === mine.photo.id) - 1)
+    expect(order.find(row => row.id === photo.id)?.entryId).toBeNull()
+    expect(order.find(row => row.id === mine.photo.id)?.entryId).toBeNull()
 
     expect(await deletePhoto(db, editor, storage(), photo.id)).toBe(true)
     expect(await deleteJournalEntry(db, editor, entry.id)).toBe(true)

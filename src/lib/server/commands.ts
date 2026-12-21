@@ -10,17 +10,17 @@ import type { Actor } from './policy.ts'
 import type { Storage } from './storage/client.ts'
 import type { Field, JournalInput, StopInput, TripInput } from './trips.ts'
 import { Buffer } from 'node:buffer'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import { MODES, profileOf } from '#lib/look.ts'
 import { ladderChain, MAX_STATIONS } from '#lib/stations.ts'
 import { addDayTrip, addDayTripPin, dayTripBase, dayTripCourse, dayTripIdsAt, dayTripOfPin, deleteDayTripPin, moveDayTripPin, setDayTripPath, updateDayTrip, updateDayTripPin } from './daytrips.ts'
-import { dayTrips, stops, trips } from './db/schema.ts'
+import { dayTrips, photos, stops, trips } from './db/schema.ts'
 import { createDestination, findDestination, planDestination, updateDestination } from './destinations.ts'
 import { geocode, reverseGeocode } from './geocode.ts'
 import { createHome, updateHome } from './homes.ts'
 import { legMode, legsOf, lngLats, replaceStretch, SEGMENTS, setLegRoute, trackLine, tripDayTripId } from './legs.ts'
 import { enqueue, enqueueDestination, notifyTripPublished } from './notifications.ts'
-import { addPhoto, orderByTakenAt } from './photos.ts'
+import { addPhoto, orderByTakenAt, placePhotos } from './photos.ts'
 import { legsHiddenIn, stopsEditableBy, tripsEditableBy } from './policy.ts'
 import { route } from './routing.ts'
 import { addJournalEntry, addStop, choice, createTrip, editableTrip, optional, ownTrip, updateStop, updateTrip, ValidationError } from './trips.ts'
@@ -399,7 +399,8 @@ export async function addJournalEntryCommand(db: Db, actor: Actor, tripId: numbe
 
 // Each file is read only when its turn comes, so a big batch never sits in memory twice
 // Undefined for a trip that isn't the actor's, before any file is read
-export async function addPhotosCommand(db: Db, actor: Actor, storage: Storage, tripId: number, files: PhotoUpload[], input: PhotoInput = {}, { notify = true }: NotifyOptions = {}) {
+// With before, the new photos go in ahead of that one, oldest first, in place of the end of the trip
+export async function addPhotosCommand(db: Db, actor: Actor, storage: Storage, tripId: number, files: PhotoUpload[], input: PhotoInput = {}, { notify = true, before = null }: NotifyOptions & { before?: number | null } = {}) {
   if (!await editableTrip(db, actor, tripId))
     return undefined
 
@@ -424,6 +425,10 @@ export async function addPhotosCommand(db: Db, actor: Actor, storage: Storage, t
   }
 
   await orderByTakenAt(db, actor, added)
+  if (before !== null && added.length) {
+    const order = await db.select({ id: photos.id }).from(photos).where(inArray(photos.id, added.map(photo => photo.id))).orderBy(asc(photos.position))
+    await placePhotos(db, actor, tripId, order.map(photo => photo.id), { before })
+  }
 
   // Followers hear about the photos they can go and look at. One kept private isn't news to anyone but me
   const shown = added.filter(photo => photo.visibility !== 'private').length

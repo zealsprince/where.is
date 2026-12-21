@@ -10,7 +10,7 @@ import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { photos, trips } from './db/schema.ts'
 import { testDb, testGuest, testOwner } from './db/testing.ts'
-import { addPhoto, assignEntryPhotos, deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photoKey, photosForTrip, photoType, processImage, replacePhoto, updatePhoto, weighPhotos } from './photos.ts'
+import { addPhoto, assignEntryPhotos, deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photoKey, photosForTrip, photoType, placePhotos, processImage, replacePhoto, updatePhoto, weighPhotos } from './photos.ts'
 import { createLocalStorage } from './storage/client.ts'
 import { addJournalEntry, addStop, createTrip, deleteJournalEntry, ValidationError } from './trips.ts'
 
@@ -424,6 +424,56 @@ describe('photos on journal entries', () => {
     await assignEntryPhotos(db, owner, trip.id, entry.id, [c.id, a.id, b.id])
 
     expect((await photosForTrip(db, trip.id, null)).map(photo => photo.id)).toEqual([c.id, other.id, a.id, b.id])
+  })
+
+  it('slots photos in ahead of another, onto its entry, or at the end of an entry\'s run', async () => {
+    const trip = await createTrip(db, owner, { title: 'Helsinki', startDate: '2024-09-17' })
+    const entry = (await addJournalEntry(db, owner, trip.id, { date: '2024-09-21', body: 'Porkkala' }))!
+    const [a, b, c, d] = await Promise.all([1, 2, 3, 4].map(position => photoRow(trip.id, position)))
+    await assignEntryPhotos(db, owner, trip.id, entry.id, [a.id, b.id])
+    const order = async () => (await photosForTrip(db, trip.id, null)).map(photo => [photo.id, photo.entryId])
+
+    // Dragged within the run, the entry stays as it was
+    expect(await placePhotos(db, owner, trip.id, [b.id], { before: a.id })).toBe(true)
+    expect(await order()).toEqual([
+      [b.id, entry.id],
+      [a.id, entry.id],
+      [c.id, null],
+      [d.id, null],
+    ])
+
+    // Into the entry's run at its end, from the loose ones
+    expect(await placePhotos(db, owner, trip.id, [d.id], { before: null, entryId: entry.id })).toBe(true)
+    expect(await order()).toEqual([
+      [b.id, entry.id],
+      [a.id, entry.id],
+      [d.id, entry.id],
+      [c.id, null],
+    ])
+
+    // Two at once, in the order given, and off the entry
+    expect(await placePhotos(db, owner, trip.id, [a.id, b.id], { before: null, entryId: null })).toBe(true)
+    expect(await order()).toEqual([
+      [d.id, entry.id],
+      [c.id, null],
+      [a.id, null],
+      [b.id, null],
+    ])
+  })
+
+  it('places nothing when a photo or the spot isn\'t on the trip', async () => {
+    const trip = await createTrip(db, owner, { title: 'Helsinki', startDate: '2024-09-17' })
+    const other = await createTrip(db, owner, { title: 'Glasgow', startDate: '2023-07-20' })
+    const foreign = (await addJournalEntry(db, owner, other.id, { date: '2023-07-21', body: 'Edinburgh' }))!
+    const [a, b] = await Promise.all([1, 2].map(position => photoRow(trip.id, position)))
+    const away = await photoRow(other.id, 1)
+    const before = await photosForTrip(db, trip.id, null)
+
+    expect(await placePhotos(db, owner, trip.id, [away.id], { before: a.id })).toBe(false)
+    expect(await placePhotos(db, owner, trip.id, [b.id], { before: away.id })).toBe(false)
+    expect(await placePhotos(db, owner, trip.id, [b.id], { before: b.id })).toBe(false)
+    await expect(placePhotos(db, owner, trip.id, [b.id], { before: null, entryId: foreign.id })).rejects.toThrow(ValidationError)
+    expect(await photosForTrip(db, trip.id, null)).toEqual(before)
   })
 
   it('only takes an entry of the photo\'s own trip, and lets go when the entry goes', async () => {

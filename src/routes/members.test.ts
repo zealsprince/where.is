@@ -233,6 +233,7 @@ describe('the trip page for an editor', () => {
     expect(await post(sam, tripActions.updatePhoto as Action, params, { id: minePhoto, caption: 'Mine now' })).toBe(404)
     expect(await post(sam, tripActions.photoVisibility as Action, params, { id: minePhoto, visibility: 'private' })).toBe(404)
     expect(await post(sam, tripActions.deletePhoto as Action, params, { id: minePhoto })).toBe(404)
+    expect(await post(sam, tripActions.placePhotos as Action, params, { id: minePhoto, before: '' })).toBe(404)
 
     // Nothing above went through, the delete of my entry included
     expect(await rows()).toEqual(before)
@@ -297,6 +298,7 @@ describe('the trip page for an editor', () => {
     expect(await post(kim, tripActions.addEntry as Action, params, { date: '2026-04-04', body: 'Planted' })).toBe(403)
     expect(await post(kim, tripActions.updateEntry as Action, params, { id: samEntry, date: '2026-04-03', body: 'Planted' })).toBe(403)
     expect(await post(kim, tripActions.deletePhoto as Action, params, { id: samPhoto })).toBe(403)
+    expect(await post(kim, tripActions.placePhotos as Action, params, { id: samPhoto, before: '' })).toBe(403)
 
     expect(await rows()).toEqual(before)
   })

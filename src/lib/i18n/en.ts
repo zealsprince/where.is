@@ -172,6 +172,8 @@ export const en = {
     allPhotos: 'Show all {count} photos',
     fewerPhotos: 'Show fewer photos',
     otherPhotos: 'Other photos',
+    addInto: 'Add photos to {run}',
+    dropInto: 'Into {run} where they were dropped: {count}',
     dayTripHint: 'A day out from this stop and back by evening',
     here: 'Here now',
     wayOut: 'The way out',
@@ -248,8 +250,10 @@ export const en = {
     turnBack: 'Back to the photo',
     blank: 'Nothing written on the back.',
     strip: 'Every photo',
-    delete: 'Delete photo',
+    delete: 'Delete photo (Delete)',
     confirmDelete: 'Delete this photo for good?',
+    seenBy: 'Who sees it (V)',
+    confirmSeenBy: 'Show this photo to: {who}?',
     lab: {
       title: 'From the camera',
       taken: 'Taken',
@@ -430,6 +434,10 @@ export const en = {
     typeHandle: 'Type {handle} to confirm',
     deleteSubmit: 'Delete everything',
     deleted: 'Your space is gone.',
+  },
+  photoFilter: {
+    label: 'Photos by who sees them',
+    any: 'All',
   },
   admin: {
     title: 'Admin',

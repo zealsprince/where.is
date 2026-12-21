@@ -157,7 +157,7 @@
               })} aria-label={t('admin.invites.revokeInvite', {
                 who: who(invite),
               })}>
-                <ToolGlyph tool="remove" />
+                <ToolGlyph tool="trash" />
               </button>
             </form>
           </li>

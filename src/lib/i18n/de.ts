@@ -172,6 +172,8 @@ export const de: Messages = {
     allPhotos: 'Alle {count} Fotos zeigen',
     fewerPhotos: 'Weniger Fotos zeigen',
     otherPhotos: 'Weitere Fotos',
+    addInto: 'Fotos zu {run} hinzufügen',
+    dropInto: 'In {run}, dort wo sie abgelegt wurden: {count}',
     dayTripHint: 'Ein Tag unterwegs von dieser Station aus, abends zurück',
     here: 'Gerade hier',
     wayOut: 'Der Hinweg',
@@ -248,8 +250,10 @@ export const de: Messages = {
     turnBack: 'Zurück zum Foto',
     blank: 'Auf der Rückseite steht nichts.',
     strip: 'Alle Fotos',
-    delete: 'Foto löschen',
+    delete: 'Foto löschen (Entf)',
     confirmDelete: 'Dieses Foto endgültig löschen?',
+    seenBy: 'Wer es sieht (V)',
+    confirmSeenBy: 'Dieses Foto zeigen: {who}?',
     lab: {
       title: 'Aus der Kamera',
       taken: 'Aufgenommen',
@@ -430,6 +434,10 @@ export const de: Messages = {
     typeHandle: 'Zum Bestätigen {handle} eintippen',
     deleteSubmit: 'Alles löschen',
     deleted: 'Dein Bereich ist weg.',
+  },
+  photoFilter: {
+    label: 'Fotos danach, wer sie sieht',
+    any: 'Alle',
   },
   admin: {
     title: 'Admin',

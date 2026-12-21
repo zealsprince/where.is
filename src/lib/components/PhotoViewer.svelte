@@ -3,11 +3,13 @@
   import type { PhotoExif } from '#lib/exif.ts'
   import { enhance } from '$app/forms'
   import { cubicIn, cubicOut } from 'svelte/easing'
+  import { act } from '#lib/act.ts'
   import PhotoDetails from '#lib/components/form/PhotoDetails.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import { cameraName, coordinatesText, mapLink, settingsText, sizeText, takenText } from '#lib/exif.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { photoUrl, stackPrint } from '#lib/photos.ts'
+  import { failureText } from '#lib/toast.svelte.ts'
   import { PHOTO_VISIBILITIES } from '#lib/visibility.ts'
 
   interface Shot {
@@ -228,18 +230,101 @@
       if (result.type !== 'success')
         return
 
-      turned = false
-      if (!photos.length)
-        index = null
-      else if (index !== null && index >= photos.length)
-        index = photos.length - 1
+      closeUp()
     }
+  }
+
+  // The stack closes up on the next photo once one's gone, or shuts once the last one has
+  function closeUp() {
+    turned = false
+    if (!photos.length)
+      index = null
+    else if (index !== null && index >= photos.length)
+      index = photos.length - 1
+  }
+
+  // ── The bar under the stack, and its keys ──
+
+  // Whether the photo on show is mine to change from the bar
+  const tending = $derived(owner && photo !== null && photo.editable !== false)
+  const SEEN = ['', ...PHOTO_VISIBILITIES]
+  const seenLabel = (choice: string) => t(`admin.trips.photoVisibility.${(choice || 'all') as 'all' | typeof PHOTO_VISIBILITIES[number]}`)
+  let seenOpen = $state(false)
+  let seenButton = $state<HTMLButtonElement>()
+  // What went wrong with the last thing done from the bar, shown beside it
+  let barNote = $state<string | null>(null)
+
+  async function setSeen(choice: string) {
+    // The choice clicked goes with the menu, and the keys only reach the viewer while something in it has focus
+    if (seenOpen)
+      seenButton?.focus()
+    seenOpen = false
+    const shot = photo
+    if (!shot || !tending || (shot.visibility ?? '') === choice)
+      return
+
+    // eslint-disable-next-line no-alert -- the same native prompt as the delete
+    if (!confirm(t('viewer.confirmSeenBy', {
+      who: seenLabel(choice),
+    }))) {
+      return
+    }
+
+    const result = await act('?/photoVisibility', { id: shot.id, visibility: choice })
+    barNote = result.type === 'success'
+      ? null
+      : failureText(result, i18n.t)
+  }
+
+  async function deleteShown() {
+    const shot = photo
+    if (!shot || !tending)
+      return
+
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard one delete
+    if (!confirm(t('viewer.confirmDelete')))
+      return
+
+    const result = await act('?/deletePhoto', { id: shot.id })
+    if (result.type !== 'success') {
+      barNote = failureText(result, i18n.t)
+      return
+    }
+
+    barNote = null
+    closeUp()
   }
 
   function onkeydown(event: KeyboardEvent) {
     // Arrows move the cursor while writing on the back, not the stack
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement)
       return
+
+    // Escape shuts the menu first, and only then the viewer
+    if (event.key === 'Escape' && seenOpen) {
+      event.preventDefault()
+      seenOpen = false
+      seenButton?.focus()
+      return
+    }
+
+    // Delete, or Backspace on a laptop without one, deletes. V opens who sees it, and 1 to 3 pick straight away
+    if (tending && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const choice = ['1', '2', '3'].indexOf(event.key)
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.preventDefault()
+        void deleteShown()
+        return
+      }
+      if (event.key === 'v' || event.key === 'V') {
+        seenOpen = !seenOpen
+        return
+      }
+      if (choice >= 0) {
+        void setSeen(SEEN[choice])
+        return
+      }
+    }
 
     if (event.key === 'ArrowLeft')
       step(-1)
@@ -476,7 +561,7 @@
                     {/if}
                     <!-- Belongs to the delete form below, so it can sit at the end of this row -->
                     <button type="submit" form="delete-photo-{shot.id}" class="glyph-button remove" title={t('viewer.delete')} aria-label={t('viewer.delete')}>
-                      <ToolGlyph tool="remove" />
+                      <ToolGlyph tool="trash" />
                     </button>
                   </p>
                 </form>
@@ -547,6 +632,27 @@
           </svg>
         </button>
       {/if}
+      {#if tending && photo}
+        <!-- Who sees it, on three choices that open above. The same with V, or 1 to 3 straight away -->
+        <div class="seen-at">
+          <button type="button" class="round" class:held={Boolean(photo.visibility)} bind:this={seenButton} aria-expanded={seenOpen} aria-haspopup="menu" title="{t('viewer.seenBy')}: {seenLabel(photo.visibility ?? '')}" aria-label={t('viewer.seenBy')} onclick={() => seenOpen = !seenOpen}>
+            <ToolGlyph tool="eye" />
+          </button>
+          {#if seenOpen}
+            <div class="seen-menu" role="menu">
+              {#each SEEN as choice, at (choice)}
+                <button type="button" role="menuitemradio" aria-checked={(photo.visibility ?? '') === choice} onclick={() => setSeen(choice)}>
+                  <span>{seenLabel(choice)}</span>
+                  <kbd>{at + 1}</kbd>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+        <button type="button" class="round danger" title={t('viewer.delete')} aria-label={t('viewer.delete')} onclick={deleteShown}>
+          <ToolGlyph tool="trash" />
+        </button>
+      {/if}
       <button
         type="button"
         class="round turn"
@@ -564,6 +670,9 @@
           <path d="M3 21v-5h5" />
         </svg>
       </button>
+      {#if barNote}
+        <p class="bar-note" role="alert">{barNote}</p>
+      {/if}
     </nav>
   {/if}
 </dialog>
@@ -968,6 +1077,76 @@
     background: var(--paper-light);
     color: var(--ink);
     box-shadow: inset 0 0 0 3px var(--paper-light), inset 0 0 0 4px var(--line), var(--shadow);
+  }
+
+  .round :global(.tool-glyph) {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+
+  // Held back from some readers, so the eye says so before it's opened
+  .round.held {
+    color: var(--stamp);
+  }
+
+  .round.danger:hover {
+    color: var(--error);
+  }
+
+  .seen-at {
+    position: relative;
+  }
+
+  .seen-menu {
+    position: absolute;
+    bottom: calc(100% + 0.6rem);
+    left: 50%;
+    z-index: 5;
+    display: grid;
+    min-width: 15rem;
+    padding: 0.3rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper-light);
+    box-shadow: var(--shadow);
+    translate: -50% 0;
+
+    button {
+      display: flex;
+      gap: 1rem;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.45rem 0.6rem;
+      border: 0;
+      border-radius: 2px;
+      background: none;
+      color: var(--ink);
+      text-align: left;
+
+      @include type.control-small;
+
+      &:hover,
+      &:focus-visible {
+        background: var(--paper);
+      }
+
+      &[aria-checked='true'] {
+        background: var(--ink);
+        color: var(--paper);
+      }
+    }
+
+    kbd {
+      opacity: 0.6;
+      font-family: inherit;
+    }
+  }
+
+  .bar-note {
+    margin: 0;
+    color: var(--cream);
+
+    @include type.label;
   }
 
   .close {

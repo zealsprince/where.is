@@ -1,11 +1,18 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments'
+  import type { Drop, Spot } from '#lib/drag.ts'
   import type { Thread } from '#lib/map/threads.ts'
   import { enhance } from '$app/forms'
+  import { act } from '#lib/act.ts'
+  import MetadataChoice from '#lib/components/form/MetadataChoice.svelte'
+  import ToolGlyph from '#lib/components/ToolGlyph.svelte'
+  import VisibilityFilter from '#lib/components/VisibilityFilter.svelte'
   import VisibilityMenu from '#lib/components/VisibilityMenu.svelte'
+  import { sortable } from '#lib/drag.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { strung } from '#lib/map/strung.ts'
   import { photosByEntry, photoUrl, thumbSize, wallPrint } from '#lib/photos.ts'
+  import { failureText, toast } from '#lib/toast.svelte.ts'
 
   interface Shot {
     id: number
@@ -21,7 +28,8 @@
 
   interface Props {
     photos: readonly Shot[]
-    entries: readonly { id: number, title: string | null, date: string }[]
+    entries: readonly { id: number, title: string | null, date: string, stopId?: number | null }[]
+    // Whoever may add to the trip: the prints drag, take new photos, and show who sees them
     owner: boolean
     // The trip's ink, for the string the prints hang on
     color?: string
@@ -31,7 +39,8 @@
   }
 
   const { photos, entries, owner, color, onview }: Props = $props()
-  const { t, formatDate } = useI18n()
+  const i18n = useI18n()
+  const { t, formatDate } = i18n
 
   const byEntry = $derived(photosByEntry(photos))
   const photosOf = (entryId: number) => byEntry.get(entryId) ?? []
@@ -47,6 +56,7 @@
     const groups = entries.flatMap(entry => photosOf(entry.id).length
       ? [
           {
+            entryId: entry.id as number | null,
             title: entry.title ?? formatDate(entry.date),
             photos: photosOf(entry.id),
           },
@@ -63,6 +73,7 @@
       ? [
           ...groups,
           {
+            entryId: null,
             title: t('trip.otherPhotos'),
             photos: loose,
           },
@@ -71,17 +82,24 @@
   })
   const grouped = $derived(galleryGroups.length > 1)
 
+  // Which prints show by who sees them, null for all. Only whoever adds to the trip gets to pick
+  let seenBy = $state<string | null>(null)
+
   // One run of prints either way, so grouping never breaks the grid. Grouped, the first print of each entry's photos
   // carries the entry's title. Folded up, the first two rows of that
-  const everyPrint = $derived(grouped
-    ? galleryGroups.flatMap((group, run) => group.photos.map((photo, at) => ({
-        photo,
-        run,
-        title: at === 0
-          ? group.title
-          : null,
-      })))
-    : photos.map(photo => ({ photo, run: 0, title: null })))
+  const everyPrint = $derived(galleryGroups
+    .map(group => ({
+      ...group,
+      photos: group.photos.filter(photo => seenBy === null || (photo.visibility ?? '') === seenBy),
+    }))
+    .flatMap((group, run) => group.photos.map((photo, at) => ({
+      photo,
+      run,
+      entryId: group.entryId,
+      title: grouped && at === 0
+        ? group.title
+        : null,
+    }))))
   const wallOrder = $derived(everyPrint.map(({ photo }) => photo.id))
   const prints = $derived(allPhotos
     ? everyPrint
@@ -121,19 +139,139 @@
     observer.observe(grid)
     return () => observer.disconnect()
   }
+
+  // A print set down joins the run of the one it was set beside. Between two runs the spot alone can't tell which
+  // one I meant, and the end of a run is the end of that entry's photos
+  function spotOf({ before, near }: Spot) {
+    const beside = everyPrint.find(print => print.photo.id === near)
+    const next = everyPrint.find(print => print.photo.id === before)
+
+    return {
+      before: next && beside && next.run === beside.run
+        ? before
+        : null,
+      // Only a wall in runs moves a photo between entries
+      ...grouped && beside && { entryId: beside.entryId },
+    }
+  }
+
+  async function dropped(drop: Drop) {
+    const result = await act('?/placePhotos', {
+      id: drop.id,
+      ...spotOf(drop),
+    })
+    if (result.type !== 'success')
+      toast(failureText(result, i18n.t), 'error')
+  }
+
+  // New photos going in at one spot, from the + on a run or dropped in off the computer
+  let adding = $state<{ entryId: number | null, before: number | null, title: string, files: File[] } | null>(null)
+  let uploading = $state(false)
+
+  function addTo(entryId: number | null, title: string, before: number | null = null, files: File[] = []) {
+    adding = { entryId, before, title, files }
+  }
+
+  function filesDropped(files: File[], spot: Spot) {
+    const { before, entryId } = spotOf(spot)
+    const run = galleryGroups.find(group => group.entryId === (entryId ?? null))
+    addTo(entryId ?? null, run?.title ?? t('trip.otherPhotos'), before ?? null, files)
+  }
+
+  async function upload(event: SubmitEvent) {
+    event.preventDefault()
+    if (!adding)
+      return
+
+    const form = new FormData(event.currentTarget as HTMLFormElement)
+    const files = adding.files.length
+      ? adding.files
+      : form.getAll('photos').filter((file): file is File => file instanceof File && file.size > 0)
+    const entry = entries.find(each => each.id === adding!.entryId)
+
+    uploading = true
+    const result = await act('?/addPhotos', {
+      photos: files,
+      entryId: adding.entryId,
+      stopId: entry?.stopId ?? null,
+      before: adding.before,
+      metadata: String(form.get('metadata') ?? ''),
+    })
+    uploading = false
+
+    if (result.type !== 'success') {
+      toast(failureText(result, i18n.t), 'error')
+      return
+    }
+
+    const { added = 0, failures = [] } = (result.data ?? {}) as { added?: number, failures?: { name: string, error: string }[] }
+    if (added) {
+      toast(t('trip.photosAdded', {
+        count: String(added),
+      }))
+    }
+    for (const failure of failures)
+      toast(`${failure.name}: ${failure.error}`, 'error')
+    adding = null
+  }
 </script>
 
 <section class="gallery">
-  <h2>{t('trip.photos')}</h2>
+  <div class="head">
+    <h2>{t('trip.photos')}</h2>
+    {#if owner && !grouped}
+      <button type="button" class="glyph-button" title={t('trip.addPhotosHere')} aria-label={t('trip.addPhotosHere')} onclick={() => addTo(galleryGroups[0]?.entryId ?? null, galleryGroups[0]?.title ?? t('trip.otherPhotos'))}>
+        <ToolGlyph tool="add" />
+      </button>
+    {/if}
+  </div>
 
-  {#snippet print(photo: Shot, at: number, run: string | null)}
+  {#if owner}
+    <VisibilityFilter {photos} bind:value={seenBy} />
+  {/if}
+
+  <!-- Where new photos go: the run the + was on, or the spot they were dropped at -->
+  {#if adding}
+    <form class="adding form compact" onsubmit={upload}>
+      <p class="into">{adding.files.length
+        ? t('trip.dropInto', {
+            count: String(adding.files.length),
+            run: adding.title,
+          })
+        : t('trip.addInto', { run: adding.title })}</p>
+      {#if !adding.files.length}
+        <label>
+          {t('trip.photoFiles')}
+          <input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required />
+        </label>
+      {/if}
+      <MetadataChoice />
+      <div class="form-actions">
+        <button type="submit" disabled={uploading}>{uploading
+          ? t('trip.uploading')
+          : t('trip.upload')}</button>
+        <button type="button" onclick={() => adding = null}>{t('trip.cancel')}</button>
+      </div>
+    </form>
+  {/if}
+
+  {#snippet print(photo: Shot, at: number, run: { title: string, entryId: number | null } | null)}
     {@const size = thumbSize(photo)}
     {@const hang = wallPrint(photo.id)}
     <!-- The print turns around the point it hangs from, where the string meets it -->
-    <div class="hang" style:--pin-x="{hang.pin}%" style:--pin-y="{hang.pinY}rem" style:--x="{hang.x}rem" style:--y="{hang.y}rem" style:--lean="{hang.rotate}deg">
+    <div class="hang" data-drag={photo.id} data-no-drag={!owner || photo.editable === false
+      ? ''
+      : undefined} style:--pin-x="{hang.pin}%" style:--pin-y="{hang.pinY}rem" style:--x="{hang.x}rem" style:--y="{hang.y}rem" style:--lean="{hang.rotate}deg">
     <figure title={photo.stopName ?? undefined} class:held={owner && photo.visibility} class:starts={run !== null}>
       {#if run !== null}
-        <span class="run" title={run}>{run}</span>
+        <span class="run">
+          <span class="run-title" title={run.title}>{run.title}</span>
+          {#if owner}
+            <button type="button" class="add" title={t('trip.addInto', { run: run.title })} aria-label={t('trip.addInto', { run: run.title })} onclick={() => addTo(run.entryId, run.title)}>
+              <ToolGlyph tool="add" />
+            </button>
+          {/if}
+        </span>
       {/if}
       <a href={photoUrl(photo.id, 'large')} onclick={event => onview(event, at, wallOrder)}>
         <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width={size.width} height={size.height} />
@@ -154,12 +292,22 @@
   {/snippet}
 
   <!-- The strings' canvas goes in first, under the prints -->
+  <!-- A print picks up and moves to another spot, onto another entry's run too, and photos dragged in off the
+       computer go in where they're dropped -->
   <div class="wall" style:--stamp={color} {@attach strung(strings)}>
     <div class="photos" class:short class:grouped style:--track={short
       ? `${track}px`
-      : undefined} {@attach countColumns}>
-      {#each prints as { photo, title }, at (photo.id)}
-        {@render print(photo, at, title)}
+      : undefined} {@attach countColumns} {@attach sortable({
+        group: 'trip-photos',
+        key: 'wall',
+        disabled: !owner,
+        ondrop: dropped,
+        onfiles: filesDropped,
+      })}>
+      {#each prints as { photo, title, entryId }, at (photo.id)}
+        {@render print(photo, at, title === null
+          ? null
+          : { title, entryId })}
       {/each}
     </div>
   </div>
@@ -250,17 +398,64 @@
     border-left: 1px dashed color-mix(in srgb, var(--sepia) 55%, transparent);
   }
 
+  .head {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+
+    h2 {
+      margin-block-end: 0.5em;
+    }
+  }
+
+  .adding {
+    max-width: 32rem;
+    margin: 0 0 1.5rem;
+  }
+
+  .into {
+    margin: 0;
+
+    @include type.label;
+  }
+
   .run {
     position: absolute;
     bottom: calc(100% + 0.5rem);
     left: 0;
+    display: flex;
+    gap: 0.3rem;
+    align-items: center;
     max-width: calc(100% + 1rem);
+  }
+
+  .run-title {
     overflow: hidden;
 
     @include type.eyebrow;
 
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  // A small + after the run's title, for photos that go on that entry
+  .add {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 1.3rem;
+    height: 1.3rem;
+    padding: 0;
+    border: 1px dashed var(--line);
+    border-radius: 50%;
+    background: var(--paper);
+    color: var(--ink-soft);
+
+    &:hover,
+    &:focus-visible {
+      border-style: solid;
+      color: var(--ink);
+    }
   }
 
   // A photo held back from some readers, so I can tell at a glance which ones aren't shown to everyone

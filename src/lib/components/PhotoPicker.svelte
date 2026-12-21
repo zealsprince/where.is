@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Drop } from '#lib/drag.ts'
+  import { sortable } from '#lib/drag.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { photoUrl } from '#lib/photos.ts'
   import ToolGlyph from './ToolGlyph.svelte'
@@ -19,6 +21,8 @@
 
   const { photos, entryId, chosen }: Props = $props()
   const { t } = useI18n()
+  const uid = $props.id()
+  const group = `picker-${uid}`
 
   // The ticked photos in the order they go on the entry, the first its cover. Taken once from the page as it was when
   // the form opened, then it's mine to change. The form closes on save and opens fresh
@@ -42,6 +46,19 @@
     next.splice(to, 0, id)
     picked = next
   }
+
+  // Set down among the ticked ones, it's ticked at that spot. Right after the last of them it goes on the end, and
+  // anywhere among the unticked it comes off
+  function dropped({ id, before }: Drop) {
+    const firstLoose = rest.find(photo => photo.id !== id)?.id ?? null
+    const others = picked.filter(each => each !== id)
+
+    if (before !== null && others.includes(before))
+      others.splice(others.indexOf(before), 0, id)
+    else if (before === firstLoose)
+      others.push(id)
+    picked = others
+  }
 </script>
 
 <!-- Ticked photos lead, in the order they'll show. A photo already with another entry is dimmed, ticking it moves it
@@ -50,54 +67,52 @@
 <fieldset class="picker">
   <legend>{t('trip.entryPhotos')}</legend>
   <input type="hidden" name="photos" value="on" />
-
-  {#each picked as id, index (id)}
-    {@const photo = byId.get(id)}
-    {#if photo}
-      <div class="shot picked">
-        <label>
-          <input type="checkbox" name="photoIds" value={id} checked onchange={() => toggle(id)} aria-label={t('trip.untick')} />
-          <img src={photoUrl(id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" />
-        </label>
-        {#if index === 0}
-          <span class="cover">{t('trip.cover')}</span>
-        {/if}
-        <div class="nudge">
-          {#if index > 0}
-            <button type="button" class="glyph-button" title={t('trip.makeCover')} aria-label={t('trip.makeCover')} onclick={() => move(index, 0)}>
-              <ToolGlyph tool="cover" />
-            </button>
-            <button type="button" class="glyph-button" title={t('trip.earlier')} aria-label={t('trip.earlier')} onclick={() => move(index, index - 1)}>
-              <ToolGlyph tool="left" />
-            </button>
+  <div class="shots" {@attach sortable({ group, key: 'picker', ondrop: dropped })}>
+    {#each picked as id, index (id)}
+      {@const photo = byId.get(id)}
+      {#if photo}
+        <div class="shot picked" data-drag={id}>
+          <label>
+            <input type="checkbox" name="photoIds" value={id} checked onchange={() => toggle(id)} aria-label={t('trip.untick')} />
+            <img src={photoUrl(id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" />
+          </label>
+          {#if index === 0}
+            <span class="cover">{t('trip.cover')}</span>
           {/if}
-          {#if index < picked.length - 1}
-            <button type="button" class="glyph-button" title={t('trip.later')} aria-label={t('trip.later')} onclick={() => move(index, index + 1)}>
-              <ToolGlyph tool="right" />
-            </button>
-          {/if}
+          <div class="nudge">
+            {#if index > 0}
+              <button type="button" class="glyph-button" title={t('trip.makeCover')} aria-label={t('trip.makeCover')} onclick={() => move(index, 0)}>
+                <ToolGlyph tool="cover" />
+              </button>
+              <button type="button" class="glyph-button" title={t('trip.earlier')} aria-label={t('trip.earlier')} onclick={() => move(index, index - 1)}>
+                <ToolGlyph tool="left" />
+              </button>
+            {/if}
+            {#if index < picked.length - 1}
+              <button type="button" class="glyph-button" title={t('trip.later')} aria-label={t('trip.later')} onclick={() => move(index, index + 1)}>
+                <ToolGlyph tool="right" />
+              </button>
+            {/if}
+          </div>
         </div>
-      </div>
-    {/if}
-  {/each}
+      {/if}
+    {/each}
 
-  {#each rest as photo (photo.id)}
-    <div class="shot" class:taken={photo.entryId !== null && photo.entryId !== entryId}>
-      <label>
-        <input type="checkbox" name="photoIds" value={photo.id} onchange={() => toggle(photo.id)} aria-label={t('trip.tick')} />
-        <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" />
-      </label>
-    </div>
-  {/each}
+    {#each rest as photo (photo.id)}
+      <div class="shot" class:taken={photo.entryId !== null && photo.entryId !== entryId} data-drag={photo.id}>
+        <label>
+          <input type="checkbox" name="photoIds" value={photo.id} onchange={() => toggle(photo.id)} aria-label={t('trip.tick')} />
+          <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" />
+        </label>
+      </div>
+    {/each}
+  </div>
 </fieldset>
 
 <style lang="scss">
   @use 'styles/type';
 
   .picker {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(5.75rem, 1fr));
-    gap: 0.4rem;
     margin: 0;
     padding: 0.5rem;
     border: 1px dashed var(--line);
@@ -106,6 +121,12 @@
       @include type.label;
       color: var(--ink-soft);
     }
+  }
+
+  .shots {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(5.75rem, 1fr));
+    gap: 0.4rem;
   }
 
   .shot {

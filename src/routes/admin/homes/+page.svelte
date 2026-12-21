@@ -96,7 +96,7 @@
             <form method="POST" action="?/delete" class="card-tool" onsubmit={event => confirmed(event, t('admin.homes.confirmDelete', { name: home.name }))}>
               <input type="hidden" name="id" value={home.id} />
               <button type="submit" class="glyph-button danger" title={t('admin.homes.deleteHome', { name: home.name })} aria-label={t('admin.homes.deleteHome', { name: home.name })}>
-                <ToolGlyph tool="remove" />
+                <ToolGlyph tool="trash" />
               </button>
             </form>
             <details class="card-panel" open={Boolean(failed(scope))}>

@@ -14,12 +14,14 @@
     /** Red and blue stripes along the top edge */
     airmail?: boolean
     class?: string
+    // Anything else, like an attachment, goes onto the card's own element
+    [key: string | symbol]: unknown
   }
 
-  const { children, address, tag = 'article', tilt = true, lift = false, airmail = false, class: className = '' }: Props = $props()
+  const { children, address, tag = 'article', tilt = true, lift = false, airmail = false, class: className = '', ...rest }: Props = $props()
 </script>
 
-<svelte:element this={tag} class="postcard {className}" class:tilt class:lift class:split={Boolean(address)} class:airmail class:torn={!airmail}>
+<svelte:element this={tag} {...rest} class="postcard {className}" class:tilt class:lift class:split={Boolean(address)} class:airmail class:torn={!airmail}>
   {#if airmail}
     <Airmail class="edge" />
   {/if}

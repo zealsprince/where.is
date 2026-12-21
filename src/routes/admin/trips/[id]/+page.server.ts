@@ -26,11 +26,11 @@ import {
 } from '#lib/server/daytrips.ts'
 import { db } from '#lib/server/db/index.ts'
 import { journalEntries, stops, trips } from '#lib/server/db/schema.ts'
-import { attempt, fields, notFound } from '#lib/server/form.ts'
+import { attempt, fields, notFound, placement } from '#lib/server/form.ts'
 import { homeIn, listHomes } from '#lib/server/homes.ts'
 import { addLeg, deleteLeg, legInTrip, legsOf, moveLeg, updateLeg } from '#lib/server/legs.ts'
 import { listMembers, removeMember, setMember, taggable } from '#lib/server/members.ts'
-import { deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photosForTrip, updatePhoto } from '#lib/server/photos.ts'
+import { deletePhoto, deleteTripPhotos, movePhoto, photoInTrip, photosForTrip, placePhotos, updatePhoto } from '#lib/server/photos.ts'
 import { canDeleteTrip, canSeeHomesOf, canUseAdmin, legsShownTo, tripsEditableBy } from '#lib/server/policy.ts'
 import { spaceParamFor } from '#lib/server/spaces.ts'
 import { storage } from '#lib/server/storage/index.ts'
@@ -201,7 +201,7 @@ export const actions: Actions = {
       })
     }
 
-    const uploaded = await addPhotosCommand(db, runner(locals), storage, id, files, { stopId, visibility, metadata })
+    const uploaded = await addPhotosCommand(db, runner(locals), storage, id, files, { stopId, visibility, metadata }, { before: placement(form).before })
     if (!uploaded)
       error(404, t('errors.tripNotFound'))
 
@@ -249,6 +249,18 @@ export const actions: Actions = {
     const direction = form.get('direction')
     if (direction === 'up' || direction === 'down')
       await movePhoto(db, runner(locals), Number(form.get('id')), direction)
+  },
+  placePhotos: async ({ request, params, locals }) => {
+    const id = await tripId(params, locals)
+    const form = await request.formData()
+    const ids = form.getAll('id').map(Number)
+    const scope = `photo-${ids[0]}`
+    const placed = await attempt(locals.locale, scope, {}, () => placePhotos(db, runner(locals), id, ids, placement(form)))
+    if (!placed.ok)
+      return placed.failure
+    return placed.result
+      ? { scope, placed: true }
+      : notFound(locals.locale, scope, 'errors.photoNotFound')
   },
   deletePhoto: async ({ request, params, locals }) => {
     const id = await tripId(params, locals)

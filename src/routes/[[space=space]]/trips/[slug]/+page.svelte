@@ -10,6 +10,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { untrack } from 'svelte'
+  import { act } from '#lib/act.ts'
   import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import DateRange from '#lib/components/form/DateRange.svelte'
@@ -30,6 +31,7 @@
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import TripGallery from '#lib/components/TripGallery.svelte'
   import TripMap from '#lib/components/TripMap.svelte'
+  import { dropZone } from '#lib/drag.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { interleave, placeEntries } from '#lib/itinerary.ts'
   import { dateMark, tripLook } from '#lib/look.ts'
@@ -128,6 +130,12 @@
       if (!failures.length)
         addingPhotos = null
     }
+  }
+
+  async function onEntry(id: number, entryId: number) {
+    const result = await act('?/placePhotos', { id, before: null, entryId })
+    if (result.type !== 'success')
+      toast(failureText(result, t), 'error')
   }
 
   const guardDelete = (question: string) => (event: MouseEvent) => {
@@ -754,7 +762,12 @@
               </div>
             </form>
           {:else}
-          <Postcard>
+          <!-- A print from the wall dropped on the card goes onto this entry, after its others -->
+          <Postcard {@attach dropZone({
+            group: 'trip-photos',
+            disabled: !data.contributes,
+            ondrop: id => onEntry(id, entry.id),
+          })}>
             {#if entry.editable}
               <button type="button" class="edit-toggle entry-edit" onclick={() => editingEntry = entry.id}>{t('trip.edit')}</button>
             {/if}

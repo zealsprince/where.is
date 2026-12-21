@@ -1032,3 +1032,59 @@ button.yes {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+// ── Picking things up and setting them down (lib/drag.ts) ──
+
+// Held on a phone, a photo would otherwise open its menu or start selecting text
+[data-drag] {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+[data-drag-list] [data-drag] {
+  cursor: grab;
+}
+
+:root.dragging,
+:root.dragging * {
+  cursor: grabbing !important;
+}
+
+// What was picked up stays behind faintly, so I can see where it came from
+.drag-source {
+  opacity: 0.35;
+}
+
+// The print in hand, lifted off the page
+.drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  border: 4px solid var(--paper);
+  object-fit: cover;
+  box-shadow: 0 12px 28px rgb(0 0 0 / 0.3);
+  pointer-events: none;
+
+  &.settling {
+    opacity: 0.6;
+    transition: opacity 0.2s;
+  }
+}
+
+// Where it lands: a line of ink in the gap
+.drag-mark {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 999;
+  border-radius: 2px;
+  background: var(--stamp);
+  pointer-events: none;
+}
+
+// Something that takes the whole print, like an entry's card, while one is held over it
+.drop-over {
+  outline: 2px dashed var(--stamp);
+  outline-offset: 4px;
+}

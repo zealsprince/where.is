@@ -81,7 +81,7 @@
       </details>
       <details class="card-panel" name="traveller-{row.id}">
         <summary class="glyph-button danger card-tool" title={t('admin.travellers.deleteSpace', { handle })} aria-label={t('admin.travellers.deleteSpace', { handle })}>
-          <ToolGlyph tool="remove" />
+          <ToolGlyph tool="trash" />
         </summary>
         <form method="POST" action="?/deleteSpace" class="form compact">
           <input type="hidden" name="id" value={row.id} />

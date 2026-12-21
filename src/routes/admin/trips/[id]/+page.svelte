@@ -4,6 +4,8 @@
   import type { PageProps } from './$types'
   import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
+  import { page } from '$app/state'
+  import { act } from '#lib/act.ts'
   import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import Choice from '#lib/components/form/Choice.svelte'
@@ -16,7 +18,9 @@
   import ModeGlyph from '#lib/components/postal/ModeGlyph.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import TripStamp from '#lib/components/TripStamp.svelte'
+  import VisibilityFilter from '#lib/components/VisibilityFilter.svelte'
   import VisibilityStamp from '#lib/components/VisibilityStamp.svelte'
+  import { sortable } from '#lib/drag.ts'
   import { useI18n } from '#lib/i18n/context.ts'
   import { placeEntries } from '#lib/itinerary.ts'
   import { INK_NAMES, isMode, STAMP_SHAPES, tripLook } from '#lib/look.ts'
@@ -40,6 +44,8 @@
 
   // One form open at a time, by its scope: the settings, one leg, day trip, pin or photo, or one of the adds
   let editing = $state<string | null>(null)
+  // Which photos the list shows by who sees them, null for all of them
+  let seenBy = $state<string | null>(null)
   const toggle = (scope: string) => editing = editing === scope
     ? null
     : scope
@@ -53,6 +59,8 @@
   }
 
   const tripPage = $derived(resolve('/[[space=space]]/trips/[slug]', { space: data.space, slug: data.trip.slug }))
+  // Shown as the address it is. resolve() gives a relative path while the page renders on the server
+  const tripAddress = $derived(new URL(tripPage, page.url.href).pathname)
 
   // The pickers start on what's stored and the stamp in the header follows as I click, before anything is saved
   let ink = $derived(failed('trip')?.ink ?? data.trip.ink ?? '')
@@ -461,7 +469,7 @@
       </p>
       <p class="facts">
         <VisibilityStamp visibility={data.trip.visibility} />
-        <a class="slug" href={tripPage} title={t('admin.trips.openTrip')}>{tripPage}<ToolGlyph tool="open" /></a>
+        <a class="slug" href={tripPage} title={t('admin.trips.openTrip')}>{tripAddress}<ToolGlyph tool="open" /></a>
       </p>
     </div>
     <TripStamp title={data.trip.title} startDate={data.trip.startDate} endDate={data.trip.endDate} shape={look.stamp} color={look.color} mode={isMode(data.trip.mode)
@@ -689,11 +697,19 @@
     {/if}
 
     {#if data.photos.length}
-      <ol class="photos plain-list">
+      <VisibilityFilter photos={data.photos} bind:value={seenBy} />
+      <!-- Each row drags to a new spot, and the arrows still move it one place for the keyboard -->
+      <ol class="photos plain-list" {@attach sortable({
+        group: 'admin-photos',
+        key: 'photos',
+        axis: 'column',
+        ondrop: ({ id, before }) => act('?/placePhotos', { id, before }),
+      })}>
         {#each data.photos as photo, index (photo.id)}
+          {#if seenBy === null || (photo.visibility ?? '') === seenBy}
           {@const scope = `photo-${photo.id}`}
           {@const entry = data.entries.find(({ id }) => id === photo.entryId)}
-          <li>
+          <li data-drag={photo.id}>
             <img src={photoUrl(photo.id, 'thumb')} alt={photo.caption ?? ''} loading="lazy" width="64" height="64" />
             <div class="body">
               <div class="item">
@@ -728,6 +744,7 @@
               {/if}
             </div>
           </li>
+          {/if}
         {/each}
       </ol>
     {:else}

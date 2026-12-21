@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Tool = 'edit' | 'up' | 'down' | 'left' | 'right' | 'cover' | 'route' | 'add' | 'straight' | 'remove' | 'plan' | 'overview' | 'sliders' | 'pin' | 'house' | 'people' | 'envelope' | 'bell' | 'key' | 'postcard' | 'compass' | 'cog' | 'camera' | 'open'
+  export type Tool = 'edit' | 'up' | 'down' | 'left' | 'right' | 'cover' | 'route' | 'add' | 'straight' | 'remove' | 'plan' | 'overview' | 'sliders' | 'pin' | 'house' | 'people' | 'envelope' | 'bell' | 'key' | 'postcard' | 'compass' | 'cog' | 'camera' | 'open' | 'trash' | 'eye'
 </script>
 
 <script lang="ts">
@@ -72,6 +72,11 @@
   {:else if tool === 'compass'}
     <circle cx="8" cy="8" r="6" />
     <path d="M10.5 5.5 9 9l-3.5 1.5L7 7z" />
+  {:else if tool === 'trash'}
+    <path d="M2.5 4.5h11M6 4.5V2.5h4v2M4 4.5l.8 9h6.4l.8-9M6.8 7v4.5M9.2 7v4.5" />
+  {:else if tool === 'eye'}
+    <path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
+    <circle cx="8" cy="8" r="2" />
   {:else if tool === 'open'}
     <path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5V13H3V4.5h3.5" />
   {:else if tool === 'cog'}

@@ -10,6 +10,24 @@ export function fields<Name extends string>(form: FormData, names: readonly Name
   ])) as Record<Name, string>
 }
 
+// Where dragged or uploaded photos go: ahead of the photo in before, or at the end when it's blank. An entryId field
+// moves them onto that entry, blank takes them off theirs, and no field at all leaves each where it was
+export function placement(form: FormData) {
+  const before = String(form.get('before') ?? '')
+  const entryId = form.get('entryId')
+
+  return {
+    before: before
+      ? Number(before)
+      : null,
+    entryId: entryId === null
+      ? undefined
+      : entryId === ''
+        ? null
+        : Number(entryId),
+  }
+}
+
 // Runs a write and turns a ValidationError into a 400 that carries the submitted values back to the form
 export async function attempt<Values extends Record<string, string>, Result>(
   locale: Locale,

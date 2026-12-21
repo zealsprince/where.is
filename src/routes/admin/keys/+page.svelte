@@ -70,7 +70,7 @@
             <form method="POST" action="?/revoke" class="card-tool" onsubmit={event => confirmed(event, t('admin.keys.confirmRevoke', { name: key.name }))}>
               <input type="hidden" name="id" value={key.id} />
               <button type="submit" class="glyph-button danger" title={t('admin.keys.revokeKey', { name: key.name })} aria-label={t('admin.keys.revokeKey', { name: key.name })}>
-                <ToolGlyph tool="remove" />
+                <ToolGlyph tool="trash" />
               </button>
             </form>
           {/if}

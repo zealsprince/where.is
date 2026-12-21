@@ -81,7 +81,7 @@
           <form method="POST" action="?/remove" class="card-tool" onsubmit={event => confirmRemove(event, who)}>
             <input type="hidden" name="id" value={guest.id} />
             <button type="submit" class="glyph-button danger" title={t('admin.guests.removeGuest', { who })} aria-label={t('admin.guests.removeGuest', { who })}>
-              <ToolGlyph tool="remove" />
+              <ToolGlyph tool="trash" />
             </button>
           </form>
           <details class="card-panel" open={form?.scope === scope && Boolean(form.error)}>
