@@ -2,6 +2,12 @@
 
 Where the Andy going? A travel log with trips, stops, photos and a map, shared with the people I invite.
 
+<img width="1920" height="1110" alt="1" src="https://github.com/user-attachments/assets/76784775-5117-440c-9dca-24e02b4cef3c" />
+
+|   |   |   |
+|---|---|---|
+|  <img width="1920" height="1120" alt="2" src="https://github.com/user-attachments/assets/2f3471a5-371b-4102-a287-b69adc8faabe" /> | <img width="1920" height="1120" alt="3" src="https://github.com/user-attachments/assets/c9dda54a-b614-473b-b2e1-f4cfd62d93d0" />  |<img width="1920" height="1118" alt="4" src="https://github.com/user-attachments/assets/f8fcb849-cea4-41bf-96f2-c65595af6ac6" />|
+
 ## Development
 
 Requirements: Nix with direnv, or Node 24.
