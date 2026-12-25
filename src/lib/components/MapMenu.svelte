@@ -14,6 +14,15 @@
   const { at, underway, onclose }: Props = $props()
   const { t } = useI18n()
 
+  // Opened near an edge it moves in just far enough to be seen whole
+  const EDGE = 8
+  let width = $state(0)
+  let height = $state(0)
+  let screenWidth = $state(0)
+  let screenHeight = $state(0)
+  const left = $derived(Math.max(EDGE, Math.min(at.x, screenWidth - width - EDGE)))
+  const top = $derived(Math.max(EDGE, Math.min(at.y, screenHeight - height - EDGE)))
+
   let note = $state<string | null>(null)
   let busy = $state(false)
 
@@ -71,6 +80,8 @@
 </script>
 
 <svelte:window
+  bind:innerWidth={screenWidth}
+  bind:innerHeight={screenHeight}
   onkeydown={(event) => {
     if (event.key === 'Escape')
       onclose()
@@ -82,7 +93,7 @@
 />
 
 <!-- A small card where I right-clicked, with what I can do at that spot -->
-<div class="map-menu" role="menu" aria-label={t('home.menu.label')} style:left="{at.x}px" style:top="{at.y}px">
+<div class="map-menu" role="menu" aria-label={t('home.menu.label')} style:left="{left}px" style:top="{top}px" bind:offsetWidth={width} bind:offsetHeight={height}>
   <p class="coordinates">{at.lat.toFixed(4)}, {at.lng.toFixed(4)}</p>
   <button type="button" role="menuitem" disabled={busy} onclick={() => choose('startTrip')}>{t('home.menu.startTrip')}</button>
   {#if underway}
@@ -103,6 +114,7 @@
     display: grid;
     gap: 0.35rem;
     min-width: 11rem;
+    max-width: calc(100vw - 1rem);
     padding: 0.6rem;
     border: 1px solid var(--line);
     border-radius: var(--radius);

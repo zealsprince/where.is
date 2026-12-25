@@ -300,6 +300,8 @@ export const en = {
   },
   map: {
     label: 'Map of the stops',
+    expand: 'Full-screen map',
+    collapse: 'Close the full-screen map',
     home: 'Home',
     dayTrip: 'Day trip',
     places: '{name}, {count} places',

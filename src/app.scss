@@ -120,6 +120,13 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+// The page stays put under a dialog or the big map. A finger on what lies over it would scroll it otherwise
+@media (pointer: coarse) {
+  :root:has(dialog:modal, .map.expanded) {
+    overflow: hidden;
+  }
+}
+
 body {
   position: relative;
   min-height: 100vh;
@@ -218,9 +225,12 @@ button {
 
   @include type.control;
 
-  &:hover:not(:disabled) {
-    background: var(--ink);
-    color: var(--paper);
+  // A tap would leave it inked until the next one, so only a real pointer gets this, here and on the buttons below
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      background: var(--ink);
+      color: var(--paper);
+    }
   }
 
   &:disabled {
@@ -254,11 +264,26 @@ button {
   }
 }
 
+// A finger gets more to hit than there is to see, up to halfway to the next one in the row
+@media (pointer: coarse) {
+  .glyph-button {
+    position: relative;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -0.5rem -0.15rem;
+    }
+  }
+}
+
 // One that takes something away inks red under the pointer, so it never looks like the others at the last moment
-.glyph-button.danger:hover:not(:disabled) {
-  border-color: var(--stamp);
-  background: var(--stamp);
-  color: var(--paper-light);
+@media (hover: hover) {
+  .glyph-button.danger:hover:not(:disabled) {
+    border-color: var(--stamp);
+    background: var(--stamp);
+    color: var(--paper-light);
+  }
 }
 
 // The button that finally deletes something for good, red from the start where the glyphs only go red under the pointer
@@ -266,9 +291,11 @@ button.danger:not(.glyph-button) {
   border-color: var(--stamp);
   color: var(--stamp);
 
-  &:hover:not(:disabled) {
-    background: var(--stamp);
-    color: var(--paper-light);
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      background: var(--stamp);
+      color: var(--paper-light);
+    }
   }
 }
 
@@ -548,9 +575,11 @@ summary {
     background: var(--ink);
     color: var(--paper-light);
 
-    &:hover:not(:disabled) {
-      border-color: var(--stamp);
-      background: var(--stamp);
+    @media (hover: hover) {
+      &:hover:not(:disabled) {
+        border-color: var(--stamp);
+        background: var(--stamp);
+      }
     }
   }
 
@@ -896,9 +925,11 @@ button.yes {
   background: var(--ink);
   color: var(--paper-light);
 
-  &:hover:not(:disabled) {
-    border-color: var(--stamp);
-    background: var(--stamp);
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      border-color: var(--stamp);
+      background: var(--stamp);
+    }
   }
 }
 

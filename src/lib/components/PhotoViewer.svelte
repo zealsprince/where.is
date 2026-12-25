@@ -2,8 +2,10 @@
   import type { SubmitFunction } from '$app/forms'
   import type { PhotoExif } from '#lib/exif.ts'
   import { enhance } from '$app/forms'
+  import { untrack } from 'svelte'
   import { cubicIn, cubicOut } from 'svelte/easing'
   import { act } from '#lib/act.ts'
+  import { backStep } from '#lib/backstep.ts'
   import PhotoDetails from '#lib/components/form/PhotoDetails.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
   import VisibilityGlyph from '#lib/components/VisibilityGlyph.svelte'
@@ -56,16 +58,35 @@
 
   let dialog: HTMLDialogElement | undefined = $state()
   let drag: { x: number, y: number } | null = $state(null)
-  let grip: { x: number, y: number, at: number } | null = null
+  let grip: { x: number, y: number, at: number, from: Zoom | null } | null = null
+
+  // Held up closer: how much bigger, and how far off its spot on the screen, in px
+  interface Zoom { scale: number, x: number, y: number }
+  interface Point { x: number, y: number }
+
+  const NEAR = 2.5
+  const NEAREST = 5
+  let zoom: Zoom | null = $state.raw(null)
+  let stackBox: HTMLElement | undefined = $state()
+
+  // The fingers on the print, and the two of them pinching it
+  let points: Record<number, Point> = {}
+  let fingers = $state(0)
+  let print: HTMLElement | null = null
+  let pinch: { apart: number, middle: Point, from: Zoom } | null = null
 
   // The top print turned over to read what's written on its back. Any step puts it face up again
   let turned = $state(false)
   let saved = $state(false)
   let failure: string | null = $state(null)
 
-  // A tap that barely moves turns the print over, anything longer is a drag
+  // A click brings the print closer where it landed, and so do two taps in a row. One tap alone does nothing, so a
+  // finger set down to swipe never sends it anywhere. Anything longer is a drag
   const TAP_DISTANCE = 6
   const TAP_TIME = 400
+  const DOUBLE_TIME = 320
+  const DOUBLE_DISTANCE = 40
+  let lastTap: Point & { at: number } | null = null
 
   const photo = $derived(index === null
     ? null
@@ -149,6 +170,16 @@
       dialog.close()
   })
 
+  // Back puts the print down before it leaves the trip
+  const back = backStep(() => index = null)
+  $effect(() => {
+    if (index === null)
+      untrack(() => void back.leave())
+    else
+      untrack(back.enter)
+  })
+  $effect(() => back.drop)
+
   // The stack already loads the three on show. The next one up and the two before it get fetched and decoded ahead,
   // so a step either way lands on a print that's ready. Held here so the browser keeps them, and let go once they
   // drift out of reach, or a long trip would keep every photo it showed decoded in memory
@@ -172,6 +203,7 @@
 
   function step(by: number) {
     turned = false
+    putDown()
     saved = false
     failure = null
     if (index !== null)
@@ -238,6 +270,7 @@
   // The stack closes up on the next photo once one's gone, or shuts once the last one has
   function closeUp() {
     turned = false
+    putDown()
     if (!photos.length)
       index = null
     else if (index !== null && index >= photos.length)
@@ -333,25 +366,147 @@
       index = null
   }
 
+  // The cross goes back one step at a time: from the back of the print to its front, from up close to the whole of it,
+  // and then out
+  function stepBack() {
+    if (turned)
+      turned = false
+    else if (zoom)
+      zoom = null
+    else
+      index = null
+  }
+
+  function turnOver() {
+    putDown()
+    turned = !turned
+  }
+
+  // ── The print in the hand ──
+
+  function putDown() {
+    points = {}
+    fingers = 0
+    grip = null
+    drag = null
+    pinch = null
+    zoom = null
+    lastTap = null
+  }
+
+  const clamp = (value: number, least: number, most: number) => Math.min(Math.max(value, least), most)
+
+  // Where the print's centre lies with nothing pulling at it
+  function resting(): Point {
+    const box = stackBox!.getBoundingClientRect()
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+  }
+
+  // The zoom that has the spot of the photo under one point of the screen end up under another, at a new size
+  function carried(from: Zoom, scale: number, at: Point, to = at): Zoom {
+    const rest = resting()
+    const by = scale / from.scale
+    return {
+      scale,
+      x: to.x - rest.x - (at.x - rest.x - from.x) * by,
+      y: to.y - rest.y - (at.y - rest.y - from.y) * by,
+    }
+  }
+
+  // Let go of, it slides back until its edges are no further in than the screen's, and pinched small it's put down
+  function settled(at: Zoom): Zoom | null {
+    if (at.scale < 1.1 || !print)
+      return null
+
+    const rest = resting()
+    const scale = Math.min(at.scale, NEAREST)
+    const within = (offset: number, middle: number, size: number, screen: number) => {
+      const slack = Math.max(0, (size * scale - screen) / 2)
+      return clamp(middle + offset - screen / 2, -slack, slack) + screen / 2 - middle
+    }
+
+    return {
+      scale,
+      x: within(at.x, rest.x, print.offsetWidth, innerWidth),
+      y: within(at.y, rest.y, print.offsetHeight, innerHeight),
+    }
+  }
+
+  function spread(): { apart: number, middle: Point } {
+    const [one, two] = Object.values(points)
+    return {
+      apart: Math.max(1, Math.hypot(one.x - two.x, one.y - two.y)),
+      middle: { x: (one.x + two.x) / 2, y: (one.y + two.y) / 2 },
+    }
+  }
+
   // Turned over it stays put, so the back can be read and written on
   function grab(event: PointerEvent) {
-    if (event.button !== 0 || turned)
+    if (event.button !== 0 || turned || fingers > 1)
       return
 
     // Captured, so the print keeps following when the pointer runs off it
-    const print = event.currentTarget as Element
-    print.setPointerCapture(event.pointerId)
-    grip = { x: event.clientX, y: event.clientY, at: event.timeStamp }
-    drag = { x: 0, y: 0 }
+    print = event.currentTarget as HTMLElement
+    hold(event)
   }
 
-  // Free to go left, where the next print is, and down, where the box is. The other ways it gives a little and pulls back
+  // The second finger of a pinch often lands beside a wide print, so the whole table takes that one
+  function grabBeside(event: PointerEvent) {
+    if (fingers === 1 && print && !(event.pointerId in points))
+      hold(event)
+  }
+
+  function hold(event: PointerEvent) {
+    print!.setPointerCapture(event.pointerId)
+    points[event.pointerId] = { x: event.clientX, y: event.clientY }
+    fingers = Object.keys(points).length
+
+    if (fingers === 2) {
+      pinch = {
+        ...spread(),
+        from: zoom ?? { scale: 1, x: drag?.x ?? 0, y: drag?.y ?? 0 },
+      }
+      grip = null
+      drag = null
+      lastTap = null
+      return
+    }
+
+    grip = {
+      x: event.clientX,
+      y: event.clientY,
+      at: event.timeStamp,
+      from: zoom,
+    }
+    if (!zoom)
+      drag = { x: 0, y: 0 }
+  }
+
+  // Free to go left, where the next print is, and down, where the box is. The other ways it gives a little and pulls
+  // back. Up close it goes wherever it's pulled
   function pull(event: PointerEvent) {
+    if (!(event.pointerId in points))
+      return
+
+    points[event.pointerId] = { x: event.clientX, y: event.clientY }
+
+    if (pinch) {
+      const { apart, middle } = spread()
+      const scale = clamp(pinch.from.scale * apart / pinch.apart, 0.8, NEAREST * 1.2)
+      zoom = carried(pinch.from, scale, pinch.middle, middle)
+      return
+    }
+
     if (!grip)
       return
 
     const x = event.clientX - grip.x
     const y = event.clientY - grip.y
+    if (grip.from) {
+      zoom = { scale: grip.from.scale, x: grip.from.x + x, y: grip.from.y + y }
+      return
+    }
+
     const free = photos.length > 1 && x < 0
 
     drag = {
@@ -365,19 +520,38 @@
   }
 
   function release(event: PointerEvent) {
+    if (!(event.pointerId in points))
+      return
+
+    delete points[event.pointerId]
+    fingers = Object.keys(points).length
+
+    // One finger of a pinch lifted: the other carries on moving the print, and can't end up as a tap
+    if (pinch) {
+      pinch = null
+      const [left] = Object.values(points)
+      grip = { ...left, at: -Infinity, from: zoom }
+      return
+    }
+
     if (!grip)
       return
 
+    const { from } = grip
     const x = event.clientX - grip.x
     const y = event.clientY - grip.y
-    const speed = Math.abs(x) / Math.max(event.timeStamp - grip.at, 1)
+    const took = event.timeStamp - grip.at
+    const speed = Math.abs(x) / Math.max(took, 1)
     const sideways = Math.abs(x) > Math.abs(y)
-    const tapped = Math.abs(x) < TAP_DISTANCE && Math.abs(y) < TAP_DISTANCE && event.timeStamp - grip.at < TAP_TIME
+    const tapped = Math.abs(x) < TAP_DISTANCE && Math.abs(y) < TAP_DISTANCE && took < TAP_TIME
     grip = null
     drag = null
 
     if (tapped) {
-      turned = true
+      tap(event)
+    }
+    else if (from) {
+      zoom = zoom && settled(zoom)
     }
     else if (y > CLOSE && !sideways) {
       index = null
@@ -389,9 +563,27 @@
     }
   }
 
+  function tap(event: PointerEvent) {
+    const at = { x: event.clientX, y: event.clientY, at: event.timeStamp }
+    const again = lastTap !== null
+      && at.at - lastTap.at < DOUBLE_TIME
+      && Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < DOUBLE_DISTANCE
+
+    if (event.pointerType !== 'mouse' && !again) {
+      lastTap = at
+      return
+    }
+
+    lastTap = null
+    zoom = zoom
+      ? null
+      : settled(carried({ scale: 1, x: 0, y: 0 }, NEAR, at))
+  }
+
   function letGo() {
-    grip = null
-    drag = null
+    const at = zoom
+    putDown()
+    zoom = at && settled(at)
   }
 
   function stillness() {
@@ -426,36 +618,48 @@
 <dialog
   bind:this={dialog}
   class:filmstrip={photos.length > 1}
+  class:near={zoom !== null}
   aria-label={t('trip.photos')}
   onclose={() => {
     index = null
     turned = false
+    putDown()
   }}
   {onkeydown}
   {onclick}
+  onpointerdown={grabBeside}
 >
   {#if photo && index !== null}
-    <button type="button" class="round close" aria-label={t('viewer.close')} title={t('viewer.close')} onclick={() => index = null}>
+    <button type="button" class="round close" aria-label={t(turned || zoom
+      ? 'viewer.turnBack'
+      : 'viewer.close')} title={t(turned || zoom
+        ? 'viewer.turnBack'
+        : 'viewer.close')} onclick={stepBack}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
         <path d="M6 6l12 12M18 6L6 18" />
       </svg>
     </button>
 
-    <div class="stack">
+    <div class="stack" bind:this={stackBox}>
       {#each stack as { shot, depth, print } (shot.id)}
         {@const top = depth === 0}
         {@const held = top
           ? drag
           : null}
+        {@const near = top
+          ? zoom
+          : null}
         <figure
           class="print"
           class:top
-          class:held={held !== null}
+          class:held={top && fingers > 0}
+          class:near={near !== null}
           class:turned={top && turned}
           style:z-index={DEPTH - depth}
-          style:translate={held
-            ? `${held.x}px ${held.y}px`
+          style:translate={near || held
+            ? `${(near ?? held)!.x}px ${(near ?? held)!.y}px`
             : `${print.x}rem ${print.y}rem`}
+          style:scale={near?.scale}
           style:rotate="{held
             ? print.rotate + held.x / 18
             : print.rotate}deg"
@@ -502,11 +706,6 @@
             <!-- What's written on the back. Out of reach until it's turned over, so tabbing never lands in it unseen -->
             {@const lab = facts(shot)}
             <div class="back" inert={!turned}>
-              <button type="button" class="turn-back" aria-label={t('viewer.turnBack')} title={t('viewer.turnBack')} onclick={() => turned = false}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                  <path d="M6 6l12 12M18 6L6 18" />
-                </svg>
-              </button>
               {#if details}
                 <p class="where">{details}</p>
               {/if}
@@ -613,59 +812,65 @@
       </ol>
     {/if}
 
+    <!-- Two slips of paper: the way through the stack, and what can be done with the print on top. Deleting comes
+         last, away from the rest -->
     <nav>
       {#if photos.length > 1}
-        <button type="button" class="round" aria-label={t('viewer.previous')} title={t('viewer.previous')} onclick={() => step(-1)}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M15 5l-7 7 7 7" />
-          </svg>
-        </button>
-        <span class="count">{t('viewer.count', { n: index + 1, total: photos.length })}</span>
-        <button type="button" class="round" aria-label={t('viewer.next')} title={t('viewer.next')} onclick={() => step(1)}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9 5l7 7-7 7" />
-          </svg>
-        </button>
-      {/if}
-      {#if tending && photo}
-        <!-- Who sees it, on three choices that open above. The same with V, or 1 to 3 straight away -->
-        <div class="seen-at">
-          <button type="button" class="round" class:held={Boolean(photo.visibility)} bind:this={seenButton} aria-expanded={seenOpen} aria-haspopup="menu" title="{t('viewer.seenBy')}: {seenLabel(photo.visibility ?? '')}" aria-label={t('viewer.seenBy')} onclick={() => seenOpen = !seenOpen}>
-            <VisibilityGlyph choice={photo.visibility ?? null} size={18} />
+        <div class="bar">
+          <button type="button" class="round" aria-label={t('viewer.previous')} title={t('viewer.previous')} onclick={() => step(-1)}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
           </button>
-          {#if seenOpen}
-            <div class="seen-menu" role="menu">
-              {#each SEEN as choice, at (choice)}
-                <button type="button" role="menuitemradio" aria-checked={(photo.visibility ?? '') === choice} onclick={() => setSeen(choice)}>
-                  <VisibilityGlyph {choice} />
-                  <span>{seenLabel(choice)}</span>
-                  <kbd>{at + 1}</kbd>
-                </button>
-              {/each}
-            </div>
-          {/if}
+          <span class="count">{t('viewer.count', { n: index + 1, total: photos.length })}</span>
+          <button type="button" class="round" aria-label={t('viewer.next')} title={t('viewer.next')} onclick={() => step(1)}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
         </div>
-        <button type="button" class="round danger" title={t('viewer.delete')} aria-label={t('viewer.delete')} onclick={deleteShown}>
-          <ToolGlyph tool="trash" />
-        </button>
       {/if}
-      <button
-        type="button"
-        class="round turn"
-        aria-pressed={turned}
-        aria-label={t('viewer.turnOver')}
-        title={turned
-          ? t('viewer.turnBack')
-          : t('viewer.turnOver')}
-        onclick={() => turned = !turned}
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" />
-          <path d="M21 3v5h-5" />
-          <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" />
-          <path d="M3 21v-5h5" />
-        </svg>
-      </button>
+      <div class="bar">
+        <button
+          type="button"
+          class="round turn"
+          aria-pressed={turned}
+          aria-label={t('viewer.turnOver')}
+          title={turned
+            ? t('viewer.turnBack')
+            : t('viewer.turnOver')}
+          onclick={turnOver}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" />
+            <path d="M21 3v5h-5" />
+            <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" />
+            <path d="M3 21v-5h5" />
+          </svg>
+        </button>
+        {#if tending && photo}
+          <!-- Who sees it, on three choices that open above. The same with V, or 1 to 3 straight away -->
+          <div class="seen-at">
+            <button type="button" class="round" class:held={Boolean(photo.visibility)} bind:this={seenButton} aria-expanded={seenOpen} aria-haspopup="menu" title="{t('viewer.seenBy')}: {seenLabel(photo.visibility ?? '')}" aria-label={t('viewer.seenBy')} onclick={() => seenOpen = !seenOpen}>
+              <VisibilityGlyph choice={photo.visibility ?? null} size={18} />
+            </button>
+            {#if seenOpen}
+              <div class="seen-menu" role="menu">
+                {#each SEEN as choice, at (choice)}
+                  <button type="button" role="menuitemradio" aria-checked={(photo.visibility ?? '') === choice} onclick={() => setSeen(choice)}>
+                    <VisibilityGlyph {choice} />
+                    <span>{seenLabel(choice)}</span>
+                    <kbd>{at + 1}</kbd>
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+          <button type="button" class="round danger" title={t('viewer.delete')} aria-label={t('viewer.delete')} onclick={deleteShown}>
+            <ToolGlyph tool="trash" />
+          </button>
+        {/if}
+      </div>
       {#if barNote}
         <p class="bar-note" role="alert">{barNote}</p>
       {/if}
@@ -685,15 +890,25 @@
     // The column's width is kept clear on both sides, so the print stays in the middle of the screen
     --strip: 0rem;
     --side: 0rem;
+    // Kept clear above the print, where the cross sits on a phone
+    --head: 0rem;
 
     margin: 0;
-    padding: 1.5rem calc(1rem + var(--side)) 1rem;
+    padding: calc(1.5rem + var(--head)) calc(1rem + var(--side)) 1rem;
     border: 0;
     background: transparent;
     overflow: hidden;
+    // The print does its own zooming, and the page behind mustn't scroll. The strip and the back scroll by themselves
+    touch-action: none;
+
+    @media (max-width: 47.99rem) {
+      --head: 2.75rem;
+    }
 
     &[open] {
       display: grid;
+      // Never wider than the screen, or the bar would push the print off centre with it
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr) auto;
       gap: 1rem;
       justify-items: center;
@@ -746,7 +961,7 @@
     background-size: auto, 512px;
     background-blend-mode: normal, var(--grain-blend);
     box-shadow: var(--shadow);
-    transition: translate 280ms cubic-bezier(0.2, 0.8, 0.3, 1), rotate 280ms cubic-bezier(0.2, 0.8, 0.3, 1), filter 280ms ease-out, transform 560ms cubic-bezier(0.3, 0.7, 0.2, 1);
+    transition: translate 280ms cubic-bezier(0.2, 0.8, 0.3, 1), rotate 280ms cubic-bezier(0.2, 0.8, 0.3, 1), scale 280ms cubic-bezier(0.2, 0.8, 0.3, 1), filter 280ms ease-out, transform 560ms cubic-bezier(0.3, 0.7, 0.2, 1);
     transform-style: preserve-3d;
     user-select: none;
 
@@ -765,11 +980,10 @@
     }
   }
 
-  // Picked up to be looked at. Pinching still zooms, every other touch moves the print
+  // Picked up to be looked at
   .top {
     position: relative;
-    touch-action: pinch-zoom;
-    cursor: grab;
+    cursor: zoom-in;
 
     // A strip of tape across the top edge, the way a print gets stuck in a journal
     &::before {
@@ -789,6 +1003,32 @@
       box-shadow: 0 1px 2px rgb(0 0 0 / 15%);
       pointer-events: none;
     }
+  }
+
+  // Up close it's only the photo: laid flat so it's drawn at its full sharpness, with everything else out of the way
+  .print.near {
+    transform-style: flat;
+    cursor: zoom-out;
+
+    > img {
+      backface-visibility: visible;
+    }
+
+    .back {
+      visibility: hidden;
+    }
+  }
+
+  .strip,
+  nav {
+    z-index: 10;
+    transition: opacity 160ms;
+  }
+
+  .near .strip,
+  .near nav {
+    opacity: 0;
+    pointer-events: none;
   }
 
   .turned {
@@ -826,7 +1066,6 @@
     }
 
     .where {
-      padding-right: 2.5rem;
       color: var(--sepia);
     }
 
@@ -990,24 +1229,23 @@
     }
   }
 
-  .turn-back {
-    position: absolute;
-    top: 0.6rem;
-    right: 0.6rem;
-    display: grid;
-    place-items: center;
-    width: 2rem;
-    height: 2rem;
-    padding: 0;
-    border-radius: 50%;
-    background: var(--paper-light);
-    color: var(--ink);
-    box-shadow: inset 0 0 0 1px var(--line);
+  // A landscape print on a phone is too short to write on, so its back is as tall as the screen has room for
+  @media (max-width: 47.99rem) {
+    .back {
+      inset: 50% 0 auto;
+      height: max(100%, min(30rem, 100dvh - 9rem - var(--head) - var(--strip)));
+      translate: 0 -50%;
+    }
   }
 
-  .turn[aria-pressed='true'] {
-    background: var(--ink);
-    color: var(--paper-light);
+  // Safari zooms the whole page in on a field with smaller type than this, and leaves it there
+  @media (pointer: coarse) {
+    .back textarea,
+    .back select,
+    .back form :global(input[type='number']),
+    .back form :global(input[type='datetime-local']) {
+      font-size: 1rem;
+    }
   }
 
   // In the hand it follows the pointer straight away, and only eases when it's let go
@@ -1021,7 +1259,7 @@
   // frame, the caption and the buttons, and never wider than the screen less the padding and the frame
   img {
     display: block;
-    width: min(var(--width), calc((100dvh - 12rem - var(--strip)) * var(--ratio)), calc(100vw - 3.25rem - 2 * var(--side)));
+    width: min(var(--width), calc((100dvh - 12rem - var(--head) - var(--strip)) * var(--ratio)), calc(100vw - 3.25rem - 2 * var(--side)));
     max-width: none;
     height: auto;
     aspect-ratio: var(--ratio);
@@ -1047,15 +1285,50 @@
   }
 
   nav {
+    position: relative;
     display: flex;
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: 0.75rem;
     align-items: center;
     justify-content: center;
   }
 
+  .bar {
+    display: flex;
+    align-items: center;
+    border-radius: 1.5rem;
+    background: var(--paper-light);
+    box-shadow: inset 0 0 0 1px var(--line), var(--shadow);
+
+    // On the slip they're only their glyphs. The slip is what stands out from the dark
+    .round {
+      border-color: transparent;
+      background: none;
+      box-shadow: none;
+    }
+
+    .round:active,
+    .round[aria-expanded='true'],
+    .turn[aria-pressed='true'] {
+      background: var(--ink);
+      color: var(--paper-light);
+    }
+
+    .round:focus-visible {
+      outline: 3px solid var(--gold);
+    }
+
+    @media (hover: hover) {
+      .round:hover {
+        background: var(--paper-deep);
+        color: var(--ink);
+      }
+    }
+  }
+
   .count {
-    min-width: 5.5rem;
-    color: var(--cream);
+    min-width: 5.25rem;
+    color: var(--ink);
 
     @include type.chip;
 
@@ -1085,7 +1358,7 @@
     color: var(--stamp);
   }
 
-  .round.danger:hover {
+  .round.danger {
     color: var(--error);
   }
 
@@ -1095,8 +1368,8 @@
 
   .seen-menu {
     position: absolute;
+    right: -2.75rem;
     bottom: calc(100% + 0.6rem);
-    left: 50%;
     z-index: 5;
     display: grid;
     min-width: 18rem;
@@ -1105,7 +1378,6 @@
     border-radius: var(--radius);
     background: var(--paper-light);
     box-shadow: var(--shadow);
-    translate: -50% 0;
 
     button {
       display: flex;
@@ -1138,6 +1410,10 @@
     kbd {
       opacity: 0.6;
       font-family: inherit;
+
+      @media (hover: none) {
+        display: none;
+      }
     }
   }
 

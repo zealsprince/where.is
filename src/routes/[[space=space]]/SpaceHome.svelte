@@ -11,6 +11,7 @@
   import { page } from '$app/state'
   import { onMount, tick, untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
+  import { backStep } from '#lib/backstep.ts'
   import Empty from '#lib/components/Empty.svelte'
   import FilterBar from '#lib/components/FilterBar.svelte'
   import Flag from '#lib/components/Flag.svelte'
@@ -245,15 +246,41 @@
     ? PEEK
     : 0)
 
-  // A new trip starts at its top, wherever the list was scrolled to. On a phone the page scrolls, not the sidebar
+  // A new trip starts at its top, wherever the list was scrolled to, and the way back lands where the list was left.
+  // On a phone the page scrolls, not the sidebar
+  let listTop = 0
+  let openTrip: number | null | undefined
+
+  const scroller = () => wide.current
+    ? body
+    : window
+
+  // Read before the trip takes the list's place, which can cut the scroll short
+  $effect.pre(() => {
+    const next = selected?.id ?? null
+    if (next === null || openTrip !== null)
+      return
+
+    listTop = untrack(() => wide.current)
+      ? body?.scrollTop ?? 0
+      : window.scrollY
+  })
+
   $effect(() => {
-    void selected?.id
+    const next = selected?.id ?? null
+    const before = openTrip
+    openTrip = next
+
+    // Arriving, the scroll is the browser's to set. The same trip again is only the page's data reloading
+    if (before === undefined || before === next)
+      return
 
     // Untracked, or turning a phone sideways would count as opening a trip
-    if (untrack(() => wide.current))
-      body?.scrollTo({ top: 0 })
-    else
-      window.scrollTo({ top: 0 })
+    untrack(scroller)?.scrollTo({
+      top: next === null
+        ? listTop
+        : 0,
+    })
   })
 
   // On a phone my passport comes up over the page from its chip in the header, in place of sitting at the end of the
@@ -267,13 +294,36 @@
       passportSheet.close()
   })
 
+  // Back puts it away too
+  const passportStep = backStep(() => sheets.passport = false)
+  $effect(() => {
+    if (sheets.passport)
+      untrack(passportStep.enter)
+    else
+      untrack(() => void passportStep.leave())
+  })
+
   $effect(() => () => {
+    passportStep.drop()
     sheets.passport = false
   })
 
-  function onPassportClick(event: MouseEvent) {
-    if (event.target === passportSheet || (event.target instanceof Element && event.target.closest('a')))
+  async function onPassportClick(event: MouseEvent) {
+    if (event.target === passportSheet) {
       passportSheet?.close()
+      return
+    }
+
+    const link = event.target instanceof Element && event.target.closest('a')
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return
+
+    // The sheet's own step in the history goes first, or taking it out would undo the way the link went
+    event.preventDefault()
+    sheets.passport = false
+    await passportStep.leave()
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the link's own address, resolved where it's made
+    await goto(link.href, { reset: false })
   }
 
   // The links in the sidebar say the same with data-sveltekit-reset: the map and the scroll stay where they are
@@ -366,7 +416,8 @@
       homeFor={hovered ?? selected?.id ?? null}
       legs={data.legs}
       someday={data.somedayPins}
-      letPageScroll={!wide.current}
+      letPageScroll={!wide.current && Boolean(selected)}
+      expandable
       {reserveLeft}
       {reserveBottom}
       focus={selected?.id ?? null}
@@ -387,6 +438,20 @@
       {/key}
     {/if}
   </div>
+
+  <!-- The letter that opened on the way in, for whoever wants to read it again. It takes scripts to open. The letter is
+       mine, so a traveller's space doesn't offer it. On a phone it waits at the foot of the list -->
+  {#snippet reread(place: 'head' | 'foot')}
+    {#if data.site && hydrated}
+      <button type="button" class="reread {place}" aria-haspopup="dialog" onclick={() => sheets.letter = true}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="1.5" y="3.5" width="13" height="9" rx="1" />
+          <path d="m2 4 6 4.8L14 4" />
+        </svg>
+        {t('home.about')}
+      </button>
+    {/if}
+  {/snippet}
 
 {#snippet passport(compact: boolean)}
     <Passport
@@ -524,17 +589,7 @@
             <p class="links"><a href={resolve('/[[space=space]]', {})}>{t('theirs.back')}</a></p>
           </aside>
         {/if}
-        <!-- The letter that opened on the way in, for whoever wants to read it again. It takes scripts to open. The
-             letter is mine, so a traveller's space doesn't offer it -->
-        {#if data.site && hydrated}
-          <button type="button" class="reread" aria-haspopup="dialog" onclick={() => sheets.letter = true}>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="1.5" y="3.5" width="13" height="9" rx="1" />
-              <path d="m2 4 6 4.8L14 4" />
-            </svg>
-            {t('home.about')}
-          </button>
-        {/if}
+        {@render reread('head')}
         {#if !data.user}
           <aside class="tag invite">
             <p>{say('home.invite', 'theirs.invite')}</p>
@@ -808,6 +863,8 @@
           {@render somedayList()}
         {/if}
 
+        {@render reread('foot')}
+
         <section class="carried">
           {@render passport(false)}
         </section>
@@ -863,13 +920,27 @@
   // of its own, so there the map scrolls away with it
   @media (max-width: 47.99rem) {
     .atlas {
-      --map-height: max(14rem, 40svh);
+      --map-height: max(11rem, 28svh);
       --below-map: calc(var(--header-height, 3.8rem) + var(--map-height));
     }
 
     .chart {
       height: var(--map-height);
       min-height: 0;
+
+      // The map's own least height is taller than this and would hang over the list
+      :global(.map.spread) {
+        min-height: 0;
+      }
+    }
+
+    .body {
+      padding-top: 0.9rem;
+    }
+
+    // Brought up by a pin, a trip starts under the header and not behind it
+    .drawer {
+      scroll-margin-top: var(--header-height, 3.8rem);
     }
 
     .atlas:not(.reading) {
@@ -884,6 +955,11 @@
         scroll-margin-top: calc(var(--below-map) + 0.75rem);
       }
     }
+  }
+
+  // Opened over the whole screen, the map goes over the header too
+  .chart:has(:global(.map.expanded)) {
+    z-index: 40;
   }
 
   @media (min-width: 48rem) {
@@ -1062,6 +1138,10 @@
       stroke-width: 1.3;
       stroke-linejoin: round;
     }
+  }
+
+  .reread.foot {
+    display: none;
   }
 
   // The same width roomy asks about in the script
@@ -1285,6 +1365,17 @@
     font-size: 1rem;
     line-height: 1;
     letter-spacing: 0;
+
+    // More to hit than there is to see
+    @media (pointer: coarse) {
+      position: relative;
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -0.7rem -0.35rem;
+      }
+    }
 
     &:hover:not(:disabled) {
       background: var(--sepia);
@@ -1865,5 +1956,36 @@
 
   .about {
     @include type.body-small;
+  }
+
+  // ── On a phone ──
+
+  // Last, so it has the final word over the rules above. The list opens on where I am and the trips, so the letter goes to its foot and the folded Someday is
+  // only its heading
+  @media (max-width: 47.99rem) {
+    .reread.head,
+    .glance {
+      display: none;
+    }
+
+    .reread.foot {
+      display: flex;
+      min-height: 2.75rem;
+      margin: 1.75rem auto 0;
+    }
+
+    .now .place {
+      margin-bottom: 0.4rem;
+      font-size: 1.45rem;
+    }
+
+    .list-head {
+      margin-top: 1.1rem;
+    }
+
+    .trip .summary {
+      -webkit-line-clamp: 1;
+      line-clamp: 1;
+    }
   }
 </style>

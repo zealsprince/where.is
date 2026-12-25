@@ -10,6 +10,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { untrack } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
   import Empty from '#lib/components/Empty.svelte'
   import Flag from '#lib/components/Flag.svelte'
   import DateRange from '#lib/components/form/DateRange.svelte'
@@ -206,6 +207,9 @@
   let spot = $state<{ lat: number, lng: number } | null>(null)
   let mapWrap = $state<HTMLDivElement>()
   let tall = $state(false)
+  // Under a finger the map is as wide as the page and would catch every scroll past it. Editing a stretch pins it, and
+  // then a finger on it means the map
+  const roams = new MediaQuery('(min-width: 48rem) and (pointer: fine)')
 
   // A stop's pin and its day trip pins lead to that stop in the list
   function jump({ kind, id }: PinTarget) {
@@ -217,7 +221,11 @@
   }
 
   // Arriving on a stop's link, from the home page's preview of the trip, picks that stop as if from the list
-  afterNavigate(({ to }) => {
+  afterNavigate(({ to, shallow }) => {
+    // Opening a photo or the big map only adds a step for Back, it doesn't arrive anywhere
+    if (shallow)
+      return
+
     const id = Number(to?.url.hash.match(/^#stop-(\d+)$/)?.[1])
     const stop = id && data.stops.find(stop => stop.id === id)
     if (stop)
@@ -575,7 +583,7 @@
           to: null,
           mode: data.trip.mode ?? undefined,
         },
-      ]} homeFor={data.trip.id} {spot} onselect={jump} editing={draft?.shape ?? null} onstretch={change => draft?.apply(change)} />
+      ]} homeFor={data.trip.id} {spot} onselect={jump} letPageScroll={!roams.current && draft === null} expandable={draft === null} editing={draft?.shape ?? null} onstretch={change => draft?.apply(change)} />
       {#if draft}
         {@const [first, last] = [
           draft.rungs[0],
@@ -1082,6 +1090,10 @@
 
     max-width: none;
 
+    // The prints lean out past the page's edge, which on a phone is the screen's. Clipped and not hidden, which would
+    // make this the box the pinned map sticks to
+    overflow-x: clip;
+
     > :global(:not(.map-wrap, .gallery, dialog)) {
       max-width: 60rem;
       margin-inline: auto;
@@ -1116,10 +1128,25 @@
 
     :global(.map.trip-map) {
       height: clamp(20rem, 60svh, 44rem);
+      // At once, so the stretch is framed for the size the map ends up at
+      transition: none;
     }
 
     .map-toggle {
       display: none;
+    }
+  }
+
+  // Opened over the whole screen, the map goes over the header too
+  .map-wrap:has(:global(.map.expanded)) {
+    z-index: 40;
+  }
+
+  @media (max-width: 47.99rem) {
+    // Leaves the list under it enough of the screen to work in
+    .map-wrap.editing :global(.map.trip-map) {
+      min-height: 0;
+      height: max(12rem, 34svh);
     }
   }
 
@@ -1153,6 +1180,18 @@
       display: flex;
       gap: 0.5rem;
     }
+
+    // The way out sits beside the name, so it doesn't cost the list a line
+    @media (max-width: 47.99rem) {
+      .route-leg {
+        flex: 1;
+      }
+
+      .hint {
+        flex-basis: 100%;
+        order: 1;
+      }
+    }
   }
 
   .map-toggle {
@@ -1166,6 +1205,11 @@
     color: var(--ink-soft);
 
     @include type.control-small;
+
+    // The button in the map's corner opens it over the whole screen instead
+    @media (max-width: 47.99rem) {
+      display: none;
+    }
   }
 
   // The canvas with the strings goes in first and the pins stand on top of it
@@ -1399,6 +1443,17 @@
     @include type.control-small;
 
     cursor: pointer;
+
+    // More to hit than there is to see
+    @media (pointer: coarse) {
+      position: relative;
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -0.5rem -0.15rem;
+      }
+    }
   }
 
   a.edit-toggle {

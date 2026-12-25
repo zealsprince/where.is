@@ -14,6 +14,7 @@
   import type { LngLat, StretchChange, StretchShape } from '#lib/stretch.svelte.ts'
   import { PUBLIC_PROTOMAPS_KEY } from '$app/env/public'
   import { mount, unmount, untrack } from 'svelte'
+  import { backStep } from '#lib/backstep.ts'
   import Compass from '#lib/components/postal/Compass.svelte'
   import PushPin from '#lib/components/PushPin.svelte'
   import { useI18n } from '#lib/i18n/context.ts'
@@ -44,7 +45,10 @@
     /** Plain dots for places, grouped by whose they are. Close dots of one group merge into one with a count */
     places?: Place[]
     interactive?: boolean
+    /** One finger scrolls the page past the map and two move it. For a map that scrolls away with the page */
     letPageScroll?: boolean
+    /** On a phone, a button in the corner opens the map over the whole screen */
+    expandable?: boolean
     reserveBottom?: number
     /** Room a panel takes from the left edge, kept clear when the map frames its pins */
     reserveLeft?: number
@@ -81,7 +85,7 @@
     color?: string
   }
 
-  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], places = [], interactive = true, letPageScroll = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onstretch, ontrace, onpoint }: Props = $props()
+  const { stops, markers = [], dayTrips = [], homes = [], homeFor = null, legs = [], someday = [], places = [], interactive = true, letPageScroll = false, expandable = false, reserveBottom = 0, reserveLeft = 0, focus = null, emphasis, spot = null, onselect, class: className = '', labelLocale, editing = null, onstretch, ontrace, onpoint }: Props = $props()
   const i18n = useI18n()
   const { t } = i18n
 
@@ -166,6 +170,29 @@
 
   let container = $state<HTMLDivElement>()
 
+  // ── Over the whole screen, on a phone ──
+
+  let expanded = $state(false)
+  const step = backStep(() => expanded = false)
+  $effect(() => step.drop)
+
+  function expand() {
+    expanded = true
+    step.enter()
+  }
+
+  function collapse() {
+    expanded = false
+    return step.leave()
+  }
+
+  // What a pin leads to is on the page under the map
+  async function select(target: PinTarget) {
+    if (expanded)
+      await collapse()
+    onselect?.(target)
+  }
+
   // What the live map hands back once it's built, for the effect that follows the focus and the reserves
   interface Stage {
     frame: (trip: number | null, bottom: number, left: number, animate: boolean) => void
@@ -174,6 +201,7 @@
     rethread: (next: Thread[], key: string) => void
     trace: (trip: number | null, steps?: readonly TraceStep[], onstep?: (step: number | null) => void) => void
     edit: (stretch: StretchShape) => () => void
+    yieldScroll: (yielding: boolean) => void
   }
   let stage = $state.raw<Stage>()
   // The sketch's string, for the same reason
@@ -322,6 +350,7 @@
     const mounted: ReturnType<typeof mount>[] = []
     const placed: MapLibreMarker[] = []
     const dots: MapLibreMarker[] = []
+    let folding = 0
     let cancelled = false
 
     void (async () => {
@@ -407,11 +436,13 @@
       const kept = held
       const instance = kept.map
 
-      // The page keeps the wheel and one finger drags. The map wants Ctrl or Cmd with the wheel, or two fingers
-      if (letPageScroll)
-        instance.cooperativeGestures.enable()
-      else
-        instance.cooperativeGestures.disable()
+      // On a small map the open credits cover a good part of it. They fold to their button after a moment, the way
+      // MapLibre folds them on the first drag
+      if (untrack(() => expandable) && matchMedia('(width < 48rem)').matches) {
+        folding = window.setTimeout(() => {
+          element.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show')
+        }, 5000)
+      }
 
       // The threads go right over the tiles and under the markers, so every pin stands on top of them
       const lay = (next: Thread[]) => threadOverlay({
@@ -475,7 +506,7 @@
         marker.setAttribute('aria-hidden', 'true')
         if (onselect) {
           marker.classList.add('clickable')
-          marker.addEventListener('click', () => onselect(pin.target))
+          marker.addEventListener('click', () => void select(pin.target))
         }
         mounted.push(mount(PushPin, {
           target: marker,
@@ -508,7 +539,7 @@
           return
         }
 
-        onselect?.(first.target)
+        void select(first.target)
       }
 
       // The dots merge by how close they are on screen, so they're laid again at every new zoom. They go in under the
@@ -547,6 +578,13 @@
       }
 
       stage = {
+        // The page keeps the wheel and one finger drags. The map wants Ctrl or Cmd with the wheel, or two fingers
+        yieldScroll(yielding) {
+          if (yielding)
+            instance.cooperativeGestures.enable()
+          else
+            instance.cooperativeGestures.disable()
+        },
         // Close enough to see the streets around it, and no further out than the map already is
         goTo({ lat, lng }, bottom, left) {
           instance.easeTo({
@@ -627,6 +665,8 @@
             ].map(([lng, lat]) => ({ lat, lng }))
             const bounds = boundsFor(around)
             if (bounds) {
+              // The page gives the map another height for this, and the fit has to go by that one
+              instance.resize()
               instance.fitBounds(bounds, {
                 maxZoom: 12,
                 padding: fitPadding(untrack(() => reserveBottom), untrack(() => reserveLeft)),
@@ -771,6 +811,7 @@
 
     return () => {
       cancelled = true
+      clearTimeout(folding)
       stage = undefined
       unwatch?.()
       unhook?.()
@@ -788,6 +829,10 @@
       if (held)
         keepMap(held)
     }
+  })
+
+  $effect(() => {
+    stage?.yieldScroll(letPageScroll && !expanded)
   })
 
   // The reserves are often measured after the map has fitted itself, and the focus moves when a pin or a list entry is
@@ -866,7 +911,7 @@
       if (!onselect)
         return
 
-      const pick = () => onselect(target)
+      const pick = () => void select(target)
       node.addEventListener('click', pick)
       return () => node.removeEventListener('click', pick)
     }
@@ -1027,7 +1072,14 @@
   })
 </script>
 
-<div class="map {className}" class:sketch={!live} role="region" aria-label={t('map.label')}>
+<svelte:window
+  onkeydown={(event) => {
+    if (expanded && event.key === 'Escape')
+      void collapse()
+  }}
+/>
+
+<div class="map {className}" class:sketch={!live} class:expandable class:expanded role="region" aria-label={t('map.label')}>
   {#if live}
     <div class="canvas" bind:this={container}></div>
   {:else}
@@ -1071,6 +1123,21 @@
     </div>
   {/if}
   <Compass class="compass" />
+  {#if expandable || expanded}
+    <button type="button" class="expand" title={t(expanded
+      ? 'map.collapse'
+      : 'map.expand')} aria-label={t(expanded
+        ? 'map.collapse'
+        : 'map.expand')} onclick={() => expanded
+          ? void collapse()
+          : expand()}>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d={expanded
+          ? 'M4 4l8 8M12 4l-8 8'
+          : 'M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-4.5 4.5M2.5 13.5 7 9'} />
+      </svg>
+    </button>
+  {/if}
 </div>
 
 <style lang="scss">
@@ -1217,6 +1284,16 @@
     box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
     cursor: grab;
     touch-action: none;
+
+    // Small enough to see the line under it, with more to it for a finger
+    @media (pointer: coarse) {
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -0.8rem;
+        border-radius: 50%;
+      }
+    }
   }
 
   .map :global(.leg-handle.end) {
@@ -1295,5 +1372,67 @@
   // Above MapLibre's attribution button, which holds the bottom right corner
   .map:not(.sketch) :global(.compass) {
     bottom: 2.5rem;
+  }
+
+  // ── Over the whole screen, on a phone ──
+
+  .expand {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    z-index: 3;
+    display: none;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 1px solid var(--line);
+    background: var(--paper-light);
+    box-shadow: var(--shadow);
+
+    svg {
+      width: 1.15rem;
+      height: 1.15rem;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+  }
+
+  // Small, the map is there to be glanced at: no zoom buttons or compass over it, just the way to the big one
+  @media (max-width: 47.99rem) {
+    .expandable .expand {
+      display: grid;
+    }
+
+    .expandable:not(.expanded) {
+      :global(.maplibregl-ctrl-top-right),
+      :global(.compass) {
+        display: none;
+      }
+    }
+  }
+
+  // Outranks the size each page gives its map. Not tied to a phone's width, since turning the phone sideways makes it
+  // wider and there has to be a way out. The page raises whatever holds the map over its header
+  .expanded {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    height: 100dvh !important;
+    aspect-ratio: auto !important;
+    border: 0;
+    border-radius: 0;
+    transition: none !important;
+
+    .expand {
+      display: grid;
+    }
+
+    :global(.maplibregl-ctrl-top-right) {
+      top: 3.6rem;
+    }
   }
 </style>

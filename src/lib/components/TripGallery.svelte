@@ -4,6 +4,7 @@
   import type { Thread } from '#lib/map/threads.ts'
   import { enhance } from '$app/forms'
   import { untrack } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
   import { act } from '#lib/act.ts'
   import MetadataChoice from '#lib/components/form/MetadataChoice.svelte'
   import ToolGlyph from '#lib/components/ToolGlyph.svelte'
@@ -127,9 +128,15 @@
   const byEntry = $derived(photosByEntry(shownPhotos))
   const photosOf = (entryId: number) => byEntry.get(entryId) ?? []
 
-  // Two full rows to start with. How many fit across is read off the grid itself, since that depends on the window
-  const ROWS = 2
+  // How many fit across is read off the grid itself, since that depends on the window
   let columns = $state(6)
+  // A phone packs them three across as small squares, the same width the styles ask about
+  const packed = new MediaQuery('width < 40rem')
+  const PACKED_COLUMNS = 3
+  // How many full rows to start with
+  const ROWS = $derived(packed.current
+    ? 4
+    : 2)
   let allPhotos = $state(false)
 
   // Put in runs by the entry they belong to, the rest at the end. A photo on an entry this reader can't see goes with
@@ -178,7 +185,7 @@
   const onWall = (photo: Shot) => sees(photo, seenBy) || kept.includes(photo.id)
 
   // One run of prints either way, so grouping never breaks the grid. Grouped, the first print of each entry's photos
-  // carries the entry's title. Folded up, the first two rows of that
+  // carries the entry's title. Folded up, the first rows of that
   const everyPrint = $derived(galleryGroups
     .map(group => ({
       ...group,
@@ -225,10 +232,15 @@
   // Worked out the way auto-fill does it, from the 10rem least and the gap. Read off the grid instead, a short row
   // would report its own few columns and never grow back
   const countColumns: Attachment<HTMLElement> = (grid) => {
+    const dense = packed.current
     const observer = new ResizeObserver(() => {
       const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
-      const gap = 1.25 * rem
-      columns = Math.max(1, Math.floor((grid.clientWidth + gap) / (10 * rem + gap)))
+      const gap = (dense
+        ? 0.5
+        : 1.25) * rem
+      columns = dense
+        ? PACKED_COLUMNS
+        : Math.max(1, Math.floor((grid.clientWidth + gap) / (10 * rem + gap)))
       track = (grid.clientWidth - gap * (columns - 1)) / columns
     })
     observer.observe(grid)
@@ -580,6 +592,17 @@
     background: var(--paper);
     color: var(--ink-soft);
 
+    // More to hit than there is to see
+    @media (pointer: coarse) {
+      position: relative;
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -0.6rem;
+      }
+    }
+
     &:hover,
     &:focus-visible {
       border-style: solid;
@@ -642,5 +665,75 @@
     width: 100%;
     max-width: 100%;
     height: auto;
+  }
+
+  // ── Packed, on a phone ──
+
+  // Three across and all the same square, so a landscape print never leaves a hole beside a portrait. The viewer shows
+  // the whole photo with its caption. Only a row that starts an entry's run keeps room above it for the title
+  @media (width < 40rem) {
+    .photos,
+    .photos.grouped {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.6rem 0.5rem;
+      align-items: end;
+      padding-top: 0.25rem;
+    }
+
+    .photos.short {
+      grid-template-columns: repeat(auto-fit, var(--track));
+    }
+
+    .hang:has(.starts) {
+      margin-top: 1.9rem;
+    }
+
+    figure {
+      padding: 0.25rem 0.25rem 0;
+    }
+
+    figure:not(:has(figcaption)),
+    figure:has(figcaption) {
+      padding-bottom: 0.25rem;
+    }
+
+    figcaption {
+      display: none;
+    }
+
+    figure img {
+      aspect-ratio: 1;
+      object-fit: cover;
+    }
+
+    // Closer together they can't swing as far. The tip moves with its print, or the string would miss it
+    figure,
+    .tip {
+      translate: calc(var(--x) * 0.3) calc(var(--y) * 0.3);
+    }
+
+    figure {
+      rotate: calc(var(--lean) * 0.4);
+    }
+
+    figure.starts::before {
+      top: -1.5rem;
+      left: -0.3rem;
+    }
+
+    .run {
+      bottom: calc(100% + 0.3rem);
+      max-width: 100%;
+    }
+
+    .seen {
+      top: 0.4rem;
+      right: 0.4rem;
+    }
+
+    .saving {
+      top: 0.45rem;
+      left: 0.45rem;
+    }
   }
 </style>

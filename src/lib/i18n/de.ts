@@ -300,6 +300,8 @@ export const de: Messages = {
   },
   map: {
     label: 'Karte der Stationen',
+    expand: 'Karte im Vollbild',
+    collapse: 'Vollbild schließen',
     home: 'Zuhause',
     dayTrip: 'Tagesausflug',
     places: '{name}, {count} Orte',

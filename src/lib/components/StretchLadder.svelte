@@ -294,6 +294,10 @@
 
     // Below the map, which stays pinned at the top while I edit
     scroll-margin-top: calc(var(--header-height, 3.8rem) + clamp(20rem, 60svh, 44rem) + 4.5rem);
+
+    @media (max-width: 47.99rem) {
+      scroll-margin-top: calc(var(--header-height, 3.8rem) + max(12rem, 34svh) + 4.5rem);
+    }
   }
 
   .all {
@@ -521,6 +525,16 @@
     input {
       padding: 0.3rem 0.5rem;
       font-size: 0.95rem;
+    }
+  }
+
+  // Safari zooms the whole page in on a field with smaller type than this, and leaves it there
+  @media (pointer: coarse) {
+    .place input,
+    .mode select,
+    .new-place,
+    .details input {
+      font-size: 1rem;
     }
   }
 
