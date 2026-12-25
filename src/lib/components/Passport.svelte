@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { SubmitFunction } from '$app/forms'
   import type { ResolvedPathname } from '$app/types'
+  import type { Tool } from '#lib/components/ToolGlyph.svelte'
   import type { CountryVisit } from '#lib/passport.ts'
   import { enhance } from '$app/forms'
   import Empty from '#lib/components/Empty.svelte'
@@ -17,6 +18,10 @@
     value: string
     /** Takes the whole row, for a name or an address */
     wide?: boolean
+    /** A bare number, short enough to share a line with the next one on any screen */
+    count?: boolean
+    /** Drawn before the label */
+    glyph?: Tool
     /** A country to fly the flag of after the value */
     country?: string | null
     /** Marks the value as a date or time for machines */
@@ -130,10 +135,15 @@
           {@render face()}
         </div>
       {/if}
-      <dl>
+      <dl class:counts={fields.some(field => field.count)}>
         {#each fields as field (field.label)}
           <div class:span={field.wide}>
-            <dt>{field.label}</dt>
+            <dt>
+              {#if field.glyph}
+                <ToolGlyph tool={field.glyph} />
+              {/if}
+              {field.label}
+            </dt>
             <dd>
               {#if field.datetime}
                 <time datetime={field.datetime}>{field.value}</time>
@@ -308,9 +318,11 @@
   }
 
   .holder {
+    --photo: 6.5rem;
+
     position: relative;
     display: grid;
-    grid-template-columns: 6.5rem minmax(0, 1fr);
+    grid-template-columns: var(--photo) minmax(0, 1fr);
     gap: 1.2rem;
     align-items: start;
 
@@ -318,8 +330,8 @@
     // Its right edge is held at the photo's, so a long role never runs into the fields beside it
     :global(.role) {
       position: absolute;
-      top: 6.6rem;
-      right: calc(100% - 6.9rem);
+      top: calc(var(--photo) + 0.1rem);
+      right: calc(100% - var(--photo) - 0.4rem);
     }
   }
 
@@ -398,6 +410,12 @@
     grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
     gap: 0.8rem 1rem;
     margin: 0;
+
+    // Two numbers fit a line where two dates wouldn't
+    &.counts {
+      grid-template-columns: auto minmax(0, 1fr);
+      column-gap: 1.4rem;
+    }
   }
 
   .span {
@@ -405,6 +423,9 @@
   }
 
   dt {
+    display: flex;
+    gap: 0.3rem;
+    align-items: center;
     color: var(--sepia);
     font-family: var(--font-type);
     font-size: 0.7rem;
@@ -432,6 +453,23 @@
     line-height: 1.5;
     letter-spacing: 0.14em;
     white-space: nowrap;
+  }
+
+  // The narrowest phones give up some of the photo and the margins, so the facts keep to their lines
+  @container (max-width: 22rem) {
+    .leaf {
+      padding-inline: 1.1rem;
+    }
+
+    .holder {
+      --photo: 5rem;
+
+      gap: 1rem;
+    }
+
+    dl.counts {
+      column-gap: 0.8rem;
+    }
   }
 
   .stamps {

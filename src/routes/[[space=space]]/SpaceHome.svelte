@@ -221,6 +221,7 @@
             label: t('map.home'),
             value: [data.home.name, data.home.country].filter(Boolean).join(', '),
             country: data.home.country,
+            glyph: 'house' as const,
             wide: true,
           },
         ]
@@ -228,10 +229,14 @@
     {
       label: t('passport.trips'),
       value: String(begun.length),
+      glyph: 'route' as const,
+      count: true,
     },
     {
       label: t('passport.countries'),
       value: String(countries),
+      glyph: 'globe' as const,
+      count: true,
     },
   ])
 

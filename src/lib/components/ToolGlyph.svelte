@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Tool = 'edit' | 'up' | 'down' | 'left' | 'right' | 'cover' | 'route' | 'add' | 'straight' | 'remove' | 'plan' | 'overview' | 'sliders' | 'pin' | 'house' | 'people' | 'envelope' | 'bell' | 'key' | 'postcard' | 'compass' | 'cog' | 'camera' | 'open' | 'trash'
+  export type Tool = 'edit' | 'up' | 'down' | 'left' | 'right' | 'cover' | 'route' | 'add' | 'straight' | 'remove' | 'plan' | 'overview' | 'sliders' | 'pin' | 'house' | 'people' | 'envelope' | 'bell' | 'key' | 'postcard' | 'compass' | 'globe' | 'cog' | 'camera' | 'open' | 'trash'
 </script>
 
 <script lang="ts">
@@ -72,6 +72,9 @@
   {:else if tool === 'compass'}
     <circle cx="8" cy="8" r="6" />
     <path d="M10.5 5.5 9 9l-3.5 1.5L7 7z" />
+  {:else if tool === 'globe'}
+    <circle cx="8" cy="8" r="6" />
+    <path d="M2 8h12M8 2c2 1.8 2.8 3.8 2.8 6s-.8 4.2-2.8 6c-2-1.8-2.8-3.8-2.8-6S6 3.8 8 2z" />
   {:else if tool === 'trash'}
     <path d="M2.5 4.5h11M6 4.5V2.5h4v2M4 4.5l.8 9h6.4l.8-9M6.8 7v4.5M9.2 7v4.5" />
   {:else if tool === 'open'}
