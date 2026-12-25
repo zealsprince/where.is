@@ -317,6 +317,7 @@ export const en = {
     photo: {
       change: 'Change my photo',
       remove: 'Take my photo out',
+      confirmRemove: 'Take your photo out for good?',
       saved: 'Your photo is in.',
       removed: 'Your photo is out.',
     },

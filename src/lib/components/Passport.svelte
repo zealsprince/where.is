@@ -80,6 +80,13 @@
     }
   }
 
+  // On the button and not the form: enhance sends the form whatever a submit listener says
+  const confirmDrop = (event: MouseEvent) => {
+    // eslint-disable-next-line no-alert -- a native prompt is enough to guard one delete
+    if (!confirm(t('passport.photo.confirmRemove')))
+      event.preventDefault()
+  }
+
   const tilts = [-6, 4, -2, 7, -4, 3]
 
   // The two lines of chevrons at the foot of a passport's photo page. Decoration, so it only has to look the part
@@ -116,20 +123,26 @@
       {/snippet}
 
       {#if editable}
-        <!-- Picking a file sends it straight away. The page's own actions take it, so this only works on the home page -->
-        <form class="portrait-form" method="POST" action="?/portrait" enctype="multipart/form-data" use:enhance={keepPhoto}>
-          <label class="portrait editable" title={t('passport.photo.change')}>
-            {@render face()}
-            <input class="visually-hidden" type="file" name="portrait" accept="image/jpeg,image/png,image/webp" onchange={event => event.currentTarget.form?.requestSubmit()} />
-            <span class="visually-hidden">{t('passport.photo.change')}</span>
-          </label>
+        <!-- The page's own actions take these, so this only works on the home page -->
+        <div class="portrait-forms">
+          <!-- Picking a file sends it straight away -->
+          <form method="POST" action="?/portrait" enctype="multipart/form-data" use:enhance={keepPhoto}>
+            <label class="portrait editable" title={t('passport.photo.change')}>
+              {@render face()}
+              <input class="visually-hidden" type="file" name="portrait" accept="image/jpeg,image/png,image/webp" onchange={event => event.currentTarget.form?.requestSubmit()} />
+              <span class="visually-hidden">{t('passport.photo.change')}</span>
+            </label>
+          </form>
           {#if photo}
-            <button class="drop" type="submit" formaction="?/dropPortrait" formenctype="application/x-www-form-urlencoded" title={t('passport.photo.remove')} aria-label={t('passport.photo.remove')}>×</button>
+            <!-- On its own, so taking the photo out doesn't send the picked file up again -->
+            <form method="POST" action="?/dropPortrait" use:enhance={keepPhoto}>
+              <button class="drop" type="submit" onclick={confirmDrop} title={t('passport.photo.remove')} aria-label={t('passport.photo.remove')}>×</button>
+            </form>
           {/if}
           {#if photoError}
             <p class="photo-error" role="alert">{photoError}</p>
           {/if}
-        </form>
+        </div>
       {:else}
         <div class="portrait">
           {@render face()}
@@ -374,9 +387,12 @@
     }
   }
 
-  .portrait-form {
+  .portrait-forms {
     position: relative;
-    margin: 0;
+
+    form {
+      margin: 0;
+    }
   }
 
   // A small paper disc on the frame's corner

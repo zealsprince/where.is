@@ -317,6 +317,7 @@ export const de: Messages = {
     photo: {
       change: 'Mein Foto ändern',
       remove: 'Mein Foto entfernen',
+      confirmRemove: 'Dein Foto endgültig entfernen?',
       saved: 'Dein Foto ist drin.',
       removed: 'Dein Foto ist raus.',
     },
