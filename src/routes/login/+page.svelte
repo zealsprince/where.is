@@ -165,23 +165,18 @@
     justify-content: space-between;
   }
 
-  // The wax is the button. No box around it, the words just turn red with it under the pointer
+  // The form's inked submit with the wax pressed into it, so the fill and the hover come from .form
   .seal {
     display: inline-flex;
     gap: 0.6rem;
     align-items: center;
-    padding: 0.3rem 0.4rem 0.3rem 0;
+    padding: 0.3rem 1.1rem 0.3rem 0.7rem;
     border: 0;
 
     :global(.wax) {
       flex: none;
       width: 2.4rem;
       color: var(--ink);
-    }
-
-    &:hover:not(:disabled) {
-      background: transparent;
-      color: var(--stamp);
     }
   }
 
